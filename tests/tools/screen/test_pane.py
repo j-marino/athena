@@ -1,6 +1,6 @@
 from PIL import Image
 from textual.app import App
-from textual.widgets import Input, Static, Switch
+from textual.widgets import Input, Static
 
 from athena.core.clipboard import ClipboardError
 from athena.tools.screen.capture import CaptureError
@@ -8,6 +8,7 @@ from athena.tools.screen.pane import ScreenPane
 from athena.tools.screen.pipeline import AnalysisResult
 from athena.tools.screen.qr import QRResult
 from athena.tools.screen.snip import SnipError
+from athena.tui.widgets import Toggle
 
 QR = QRResult(text="[bold]https://example.com[/bold]", kind="url", corners=())
 IMAGE = Image.new("RGB", (8, 8))
@@ -164,16 +165,16 @@ async def test_ocr_defaults_off_and_key_turns_it_on_for_next_capture():
         assert "Press o" in content(app, "#ocr")
         await press_and_wait(app, pilot, "c")
         await press_and_wait(app, pilot, "o")
-        assert app.query_one("#ocr-switch", Switch).value is True
+        assert app.query_one("#ocr-toggle", Toggle).value is True
         await press_and_wait(app, pilot, "c")
     assert seen == [False, True]
 
 
-async def test_clicking_the_switch_changes_ocr():
+async def test_clicking_the_checkbox_changes_ocr():
     seen = []
     app = recording_app(seen)
     async with app.run_test() as pilot:
-        await pilot.click("#ocr-switch")
+        await pilot.click("#ocr-toggle")
         await press_and_wait(app, pilot, "c")
     assert seen == [True]
 
@@ -224,3 +225,21 @@ async def test_escape_leaves_the_delay_field():
         await pilot.press("backspace", "escape")
         assert app.focused is app.pane
         assert app.query_one("#delay", Input).value == "0"
+
+
+async def test_options_sit_in_a_panel_matching_the_others():
+    app = make_app()
+    async with app.run_test():
+        options = app.query_one("#options")
+        assert options.has_class("panel")
+        assert options.border_title == "Options"
+        assert options.styles.border == app.query_one("#qr-panel").styles.border
+
+
+async def test_ocr_state_is_visible_without_relying_on_colour():
+    app = make_app()
+    async with app.run_test() as pilot:
+        toggle = app.query_one("#ocr-toggle", Toggle)
+        assert "X" not in toggle.render().plain
+        await pilot.press("o")
+        assert "X" in toggle.render().plain
