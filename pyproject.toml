@@ -1,7 +1,7 @@
 [project]
 name = "athena"
 version = "0.1.0"
-description = "A TUI that captures the screen and extracts QR codes and text."
+description = "A modular TUI for reconnaissance, OSINT and CTF work."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-snip = ["pyside6>=6.8"]
+snip = ["pyside6-essentials>=6.8"]
 
 [project.scripts]
 athena = "athena.cli:app"
@@ -38,6 +38,7 @@ packages = ["src/athena"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+addopts = "--import-mode=importlib"
 asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]

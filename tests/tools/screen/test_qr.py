@@ -1,7 +1,7 @@
 import pytest
 from PIL import Image
 
-from athena.qr import classify, decode_qr
+from athena.tools.screen.qr import classify, decode_qr
 
 
 def test_decodes_plain_code(qr_image):
