@@ -1,6 +1,6 @@
 """The TUI shell: a sidebar of tools, with the selected tool's page beside it."""
 
-from textual import on
+from textual import events, on
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import ContentSwitcher, Footer, Header, OptionList
@@ -10,6 +10,7 @@ from athena.core.registry import Discovery, discover
 from athena.tui.pane import ToolPane
 
 SIDEBAR_WIDTH = 24
+SPACE_KEYS = ("space", "shift+space")
 
 
 class AthenaApp(App[None]):
@@ -50,6 +51,13 @@ class AthenaApp(App[None]):
                     pane.id = _page_id(name)
                     yield pane
         yield Footer()
+
+    async def on_event(self, event: events.Event) -> None:
+        # Terminals using the extended keyboard protocol, such as Konsole, can send space in a form
+        # that Textual reads as having no character, so text fields would silently ignore it.
+        if isinstance(event, events.Key) and event.key in SPACE_KEYS and event.character is None:
+            event.character = " "
+        await super().on_event(event)
 
     def on_mount(self) -> None:
         for name, reason in self._failures.items():

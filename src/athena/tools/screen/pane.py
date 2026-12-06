@@ -6,14 +6,15 @@ from collections.abc import Callable
 from PIL import Image
 from textual import on, work
 from textual.app import ComposeResult
-from textual.containers import Horizontal, VerticalScroll
-from textual.widgets import Input, Label, Static, Switch
+from textual.containers import VerticalScroll
+from textual.widgets import Input, Label, Static
 
 from athena.core import clipboard
 from athena.tools.screen.capture import CaptureError, capture_fullscreen
 from athena.tools.screen.pipeline import AnalysisResult, analyze
 from athena.tools.screen.snip import SnipError, select_region
 from athena.tui.pane import ToolPane
+from athena.tui.widgets import Option, OptionsPanel, Toggle
 
 OCR_OFF_MESSAGE = "Text extraction is off. Press o to turn it on."
 NOTHING_CAPTURED = "Nothing captured yet."
@@ -22,13 +23,11 @@ IDLE_MESSAGE = "Press c to capture the screen or s to snip a region."
 
 class ScreenPane(ToolPane):
     DEFAULT_CSS = """
-    ScreenPane #options { height: 3; padding: 0 1; }
-    ScreenPane #options Label { height: 3; content-align: center middle; padding: 0 1 0 0; }
-    ScreenPane #delay-label { margin-left: 3; }
-    ScreenPane #ocr-switch { width: auto; }
-    ScreenPane #delay { width: 9; }
-    ScreenPane #qr-panel { height: auto; max-height: 40%; border: round $primary; padding: 0 1; }
-    ScreenPane #ocr-panel { height: 1fr; border: round $primary; padding: 0 1; }
+    ScreenPane #delay-label { padding-right: 1; }
+    ScreenPane #delay { width: 5; }
+    ScreenPane #delay-unit { padding-left: 1; color: $text-muted; }
+    ScreenPane #qr-panel { height: auto; max-height: 40%; }
+    ScreenPane #ocr-panel { height: 1fr; }
     ScreenPane #status { height: 1; padding: 0 1; color: $text-muted; }
     """
     BINDINGS = [
@@ -59,25 +58,32 @@ class ScreenPane(ToolPane):
         self.result: AnalysisResult | None = None
 
     def compose(self) -> ComposeResult:
-        with Horizontal(id="options"):
-            yield Label("OCR")
-            yield Switch(value=False, id="ocr-switch")
-            yield Label("Delay (seconds)", id="delay-label")
-            yield Input(value="0", restrict=r"[0-9]{0,3}", id="delay", select_on_focus=True)
+        with OptionsPanel(id="options"):
+            yield Toggle("OCR", id="ocr-toggle")
+            with Option():
+                yield Label("Delay", id="delay-label")
+                yield Input(
+                    value="0",
+                    restrict=r"[0-9]{0,3}",
+                    id="delay",
+                    select_on_focus=True,
+                    compact=True,
+                )
+                yield Label("s", id="delay-unit")
         # All content here can come from a QR code or the screen, so markup stays off throughout.
-        with VerticalScroll(id="qr-panel") as qr_panel:
+        with VerticalScroll(id="qr-panel", classes="panel") as qr_panel:
             qr_panel.border_title = "QR code"
             yield Static(NOTHING_CAPTURED, id="qr", markup=False)
-        with VerticalScroll(id="ocr-panel") as ocr_panel:
+        with VerticalScroll(id="ocr-panel", classes="panel") as ocr_panel:
             ocr_panel.border_title = "Text"
             yield Static(OCR_OFF_MESSAGE, id="ocr", markup=False)
         yield Static(IDLE_MESSAGE, id="status", markup=False)
 
     def action_toggle_ocr(self) -> None:
-        self.query_one("#ocr-switch", Switch).toggle()
+        self.query_one("#ocr-toggle", Toggle).toggle()
 
-    @on(Switch.Changed, "#ocr-switch")
-    def _ocr_changed(self, event: Switch.Changed) -> None:
+    @on(Toggle.Changed, "#ocr-toggle")
+    def _ocr_changed(self, event: Toggle.Changed) -> None:
         self._ocr = event.value
         self._refresh_text_panel()
         state = "on" if self._ocr else "off"

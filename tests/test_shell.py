@@ -1,4 +1,6 @@
-from textual.widgets import ContentSwitcher, OptionList, Static
+from textual import events
+from textual._xterm_parser import XTermParser
+from textual.widgets import ContentSwitcher, Input, OptionList, Static
 
 from athena.core.registry import Discovery
 from athena.core.tool import Tool
@@ -83,6 +85,49 @@ async def test_no_tools_still_starts():
 async def test_real_tools_load_into_the_shell():
     app = AthenaApp()
     async with app.run_test(size=(100, 30)) as pilot:
+        sidebar = app.query_one("#tools", OptionList)
+        names = [sidebar.get_option_at_index(i).id for i in range(sidebar.option_count)]
+        assert {"osint", "screen"} <= set(names)
+        sidebar.highlighted = names.index("screen")
+        await pilot.pause()
         assert current_page(app) == "tool-screen"
+        app.query_one("#tool-screen").focus()
         await pilot.press("o")
-        assert app.query_one("#ocr-switch").value is True
+        assert app.query_one("#ocr-toggle").value is True
+
+
+async def test_every_real_tab_keeps_quit_in_the_footer_at_a_normal_width():
+    app = AthenaApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause(0.2)
+
+        def footer():
+            return app.screen._compositor.render_strips()[-1].text
+
+        assert "q Quit" in footer()
+        await pilot.press("2")
+        await pilot.pause(0.2)
+        assert "q Quit" in footer()
+
+
+class TextFieldPane(ToolPane):
+    def compose(self):
+        yield Input(id="field")
+
+
+async def test_space_from_a_terminal_using_the_extended_keyboard_protocol_is_typed():
+    tool = Tool(name="text", title="Text", description="", pane=TextFieldPane)
+    app = AthenaApp(Discovery(tools=[tool]))
+    keys = [
+        event for event in XTermParser(False).feed("\x1b[32;1u") if isinstance(event, events.Key)
+    ]
+    assert keys[0].key == "space"
+    assert keys[0].character is None, "Textual fixed this, so the workaround can be removed"
+    async with app.run_test() as pilot:
+        field = app.query_one("#field", Input)
+        field.focus()
+        await pilot.press("a")
+        app.post_message(keys[0])
+        await pilot.pause()
+        await pilot.press("b")
+        assert field.value == "a b"
