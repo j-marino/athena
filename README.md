@@ -10,6 +10,9 @@ Athena currently targets KDE Plasma on Wayland.
 |---|---|
 | `screen` | Captures the screen or a region, then reads a QR code and optionally text |
 | `osint` | Looks up usernames and real names, and keeps profiles of what you confirm |
+| `decode` | Decodes base64, hex, URL encoding and JWTs, and identifies hashes |
+| `indicators` | Shown as Links & IPs. Finds links, IPs, domains and CVE numbers in text, and cleans them up |
+| `ctf` | Reads challenge files for flags, clues and what to try next, without running them |
 
 ## Requirements
 
@@ -26,6 +29,73 @@ python3 -m venv .venv
 ## The TUI
 
 Run `athena` to open the TUI. Select a tool in the sidebar and press Enter to use it. Tab moves between the sidebar and the tool's controls, and `q` quits. The footer lists the keys for the selected tool.
+
+## CTF mode
+
+Open a challenge with the assistant already on:
+
+```sh
+athena ctf open ~/ctf/challenge
+```
+
+You can also use the CTF page, or copy a path while the assistant is on and choose "Analyse for CTF". On the command line, `athena ctf analyze PATH` prints the results, and takes `--flag-prefix MYCTF` and `--json`.
+
+| Key | Action |
+|---|---|
+| `p` | Enter a file or folder |
+| `f` | Set this competition's flag prefix |
+| `y` | Copy the selected flag, or its commands |
+| `x` | Stop the analysis |
+
+**Athena only reads your files.** It never runs, loads or extracts them, doesn't follow symbolic links, and suggests commands for you to run yourself. It marks any tool you don't have installed. Only run challenge binaries in a VM or container.
+
+| Looks for | Details |
+|---|---|
+| Flags | Plain, base64, hex, reversed, ROT13, single-byte XOR and UTF-16 |
+| Real file types | Checks a file's content first, since extensions can lie |
+| Binaries | Architecture, protections, risky functions and likely targets, with attack ideas |
+| Images and audio | Data after the end of the file, altered PNG dimensions, hidden text and comments |
+| Hidden files | Other files embedded inside a file, reported with their offset |
+| Archives | Contents, comments and password protection, read only from the archive's index |
+| Network captures | Packet count, credentials and readable web traffic |
+| Source code | Unsafe functions and patterns in Python, C, PHP and JavaScript, by line |
+| Crypto | RSA values, private keys, likely ciphers and encrypted-looking data |
+| Layout | Git repositories, Docker files, provided libc and remote services |
+
+Athena also makes a guess at the challenge's category, with a checklist of where to start. All of this is suggestions rather than certainties, and flags can be false matches. It reads up to 2000 files and the first 32 MB of each, and tells you if it hits a limit.
+
+## Clipboard assistant
+
+Press `A` (Shift+a) or start with `athena --assist` to open a panel beside the current tool that reacts to what you copy, along with any QR code you scan. It's off by default.
+
+| Key | Action |
+|---|---|
+| `A` | Turn it on, then move to its list. Press it again from there to turn it off |
+| `Enter` | Use the selected suggestion |
+| `Esc` | Go back to the current tool |
+
+| You copy | It offers |
+|---|---|
+| A saved person's name or username | Open their profile |
+| An @handle or email address | Fill in a username lookup, ready to start |
+| Capitalised words that could be a name | Search for them, or create a profile, marked "Maybe" |
+| A link | Open it, copy a clean version without tracking tags, or add it to a profile |
+| A defanged link | Copy it refanged. Athena won't open it |
+| An IP, domain or CVE ID | Copy it, or open its WHOIS or NVD page |
+| Base64, hex, URL encoding, Morse, binary or a JWT | Decoded text, shown right in the panel |
+| A flag, or a path on this machine | Copy the flag, or analyse the path for CTF clues |
+| A hash | What it could be |
+
+**Privacy:** recognising what you copy happens entirely on your machine, and no site is contacted until you choose a suggestion and, for lookups, press Enter. Only the latest value is held, in memory, and it's cleared when you turn the assistant off. Anything a password manager marks as secret is never read. That relies on the manager setting the `x-kde-passwordManagerHint` marker, so a password copied by hand from anywhere else is treated as ordinary text.
+
+Decode and Indicators also have their own pages, and work on the command line:
+
+```sh
+athena decode auto 666c61677b6865787d
+athena indicators scan "patched CVE-2024-3094"
+```
+
+Both take `--json`, and `-` to read the text from stdin.
 
 ## Screen tool
 
@@ -214,7 +284,9 @@ TOOL = Tool(
 )
 ```
 
-A tool can provide just `cli` or just `pane`. Keep heavy imports inside these two functions, so one tool doesn't slow down the others.
+A tool can provide any of `cli`, `pane` and `suggest`. Keep heavy imports inside these functions, so one tool doesn't slow down the others.
+
+`suggest` takes text and returns a list of `Suggestion`s for the clipboard assistant. It runs on everything you copy, so it must be fast and must never use the network.
 
 The rules are simple:
 

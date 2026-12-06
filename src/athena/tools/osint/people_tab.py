@@ -207,6 +207,32 @@ class PeopleTab(Vertical, can_focus=True):
     def action_new_person(self) -> None:
         self.app.push_screen(PromptDialog("Name of the new profile:"), self._create_person)
 
+    def ask_new_person(self, name: str) -> None:
+        self.app.push_screen(PromptDialog("Name of the new profile:", name), self._create_person)
+
+    def ask_add_link_to_person(self, url: str) -> None:
+        profiles, _errors = self._store.load_all()
+        self.app.push_screen(
+            PromptDialog(
+                f"Add {sanitize(url)} to which profile? A new name creates one.",
+                suggestions=[profile.name for profile in profiles],
+            ),
+            lambda name: self._add_link_to_named(url, name),
+        )
+
+    def _add_link_to_named(self, url: str, name: str | None) -> None:
+        if not name:
+            return
+
+        def change() -> None:
+            profiles, _errors = self._store.load_all()
+            match = next((p for p in profiles if p.name.casefold() == name.casefold()), None)
+            slug = match.slug if match else self._store.create(name).slug
+            self._store.add_link(slug, url)
+            self.reload(select=slug)
+
+        self._attempt(change, f"Added the link to {name}, as unverified.")
+
     def _create_person(self, name: str | None) -> None:
         if not name:
             return

@@ -1,13 +1,21 @@
-"""The TUI shell: a sidebar of tools, with the selected tool's page beside it."""
+"""The TUI shell: a sidebar of tools, the selected tool's page, and an optional assistant."""
 
-from textual import events, on
+import asyncio
+from collections.abc import AsyncIterator, Callable
+
+from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import ContentSwitcher, Footer, Header, OptionList
 from textual.widgets.option_list import Option
 
+from athena.core import browser, clipboard
+from athena.core.clipboard import ClipboardChange, ClipboardError, watch_clipboard
 from athena.core.registry import Discovery, discover
-from athena.tui.pane import ToolPane
+from athena.core.suggestion import COPY, OPEN_URL, Suggestion
+from athena.tui.assistant import WAITING_MESSAGE, AssistantPanel
+from athena.tui.pane import RunSuggestion, ShareText, ToolPane
+from athena.tui.welcome import WelcomePane
 
 SIDEBAR_WIDTH = 24
 SPACE_KEYS = ("space", "shift+space")
@@ -21,15 +29,33 @@ class AthenaApp(App[None]):
     #tools:focus {{ border: round $accent; }}
     #pages {{ width: 1fr; height: 1fr; }}
     """
-    BINDINGS = [("q", "quit", "Quit")]
+    BINDINGS = [("A", "assistant", "Assistant"), ("q", "quit", "Quit")]
 
-    def __init__(self, discovery: Discovery | None = None) -> None:
+    def __init__(
+        self,
+        discovery: Discovery | None = None,
+        assist: bool = False,
+        watcher: Callable[[], AsyncIterator[ClipboardChange]] = watch_clipboard,
+        opener: Callable[[str], None] = browser.open_url,
+        copier: Callable[[str], None] = clipboard.copy,
+        welcome: bool = False,
+        start: tuple[str, str, str] | None = None,
+    ) -> None:
         super().__init__()
         self._discovery = discovery if discovery is not None else discover()
         self._failures = dict(self._discovery.failures)
         self._panes: dict[str, tuple[str, ToolPane]] = {}
+        self._assist = assist
+        self._watcher = watcher
+        self._opener = opener
+        self._copier = copier
+        self._welcome = welcome
+        # A tool, action and value to carry out on opening, like a chosen suggestion.
+        self._start = start
 
     def compose(self) -> ComposeResult:
+        if self._welcome:
+            self._panes["welcome"] = ("Welcome", WelcomePane(self._discovery.tools))
         for tool in self._discovery.tools:
             if tool.pane is None:
                 continue
@@ -50,6 +76,7 @@ class AthenaApp(App[None]):
                 for name, (_title, pane) in self._panes.items():
                     pane.id = _page_id(name)
                     yield pane
+            yield AssistantPanel(id="assistant")
         yield Footer()
 
     async def on_event(self, event: events.Event) -> None:
@@ -65,10 +92,20 @@ class AthenaApp(App[None]):
                 f"Couldn't load tool '{name}': {reason}", severity="error", markup=False, timeout=15
             )
         if self._panes:
-            self.query_one("#tools", OptionList).highlighted = 0
-            self._active_pane().focus()
+            sidebar = self.query_one("#tools", OptionList)
+            sidebar.highlighted = 0
+            if self._welcome:
+                sidebar.focus()
+            else:
+                self._active_pane().focus()
         else:
             self.notify("No tools available.", severity="warning")
+        if self._assist:
+            # After the first refresh, so that the panel's own widgets exist by then.
+            self.call_after_refresh(self._start_assistant)
+        if self._start:
+            tool, action, payload = self._start
+            self.call_after_refresh(self._send_to_tool, Suggestion(tool, "", action, payload))
 
     @on(OptionList.OptionHighlighted, "#tools")
     def _show_highlighted_tool(self, event: OptionList.OptionHighlighted) -> None:
@@ -81,6 +118,97 @@ class AthenaApp(App[None]):
 
     def _active_pane(self) -> ToolPane:
         return self.query_one("#pages", ContentSwitcher).visible_content
+
+    def action_assistant(self) -> None:
+        """Turn the assistant on, move to it if it's already on, or turn it off from inside it."""
+        panel = self.query_one("#assistant", AssistantPanel)
+        if not panel.display:
+            self._start_assistant()
+            panel.focus_list()
+        elif panel.has_focus_within:
+            self._stop_assistant()
+        else:
+            panel.focus_list()
+
+    def action_leave_assistant(self) -> None:
+        if self._panes:
+            self._active_pane().focus()
+
+    def _start_assistant(self) -> None:
+        panel = self.query_one("#assistant", AssistantPanel)
+        panel.display = True
+        panel.show_message(WAITING_MESSAGE)
+        self._watch_clipboard()
+
+    def _stop_assistant(self) -> None:
+        self.workers.cancel_group(self, "assistant")
+        panel = self.query_one("#assistant", AssistantPanel)
+        # Nothing copied is kept once the assistant is off.
+        panel.show_message(WAITING_MESSAGE)
+        panel.display = False
+        self.action_leave_assistant()
+
+    @work(exclusive=True, group="assistant")
+    async def _watch_clipboard(self) -> None:
+        panel = self.query_one("#assistant", AssistantPanel)
+        try:
+            async for change in self._watcher():
+                if change.text is None:
+                    panel.show_message(change.skipped or WAITING_MESSAGE)
+                else:
+                    await self._analyze(change.text, "Copied")
+        except ClipboardError as exc:
+            panel.show_message(str(exc))
+
+    async def _analyze(self, text: str, source: str) -> None:
+        suggestions = await asyncio.to_thread(self._collect_suggestions, text)
+        panel = self.query_one("#assistant", AssistantPanel)
+        panel.show_suggestions(text, source, suggestions)
+
+    def _collect_suggestions(self, text: str) -> list[Suggestion]:
+        suggestions: list[Suggestion] = []
+        for tool in self._discovery.tools:
+            if tool.suggest is None:
+                continue
+            try:
+                suggestions.extend(tool.suggest(text))
+            # A tool's detector can fail in any way, and the others should still get to run.
+            except Exception:
+                continue
+        return sorted(suggestions, key=lambda suggestion: suggestion.confidence == "low")
+
+    @on(ShareText)
+    async def _text_shared(self, event: ShareText) -> None:
+        if self.query_one("#assistant", AssistantPanel).display:
+            await self._analyze(event.text, event.source)
+
+    @on(RunSuggestion)
+    def _run_suggestion(self, event: RunSuggestion) -> None:
+        suggestion = event.suggestion
+        panel = self.query_one("#assistant", AssistantPanel)
+        try:
+            if suggestion.action == OPEN_URL:
+                self._opener(suggestion.payload)
+                panel.show_status("Opened in your browser.")
+            elif suggestion.action == COPY:
+                self._copier(suggestion.payload)
+                panel.show_status("Copied.")
+            elif suggestion.action is not None:
+                self._send_to_tool(suggestion)
+        except (browser.BrowserError, ClipboardError) as exc:
+            panel.show_status(str(exc))
+
+    def _send_to_tool(self, suggestion: Suggestion) -> None:
+        names = list(self._panes)
+        if suggestion.tool not in names:
+            self.query_one("#assistant", AssistantPanel).show_status("That tool isn't available.")
+            return
+        self.query_one("#tools", OptionList).highlighted = names.index(suggestion.tool)
+        pages = self.query_one("#pages", ContentSwitcher)
+        pages.current = _page_id(suggestion.tool)
+        pane = self._panes[suggestion.tool][1]
+        pane.focus()
+        pane.receive(suggestion.action, suggestion.payload)
 
 
 def _page_id(tool_name: str) -> str:

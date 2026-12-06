@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from athena.core.suggestion import Suggestion
+
 if TYPE_CHECKING:
     import typer
 
@@ -16,8 +18,11 @@ if TYPE_CHECKING:
 class Tool:
     """Describes a tool. Each tool package exposes one of these as `TOOL`.
 
-    `cli` and `pane` are factories, so a tool's heavier imports only happen when they're needed.
-    A tool can provide either or both.
+    `cli`, `pane` and `suggest` are optional. Keep a tool's heavier imports inside them, so they
+    only happen when needed.
+
+    `suggest` tells the assistant what the tool could do with some text. It must be fast and local:
+    it can't use the network, because it runs on everything you copy.
     """
 
     name: str  # Must match the tool's folder name. Also its CLI command.
@@ -25,3 +30,4 @@ class Tool:
     description: str  # Shown in CLI help.
     cli: Callable[[], typer.Typer] | None = None
     pane: Callable[[], ToolPane] | None = None
+    suggest: Callable[[str], list[Suggestion]] | None = None

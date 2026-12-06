@@ -105,6 +105,14 @@ async def test_every_real_tab_keeps_quit_in_the_footer_at_a_normal_width():
             return app.screen._compositor.render_strips()[-1].text
 
         assert "q Quit" in footer()
+        sidebar = app.query_one("#tools", OptionList)
+        names = [sidebar.get_option_at_index(i).id for i in range(sidebar.option_count)]
+        for name in names:
+            sidebar.highlighted = names.index(name)
+            await pilot.pause(0.1)
+            app.query_one(f"#tool-{name}").focus()
+            await pilot.pause(0.2)
+            assert "q Quit" in footer(), name
         await pilot.press("2")
         await pilot.pause(0.2)
         assert "q Quit" in footer()
@@ -131,3 +139,26 @@ async def test_space_from_a_terminal_using_the_extended_keyboard_protocol_is_typ
         await pilot.pause()
         await pilot.press("b")
         assert field.value == "a b"
+
+
+async def test_welcome_comes_first_with_the_sidebar_focused_and_lists_tools():
+    app = AthenaApp(Discovery(tools=[fake_tool("alpha")]), welcome=True)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        assert current_page(app) == "tool-welcome"
+        assert app.focused is app.query_one("#tools")
+        text = str(app.query_one("#welcome-tools", Static).content)
+        assert "Alpha" in text
+        await pilot.press("down")
+        assert current_page(app) == "tool-alpha"
+        await pilot.press("enter")
+        await pilot.press("x")
+        assert app.query_one("#tool-alpha", FakePane).marked == 1
+
+
+async def test_tools_without_a_page_are_not_listed_on_welcome():
+    tool = Tool(name="cli", title="CLI only", description="")
+    app = AthenaApp(Discovery(tools=[tool]), welcome=True)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        assert "CLI only" not in str(app.query_one("#welcome-tools", Static).content)
