@@ -3,8 +3,8 @@
 import re
 from pathlib import Path
 
+from athena.core.flags import find_flags
 from athena.core.suggestion import COPY, Suggestion
-from athena.tools.ctf.flags import find_flags
 
 TOOL_NAME = "ctf"
 ANALYZE = "analyze"
@@ -50,7 +50,7 @@ def _path(text: str) -> list[Suggestion]:
 
 
 def _flags(text: str) -> list[Suggestion]:
-    hits = find_flags(text.encode("utf-8", "replace")[:65536])
+    hits = find_flags(text.encode("utf-8", "replace")[:65536], try_xor=False)
     return [
         Suggestion(
             TOOL_NAME,

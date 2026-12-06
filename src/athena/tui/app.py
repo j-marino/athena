@@ -6,11 +6,12 @@ from collections.abc import AsyncIterator, Callable
 from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import ContentSwitcher, Footer, Header, OptionList
+from textual.widgets import ContentSwitcher, Footer, OptionList, Static
 from textual.widgets.option_list import Option
 
 from athena.core import browser, clipboard
 from athena.core.clipboard import ClipboardChange, ClipboardError, watch_clipboard
+from athena.core.disclaimer import DISCLAIMER
 from athena.core.registry import Discovery, discover
 from athena.core.suggestion import COPY, OPEN_URL, Suggestion
 from athena.tui.assistant import WAITING_MESSAGE, AssistantPanel
@@ -28,6 +29,7 @@ class AthenaApp(App[None]):
     #tools {{ width: {SIDEBAR_WIDTH}; height: 1fr; border: round $primary; }}
     #tools:focus {{ border: round $accent; }}
     #pages {{ width: 1fr; height: 1fr; }}
+    #disclaimer {{ height: 1; padding: 0 1; color: $text-muted; text-align: center; }}
     """
     BINDINGS = [("A", "assistant", "Assistant"), ("q", "quit", "Quit")]
 
@@ -65,7 +67,7 @@ class AthenaApp(App[None]):
             except Exception as exc:
                 self._failures[tool.name] = f"{type(exc).__name__}: {exc}"
 
-        yield Header()
+        yield Static(DISCLAIMER, id="disclaimer", markup=False)
         with Horizontal():
             options = [Option(title, id=name) for name, (title, _pane) in self._panes.items()]
             sidebar = OptionList(*options, id="tools", markup=False)

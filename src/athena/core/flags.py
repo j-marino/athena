@@ -53,8 +53,14 @@ def _matches(data: bytes, custom: re.Pattern[bytes] | None, generic: bool = True
     return found
 
 
-def find_flags(data: bytes, prefix: str = "", *, source_code: bool = False) -> list[FlagHit]:
-    """Search directly, then through common transformations. Source code skips the loose pattern."""
+def find_flags(
+    data: bytes, prefix: str = "", *, source_code: bool = False, try_xor: bool = True
+) -> list[FlagHit]:
+    """Search directly, then through common transformations.
+
+    Source code skips the loose pattern. `try_xor` is the slow step, so anything that has to be
+    fast can leave it out.
+    """
     custom = compile_pattern(prefix)
     hits: dict[str, str] = {}
 
@@ -74,7 +80,7 @@ def find_flags(data: bytes, prefix: str = "", *, source_code: bool = False) -> l
             record(_matches(decoded, custom, False), "base64")
     for token in _HEX_TOKEN.findall(data)[:MAX_TOKENS]:
         record(_matches(bytes.fromhex(token.decode()), custom, False), "hex")
-    if len(data) <= MAX_XOR_BYTES:
+    if try_xor and len(data) <= MAX_XOR_BYTES:
         for key, value in _single_byte_xor(data, custom):
             hits.setdefault(value, f"XOR with key 0x{key:02x}")
     return [FlagHit(value, how) for value, how in hits.items()]

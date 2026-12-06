@@ -9,9 +9,9 @@ import zipfile
 import pytest
 from PIL import Image
 
+from athena.core.flags import find_flags
 from athena.tools.ctf import analyzers
 from athena.tools.ctf.findings import Finding, summarise
-from athena.tools.ctf.flags import find_flags
 from athena.tools.ctf.identify import identify
 from athena.tools.ctf.scan import MAX_FILES, ScanError, analyze_path
 

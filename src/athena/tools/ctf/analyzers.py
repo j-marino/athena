@@ -7,11 +7,11 @@ import shlex
 import struct
 import tarfile
 import zipfile
-import zlib
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from athena.core.media import walk_png
 from athena.core.sanitize import sanitize
 from athena.tools.ctf.findings import Finding
 
@@ -225,43 +225,31 @@ def analyze_pe(ctx: FileContext) -> list[Finding]:
 
 def analyze_png(ctx: FileContext) -> list[Finding]:
     results = []
-    data = ctx.data
-    offset = 8
-    end = None
-    while offset + 12 <= len(data):
-        length = struct.unpack_from(">I", data, offset)[0]
-        name = data[offset + 4 : offset + 8]
-        body = data[offset + 8 : offset + 8 + length]
-        if offset + 12 + length > len(data):
-            break
-        stored = struct.unpack_from(">I", data, offset + 8 + length)[0]
-        if zlib.crc32(name + body) & 0xFFFFFFFF != stored:
-            label = name.decode("latin-1")
+    chunks, end = walk_png(ctx.data)
+    for chunk in chunks:
+        if not chunk.checksum_ok:
+            label = sanitize(chunk.name.decode("latin-1"))
             detail = "The stored checksum doesn't match this section."
-            if name == b"IHDR":
+            if chunk.name == b"IHDR":
                 detail = "The width or height may have been changed to hide part of the image."
             results.append(
                 ctx.clue(
                     "stego",
-                    f"Bad checksum in the {sanitize(label)} chunk",
+                    f"Bad checksum in the {label} chunk",
                     detail,
                     ctx.command("pngcheck -v {file}"),
                 )
             )
-        if name in (b"tEXt", b"iTXt", b"zTXt"):
+        if chunk.name in (b"tEXt", b"iTXt", b"zTXt"):
             results.append(
                 ctx.clue(
                     "stego",
                     "Text stored in the image",
-                    sanitize(body[:400].decode("utf-8", "replace").replace("\x00", ": ")),
+                    sanitize(chunk.body[:400].decode("utf-8", "replace").replace("\x00", ": ")),
                     ctx.command("exiftool {file}"),
                 )
             )
-        offset += 12 + length
-        if name == b"IEND":
-            end = offset
-            break
-    if end is not None and end < len(data):
+    if end is not None and end < len(ctx.data):
         results.append(_trailing(ctx, end))
     results.append(_stego_tip(ctx, "zsteg {file}"))
     return results
@@ -282,7 +270,7 @@ def _stego_tip(ctx: FileContext, tool: str) -> Finding:
     return ctx.tip(
         "stego",
         "Check metadata and hidden data",
-        "Try these, then look through the colour planes with a tool like StegSolve.",
+        "Try these, or use Athena's Steg page, which also reads hidden bits directly.",
         ctx.command("exiftool {file}"),
         ctx.command(tool),
         ctx.command("binwalk {file}"),
@@ -318,6 +306,17 @@ def analyze_audio(ctx: FileContext) -> list[Finding]:
             "Also listen for Morse code, and try LSB tools on WAV files.",
             ctx.command("exiftool {file}"),
             ctx.command("sox {file} -n spectrogram -o spectrogram.png"),
+        )
+    ]
+
+
+def analyze_video(ctx: FileContext) -> list[Finding]:
+    return [
+        ctx.tip(
+            "stego",
+            "Video file",
+            "Use Athena's Steg page for a closer look at its structure and metadata.",
+            ctx.command("ffprobe {file}"),
         )
     ]
 
@@ -798,6 +797,7 @@ ANALYZERS: dict[str, Callable[[FileContext], list[Finding]]] = {
     "wav": analyze_audio,
     "mp3": analyze_audio,
     "audio": analyze_audio,
+    "video": analyze_video,
     "pdf": analyze_pdf,
     "zip": analyze_zip,
     "tar": analyze_tar,
