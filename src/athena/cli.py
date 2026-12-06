@@ -1,5 +1,7 @@
 """Command-line entry point. Each tool's commands sit under its own name."""
 
+from typing import Annotated
+
 import typer
 from rich.console import Console
 from rich.text import Text
@@ -17,13 +19,16 @@ def build_app(discovery: Discovery) -> typer.Typer:
     @root.callback(invoke_without_command=True)
     def main(
         ctx: typer.Context,
+        assist: Annotated[
+            bool, typer.Option("--assist", help="Start the TUI with the clipboard assistant on.")
+        ] = False,
     ) -> None:
         for name, reason in failures.items():
             err_console.print(Text(f"Warning: couldn't load tool '{name}': {reason}", "yellow"))
         if ctx.invoked_subcommand is None:
             from athena.tui.app import AthenaApp
 
-            AthenaApp(discovery).run()
+            AthenaApp(discovery, assist=assist, welcome=True).run()
 
     failures = dict(discovery.failures)
     for tool in discovery.tools:

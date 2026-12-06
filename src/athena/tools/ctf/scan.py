@@ -1,0 +1,159 @@
+"""Walks a file or folder and analyses what it finds, reading only."""
+
+import os
+import stat
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+from athena.core.sanitize import sanitize
+from athena.tools.ctf.analyzers import ANALYZERS, FileContext, embedded_data
+from athena.tools.ctf.findings import Finding, summarise
+from athena.tools.ctf.flags import find_flags
+from athena.tools.ctf.identify import identify, source_language
+
+MAX_FILES = 2000
+MAX_DEPTH = 8
+MAX_READ_BYTES = 32 * 1024 * 1024
+SKIPPED_FOLDERS = {"__pycache__", "node_modules", ".venv", "venv"}
+INTERESTING_NAMES = {
+    "dockerfile": (
+        "web",
+        "Docker setup",
+        "It shows how the service runs and where the flag lives.",
+    ),
+    "docker-compose.yml": (
+        "web",
+        "Docker Compose setup",
+        "It shows the services, ports and any flag values.",
+    ),
+    ".env": ("web", "Environment file", "These often contain secrets."),
+    "robots.txt": ("web", "robots.txt", "Paths listed here are often worth visiting."),
+    "id_rsa": ("crypto", "SSH private key", "See what it logs in to. It may need a passphrase."),
+    "libc.so.6": (
+        "pwn",
+        "A libc is provided",
+        "This suggests a ret2libc attack against this exact version.",
+    ),
+}
+
+
+class ScanError(Exception):
+    """The path can't be analysed."""
+
+
+def analyze_path(
+    path: str, flag_prefix: str = "", cancel: threading.Event | None = None
+) -> Iterator[Finding]:
+    """Yield findings as files are read, finishing with an overview. Nothing is ever run."""
+    root = Path(path.strip()).expanduser()
+    if not root.exists() and not root.is_symlink():
+        raise ScanError(f"Can't find {sanitize(str(root))}.")
+    seen: list[Finding] = []
+    for finding in _walk(root, flag_prefix, cancel):
+        seen.append(finding)
+        yield finding
+    if not (cancel and cancel.is_set()):
+        yield from summarise(seen)
+
+
+def _walk(root: Path, prefix: str, cancel: threading.Event | None) -> Iterator[Finding]:
+    if root.is_symlink() or root.is_file():
+        yield from _analyze_entry(root, root.parent, prefix)
+        return
+    if not root.is_dir():
+        raise ScanError(f"{sanitize(str(root))} isn't a file or folder.")
+    count = 0
+    for folder, subfolders, files in os.walk(root, followlinks=False, onerror=lambda _error: None):
+        current = Path(folder)
+        depth = len(current.relative_to(root).parts)
+        kept = []
+        for name in sorted(subfolders):
+            if name == ".git":
+                yield _git_finding(current / name, root)
+            elif name not in SKIPPED_FOLDERS and depth < MAX_DEPTH:
+                kept.append(name)
+        subfolders[:] = kept
+        for name in sorted(files):
+            if cancel and cancel.is_set():
+                return
+            count += 1
+            if count > MAX_FILES:
+                yield Finding(
+                    "",
+                    "warning",
+                    "misc",
+                    f"Stopped after {MAX_FILES} files",
+                    "Analyse a smaller folder for the rest.",
+                )
+                return
+            yield from _analyze_entry(current / name, root, prefix)
+
+
+def _git_finding(path: Path, root: Path) -> Finding:
+    folder = sanitize(str(path.parent))
+    return Finding(
+        sanitize(str(path.relative_to(root))),
+        "clue",
+        "forensics",
+        "Contains a git repository",
+        "Past commits often hold deleted secrets. A challenge's git config can run commands, "
+        "so use a copy in a VM if you don't trust it.",
+        (f"git -C '{folder}' log --all --oneline", f"git -C '{folder}' stash list"),
+    )
+
+
+def _analyze_entry(path: Path, root: Path, prefix: str) -> Iterator[Finding]:
+    relative = sanitize(str(path.relative_to(root)))
+    try:
+        info = os.lstat(path)
+    except OSError as exc:
+        yield Finding(relative, "warning", "misc", "Couldn't read this", sanitize(str(exc)))
+        return
+    if stat.S_ISLNK(info.st_mode):
+        target = sanitize(os.readlink(path))
+        yield Finding(
+            relative, "clue", "misc", f"Symbolic link to {target}", "Athena doesn't follow links."
+        )
+        return
+    if not stat.S_ISREG(info.st_mode):
+        return
+    if info.st_size == 0:
+        return
+    try:
+        with path.open("rb") as file:
+            data = file.read(MAX_READ_BYTES)
+    except OSError as exc:
+        yield Finding(relative, "warning", "misc", "Couldn't read this", sanitize(str(exc)))
+        return
+    yield from _analyze_data(path, relative, data, info.st_size, prefix)
+
+
+def _analyze_data(
+    path: Path, relative: str, data: bytes, size: int, prefix: str
+) -> Iterator[Finding]:
+    kind = identify(path.name, data)
+    language = source_language(path.name)
+    context = FileContext(str(path.absolute()), relative, data, kind, language)
+    for hit in find_flags(data, prefix, source_code=language is not None):
+        yield Finding(
+            relative,
+            "flag",
+            "misc",
+            sanitize(hit.value),
+            f"Found as {hit.how}. Check it before submitting.",
+        )
+    named = INTERESTING_NAMES.get(path.name.casefold())
+    if named:
+        yield Finding(relative, "clue", named[0], named[1], named[2])
+    if size > len(data):
+        yield Finding(
+            relative,
+            "warning",
+            "misc",
+            "Only the start of this was read",
+            f"It's {size} bytes, and Athena reads up to {MAX_READ_BYTES}.",
+        )
+    if kind not in ("text",):
+        yield from embedded_data(context)
+    yield from ANALYZERS[kind](context)

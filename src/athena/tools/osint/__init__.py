@@ -15,10 +15,17 @@ def _pane():
     return OsintPane()
 
 
+def _suggest(text):
+    from athena.tools.osint.suggest import suggest
+
+    return suggest(text)
+
+
 TOOL = Tool(
     name="osint",
     title="OSINT",
     description="Look up usernames and real names, and keep people profiles.",
     cli=_cli,
     pane=_pane,
+    suggest=_suggest,
 )

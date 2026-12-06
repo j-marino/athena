@@ -55,6 +55,21 @@ class OsintPane(ToolPane):
         if event.pane.id == "people":
             self.query_one("#people-tab", PeopleTab).reload()
 
+    def receive(self, action: str, payload: str) -> None:
+        people = self.query_one("#people-tab", PeopleTab)
+        if action == "lookup":
+            self.action_show_tab("usernames")
+            self.query_one("#usernames-tab", UsernamesTab).prefill(payload, [])
+        elif action == "show_profile":
+            self.action_show_tab("people")
+            people.reload(select=payload)
+        elif action == "new_profile":
+            self.action_show_tab("people")
+            people.ask_new_person(payload)
+        elif action == "add_link":
+            self.action_show_tab("people")
+            people.ask_add_link_to_person(payload)
+
     @on(LookUpPerson)
     def _look_up_person(self, event: LookUpPerson) -> None:
         self.action_show_tab("usernames")

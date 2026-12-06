@@ -156,6 +156,8 @@ class ScreenPane(ToolPane):
             return
         self.result = result
         self._show_result(result)
+        if result.qr:
+            self.share(result.qr.text, "QR code")
         if result.failed:
             self._status("Finished with errors.")
         elif result.text:

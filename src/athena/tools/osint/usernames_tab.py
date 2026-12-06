@@ -66,7 +66,7 @@ class UsernamesTab(Vertical, can_focus=True):
         ("o", "open_link", "Open"),
         ("m", "open_major", "Socials"),
         ("s", "open_searches", "Searches"),
-        ("a", "add_to_profile", "Add to profile"),
+        ("a", "add_to_profile", "Add"),
         ("x", "stop", "Stop"),
         ("v", "toggle_unclear", "Unclear"),
         ("h", "toggle_sherlock", ""),
