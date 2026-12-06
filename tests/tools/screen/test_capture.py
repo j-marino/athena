@@ -5,8 +5,8 @@ import pytest
 from jeepney import DBusAddress, HeaderFields, MessageType, new_signal
 from PIL import Image
 
-from athena import capture
-from athena.capture import CaptureError, capture_fullscreen
+from athena.tools.screen import capture
+from athena.tools.screen.capture import CaptureError, capture_fullscreen
 
 
 class FakeConnection:

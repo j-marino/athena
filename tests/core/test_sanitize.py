@@ -1,4 +1,4 @@
-from athena.sanitize import sanitize
+from athena.core.sanitize import sanitize
 
 
 def test_strips_ansi_escape_introducer():

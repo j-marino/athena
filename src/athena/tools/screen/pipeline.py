@@ -1,11 +1,11 @@
-"""Runs QR decoding and OCR on an image."""
+"""Runs QR decoding, and optionally OCR, on an image."""
 
 from dataclasses import asdict, dataclass
 
 from PIL import Image
 
-from athena.ocr import OCRError, extract_text
-from athena.qr import QRError, QRResult, decode_qr
+from athena.tools.screen.ocr import OCRError, extract_text
+from athena.tools.screen.qr import QRError, QRResult, decode_qr
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,7 @@ class AnalysisResult:
         return asdict(self)
 
 
-def analyze(image: Image.Image, *, ocr: bool = True) -> AnalysisResult:
+def analyze(image: Image.Image, *, ocr: bool = False) -> AnalysisResult:
     """Run each step independently, so one failing still returns the other's result."""
     qr = text = qr_error = ocr_error = None
     try:

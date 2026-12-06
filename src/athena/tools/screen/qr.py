@@ -6,7 +6,7 @@ from typing import Literal
 import zxingcpp
 from PIL import Image
 
-from athena.sanitize import sanitize
+from athena.core.sanitize import sanitize
 
 QRKind = Literal["url", "wifi", "otp", "text"]
 
