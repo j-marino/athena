@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
+from athena.core.disclaimer import DISCLAIMER
 from athena.tools.screen.capture import CaptureError, capture_fullscreen
 from athena.tools.screen.pipeline import AnalysisResult, analyze
 from athena.tools.screen.snip import SnipError, select_region
@@ -126,3 +127,4 @@ def _print_result(result: AnalysisResult) -> None:
     elif result.text is not None:
         body = Text(result.text) if result.text else Text("No text found.", style="dim")
         console.print(Panel(body, title="Text"))
+    console.print(Text(DISCLAIMER, style="dim"))

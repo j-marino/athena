@@ -221,3 +221,201 @@ def test_cli_text_marks_tools_that_are_not_installed(tmp_path):
     Image.new("RGB", (2, 2)).save(tmp_path / "a.png")
     result = runner.invoke(APP, ["ctf", "analyze", str(tmp_path / "a.png")])
     assert "exiftool" in result.stdout
+
+
+# ---- path completion
+
+
+async def test_tab_completes_a_single_match_like_a_terminal(tmp_path):
+    (tmp_path / "challenge").mkdir()
+    app = make_app()
+    async with app.run_test() as pilot:
+        await pilot.press("p", *str(tmp_path / "cha"), "tab")
+        await pilot.pause()
+        field = app.query_one("#ctf-path", Input)
+        assert field.value == str(tmp_path / "challenge") + "/"
+        assert app.focused is field
+        assert field.cursor_position == len(field.value)
+        assert not app.query_one("#ctf-matches").display
+
+
+async def test_tab_shows_suggestions_and_moves_through_them(tmp_path):
+    (tmp_path / "flag1.txt").write_text("x")
+    (tmp_path / "flag2.txt").write_text("x")
+    app = make_app()
+    async with app.run_test() as pilot:
+        await pilot.press("p", *str(tmp_path / "f"), "tab")
+        await pilot.pause()
+        field = app.query_one("#ctf-path", Input)
+        listing = app.query_one("#ctf-matches")
+        assert field.value == str(tmp_path / "flag")
+        assert listing.display
+        assert listing.option_count == 2
+        await pilot.press("tab")
+        await pilot.pause()
+        assert field.value == str(tmp_path / "flag1.txt")
+        await pilot.press("tab")
+        await pilot.pause()
+        assert field.value == str(tmp_path / "flag2.txt")
+        assert listing.highlighted == 1
+        await pilot.press("tab")
+        await pilot.pause()
+        assert field.value == str(tmp_path / "flag1.txt")
+
+
+async def test_typing_hides_suggestions_and_starts_a_new_completion(tmp_path):
+    (tmp_path / "flag1.txt").write_text("x")
+    (tmp_path / "flag2.txt").write_text("x")
+    app = make_app()
+    async with app.run_test() as pilot:
+        await pilot.press("p", *str(tmp_path / "f"), "tab")
+        await pilot.pause()
+        await pilot.press("2")
+        await pilot.pause()
+        assert not app.query_one("#ctf-matches").display
+        await pilot.press("tab")
+        await pilot.pause()
+        assert app.query_one("#ctf-path", Input).value == str(tmp_path / "flag2.txt")
+
+
+async def test_escape_hides_suggestions_and_enter_analyses(tmp_path):
+    (tmp_path / "flag1.txt").write_text("flag{picked_one}")
+    (tmp_path / "flag2.txt").write_text("x")
+    tool = type(TOOL)("ctf", "CTF", "", pane=CtfPane)
+    app = AthenaApp(Discovery(tools=[tool]))
+    async with app.run_test() as pilot:
+        await pilot.press("p", *str(tmp_path / "f"), "tab", "tab", "enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert not app.query_one("#ctf-matches").display
+        assert "flag{picked_one}" in rows(app)
+
+
+async def test_clicking_a_suggestion_picks_it(tmp_path):
+    (tmp_path / "flag1.txt").write_text("x")
+    (tmp_path / "flag2.txt").write_text("x")
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press("p", *str(tmp_path / "f"), "tab")
+        await pilot.pause()
+        listing = app.query_one("#ctf-matches")
+        listing.highlighted = 1
+        listing.action_select()
+        await pilot.pause()
+        assert app.query_one("#ctf-path", Input).value == str(tmp_path / "flag2.txt")
+        assert not listing.display
+
+
+async def test_tab_with_no_match_changes_nothing(tmp_path):
+    app = make_app()
+    async with app.run_test() as pilot:
+        await pilot.press("p", *str(tmp_path / "nothing"), "tab")
+        await pilot.pause()
+        assert app.query_one("#ctf-path", Input).value == str(tmp_path / "nothing")
+
+
+# ---- progress
+
+
+async def test_save_and_load_round_trip_through_the_page(tmp_path):
+    file = tmp_path / "progress.md"
+    app = make_app(FLAG, CLUE)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await analyze(app, pilot)
+        await pilot.press("d")
+        await pilot.press("n", *"tried gdb", "enter")
+        await pilot.pause()
+        await pilot.press("s")
+        await pilot.pause()
+        dialog_input = app.screen.query_one(Input)
+        dialog_input.value = str(file)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert "Saved to" in status(app)
+    assert file.exists()
+
+    fresh = make_app()
+    async with fresh.run_test(size=(120, 40)) as pilot:
+        fresh.query_one("#tool-ctf").receive("load", str(file))
+        await pilot.pause()
+        assert rows(fresh) == ["flag{x_y}", "[red]Risky[/red]"]
+        table = fresh.query_one("#ctf-findings", DataTable)
+        assert table.get_row_at(0)[0].plain.startswith("✓")
+        assert "tried gdb" in str(fresh.query_one("#ctf-detail", Static).content)
+        assert fresh.query_one("#ctf-path", Input).value == "/some/where"
+
+
+async def test_loading_never_starts_an_analysis(tmp_path):
+    from athena.core.progress import Progress, save
+
+    file = tmp_path / "p.md"
+    save(Progress("ctf", "/evil/path", findings=[FLAG]), file)
+    calls = []
+
+    def analyzer(path, _prefix, _cancel):
+        calls.append(path)
+        return iter(())
+
+    app = make_app(analyzer=analyzer)
+    async with app.run_test() as pilot:
+        app.query_one("#tool-ctf").receive("load", str(file))
+        await pilot.pause()
+        assert rows(app) == ["flag{x_y}"]
+    assert calls == []
+
+
+async def test_replacing_a_different_file_asks_first(tmp_path):
+    file = tmp_path / "existing.md"
+    file.write_text("keep me")
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press("s")
+        await pilot.pause()
+        app.screen.query_one(Input).value = str(file)
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.press("n")
+        await pilot.pause()
+    assert file.read_text() == "keep me"
+
+
+async def test_loading_a_bad_file_is_explained_and_keeps_current_results(tmp_path):
+    file = tmp_path / "bad.md"
+    file.write_text("not progress")
+    app = make_app(FLAG)
+    async with app.run_test() as pilot:
+        await analyze(app, pilot)
+        app.query_one("#tool-ctf").receive("load", str(file))
+        await pilot.pause()
+        assert "isn't an Athena progress file" in status(app)
+        assert rows(app) == ["flag{x_y}"]
+
+
+async def test_done_mark_toggles(tmp_path):
+    app = make_app(FLAG)
+    async with app.run_test() as pilot:
+        await analyze(app, pilot)
+        table = app.query_one("#ctf-findings", DataTable)
+        await pilot.press("d")
+        assert table.get_row_at(0)[0].plain.startswith("✓")
+        await pilot.press("d")
+        assert not table.get_row_at(0)[0].plain.startswith("✓")
+
+
+def test_cli_save_then_load_file_is_valid(tmp_path):
+    from athena.core.progress import load
+
+    (tmp_path / "a.txt").write_text("flag{saved_one}")
+    file = tmp_path / "out" / "p.md"
+    result = runner.invoke(APP, ["ctf", "analyze", str(tmp_path / "a.txt"), "--save", str(file)])
+    assert result.exit_code == 0
+    assert load(file, "ctf").findings[0].title == "flag{saved_one}"
+    assert "Use with caution" in result.stdout
+
+
+def test_cli_save_failure_exits_nonzero(tmp_path):
+    (tmp_path / "blocker").write_text("x")
+    result = runner.invoke(
+        APP, ["ctf", "analyze", str(tmp_path / "blocker"), "--save", str(tmp_path / "blocker/p.md")]
+    )
+    assert result.exit_code == 1

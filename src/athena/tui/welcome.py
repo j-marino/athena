@@ -8,8 +8,8 @@ from athena.core.tool import Tool
 from athena.tui.pane import ToolPane
 
 # art pending
-ART = r'''
-'''
+ART = r"""
+"""
 BANNER = r"""
         __  .__                          
 _____ _/  |_|  |__   ____   ____ _____   

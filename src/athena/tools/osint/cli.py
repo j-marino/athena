@@ -13,6 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from athena.core.browser import MAX_TABS, BrowserError, open_urls
+from athena.core.disclaimer import DISCLAIMER
 from athena.core.sanitize import sanitize
 from athena.tools.osint.lookup import LookupResult, UsernameError, lookup, validate_username
 from athena.tools.osint.names import InvalidNameError, is_name, username_variants, validate_name
@@ -126,6 +127,7 @@ def name_command(
         console.print(Text("  " + ", ".join(variants), style="bold"))
     console.print()
     console.print(Text("Other people can share this name, so check before relying on a result."))
+    console.print(Text(DISCLAIMER, style="dim"))
 
 
 @app.command()
@@ -228,6 +230,7 @@ def _report(
     likely = sum(result.is_likely_only for result in found)
     found_text = f"Found {len(found)} ({likely} likely)" if likely else f"Found {len(found)}"
     console.print(Text(f"{found_text}, not found {missing}, unclear {unknown}.", style="dim"))
+    console.print(Text(DISCLAIMER, style="dim"))
 
 
 def _print_person(profile: Profile) -> None:

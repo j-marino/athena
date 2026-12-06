@@ -58,6 +58,8 @@ def identify(name: str, data: bytes) -> str:
             return kind
     if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
         return "wav"
+    if data[4:8] == b"ftyp" or data[:4] == b"\x1a\x45\xdf\xa3" or data[8:12] == b"AVI ":
+        return "video"
     if len(data) > 262 and data[257:262] == b"ustar":
         return "tar"
     extension = PurePath(name).suffix.casefold()

@@ -6,10 +6,10 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
+from athena.core.flags import find_flags
 from athena.core.sanitize import sanitize
 from athena.tools.ctf.analyzers import ANALYZERS, FileContext, embedded_data
 from athena.tools.ctf.findings import Finding, summarise
-from athena.tools.ctf.flags import find_flags
 from athena.tools.ctf.identify import identify, source_language
 
 MAX_FILES = 2000

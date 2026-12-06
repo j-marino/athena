@@ -162,3 +162,15 @@ async def test_tools_without_a_page_are_not_listed_on_welcome():
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         assert "CLI only" not in str(app.query_one("#welcome-tools", Static).content)
+
+
+async def test_disclaimer_replaces_the_title_bar_on_every_page():
+    from textual.widgets import Header
+
+    from athena.core.disclaimer import DISCLAIMER
+
+    app = AthenaApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        assert not app.query(Header)
+        assert app.screen._compositor.render_strips()[0].text.strip() == DISCLAIMER

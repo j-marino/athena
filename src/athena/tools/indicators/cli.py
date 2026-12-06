@@ -8,6 +8,7 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
+from athena.core.disclaimer import DISCLAIMER
 from athena.core.sanitize import sanitize
 from athena.tools.indicators.detect import suggest
 
@@ -36,3 +37,5 @@ def scan(
     for result in [] if as_json else results:
         console.print(Text(result.title, style="bold"))
         console.print(Text(sanitize(result.payload or result.preview)))
+    if not as_json:
+        console.print(Text(DISCLAIMER, style="dim"))
