@@ -1,0 +1,40 @@
+"""Small preferences, like the colour scheme, in ~/.config/athena/settings.json."""
+
+import json
+import os
+from pathlib import Path
+
+
+def config_dir() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "athena"
+
+
+def settings_file() -> Path:
+    return config_dir() / "settings.json"
+
+
+def load() -> dict:
+    try:
+        data = json.loads(settings_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def get(key: str, default=None):
+    return load().get(key, default)
+
+
+def set_value(key: str, value) -> None:
+    """Save one setting. A settings file that can't be written never stops Athena."""
+    data = load()
+    data[key] = value
+    file = settings_file()
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        temp = file.with_name(f".{file.name}.tmp")
+        temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        os.replace(temp, file)
+    except OSError:
+        pass

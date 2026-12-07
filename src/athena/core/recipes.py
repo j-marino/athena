@@ -116,6 +116,17 @@ class Recipe:
         body = wordlists.fill(self.body, inside_sandbox=True)[0]
         return body.replace(_PLACEHOLDER, shlex.quote(sandbox.inside_path(file)))
 
+    def script_for_you(self, file: Path) -> str:
+        """The recipe as a script to run yourself, outside the sandbox, kept as it's written.
+
+        The sandbox's scratch folder, /work, becomes athena-work in the current folder.
+        """
+        body = wordlists.fill(self.body, inside_sandbox=False)[0]
+        body = body.replace(_PLACEHOLDER, shlex.quote(str(file)))
+        if f"{sandbox.WORK_DIR}/" in body:
+            body = "mkdir -p athena-work\n" + body.replace(f"{sandbox.WORK_DIR}/", "athena-work/")
+        return body
+
     def commands_for(self, file: Path) -> tuple[str, ...]:
         """The recipe's commands for this file, to show or copy."""
         quoted = shlex.quote(str(file))

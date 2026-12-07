@@ -34,7 +34,8 @@ _____ _/  |_|  |__   ____   ____ _____
 TAGLINE = "Wisdom and strategy for reconnaissance, OSINT and CTFs"
 HELP = """\
 Use the arrow keys in the sidebar to look around, and Enter to go in.
-Press Tab to move around a page, and A for the clipboard assistant. q quits."""
+Press Tab to move around a page, A for the clipboard assistant, and T to change the colour
+scheme. q quits."""
 
 
 class WelcomePane(ToolPane):

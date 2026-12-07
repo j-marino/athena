@@ -41,6 +41,8 @@ Run `athena` to open the TUI. In the sidebar, use the arrow keys to look around 
 | **Links & IPs** | Finds links, IPs, domains and CVE numbers in text, and cleans them up | `athena indicators scan TEXT` |
 | **OSINT** | Checks where a username exists, builds searches for real names, and keeps people profiles | `athena osint username NAME` |
 | **Screen** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
+| **Web** | Finds the clues in web challenges, and pages that aren't linked anywhere, on sites you're allowed to test | `athena web inspect URL` |
+| **Wordlists** | Downloads and chooses wordlists for passwords, usernames, web paths and fuzzing | `athena wordlists list` |
 
 Add `--help` to any command for its options.
 
@@ -89,6 +91,23 @@ On the command line, `athena ctf analyze` and `athena steg analyze` run the reci
 
 **The sandbox.** Recipes only run inside [bubblewrap](https://github.com/containers/bubblewrap), in case a malicious file exploits a bug in a tool. Inside, there's no network and no home folder. The system is read-only, and the challenge file is the only one of yours, also read-only. Work happens in a scratch folder that's thrown away. Each recipe has time, CPU, memory and file size limits, and everything stops when Athena does. Athena also refuses any recipe that would run the challenge file itself, like `bash {file}`. Without bubblewrap, recipes are only shown as commands to try.
 
+## Web
+
+The Web page looks at web challenges. Type the address (`u`), then:
+
+- **Inspect** (`i` or Enter) reads the page and a few files that often hold clues: headers, cookies (decoding JWTs and base64), HTML comments, hidden form fields, forms, the generator tag, links, `robots.txt`, `sitemap.xml`, an exposed `.git` folder, `security.txt`, and the page's own scripts (for API paths, keys and source maps). That's about ten ordinary GET requests. It never sends form data or attacks.
+- **Discover** (`d`) looks for pages that aren't linked anywhere, like gobuster or ffuf, using your `web-content` wordlist (`w` picks another). Add extensions such as `php,txt,bak` to try those too. It first learns what this server's "not found" page looks like, so it doesn't report every path on a site that answers 200 to everything.
+
+`b` opens a finding's page in your browser, and `s` shows your scope. On the command line:
+
+```sh
+athena web scope add challenge.ctf
+athena web inspect http://challenge.ctf:8080/
+athena web discover http://challenge.ctf:8080/ --ext php,txt --rate 20
+```
+
+**Scope.** Athena only contacts hosts you've added to your scope, and asks before adding one. Only add sites you're allowed to test, like a CTF's challenge servers or your own. Testing other sites can be illegal, even just looking for hidden pages. A redirect to a host outside your scope is shown, not followed. Requests are rate limited (10 a second by default, `--rate` to change), identify themselves as Athena, and bodies are capped at 2 MB. Use `--insecure` (or the Insecure TLS option) for challenges with self-signed certificates.
+
 ## Wordlists
 
 Wordlists are kept in one folder per kind, in `~/.local/share/athena/wordlists/`: `passwords`, `usernames`, `web-content`, `subdomains`, `fuzzing` and `api`. Open the **Wordlists** page, or use the command line:
@@ -104,6 +123,27 @@ athena wordlists path passwords    # for your own commands: john --wordlist=$(at
 Athena's lists come from [SecLists](https://github.com/danielmiessler/SecLists) (MIT), pinned to a fixed version. Each download is checked against its SHA-256, and a file that doesn't match is not kept. **Put your own lists in the same folders**: Athena uses them, and never changes or removes them.
 
 Recipes can use `{wordlist:passwords}` (or any other kind) for the chosen list, which they see read-only inside the sandbox. A recipe that needs a list you don't have is skipped, with a tip on how to get one.
+
+## Colour schemes
+
+Press `T` to choose a colour scheme. Moving through the list previews each one, Enter keeps it, and Esc goes back. Your choice is remembered. `athena --theme nord` uses one just for that time.
+
+To make your own, add a TOML file to `~/.config/athena/themes/`, like `midnight.toml`:
+
+```toml
+primary = "#7aa2f7"
+secondary = "#bb9af7"
+accent = "#ff9e64"
+background = "#1a1b26"
+surface = "#24283b"
+foreground = "#c0caf5"
+success = "#9ece6a"   # flags
+warning = "#e0af68"   # clues
+error = "#f7768e"
+dark = true
+```
+
+Only `primary` is needed. The colours of flags, clues and tips come from the theme too.
 
 ## The assistant
 
@@ -121,8 +161,34 @@ When you copy something, each tool checks whether it recognises it, and the pane
 | Base64, hex, Morse, binary or a JWT | The decoded text, right in the panel |
 | A hash | What type it could be |
 | A flag, or a path on this machine | Copy the flag, or analyse the path |
+| A web address | Inspect it with the Web tool, asking first if it's not in your scope |
 
 Press Enter to use a suggestion and Esc to go back to your tool. Nothing happens until you choose one.
+
+### Your terminal
+
+The assistant can also follow what you do in your own terminals, outside Athena, and suggest commands and short scripts for it. Install the shell hook once (zsh, bash and fish work):
+
+```sh
+athena assist install     # asks first. 'athena assist hook' shows the code it adds
+```
+
+Then, while the assistant is on in the TUI, each command you run in any terminal shows up in its panel with ideas. For example:
+
+| You run | It suggests |
+|---|---|
+| `steghide extract -sf pic.jpg`, and it fails | `stegseek` with your passwords wordlist |
+| `file pic.jpg`, or any command on a file | A script of things to try on that kind of file, built from your recipes |
+| `unzip secret.zip`, and it fails | `zip2john` and `john` with a wordlist |
+| `nc host 1337` | A pwntools script to start from |
+| `./chall` | `checksec` first, and running it in a VM |
+| `curl http://...` | `athena web inspect`, and `curl -i` for the headers |
+| A tool that isn't installed | The command to install it |
+| Several commands on the same file | Saving those steps as a recipe, so every scan runs them |
+
+To use it without the TUI, run `athena assist` in a spare terminal or split pane, and it prints ideas as you work in the others. Suggestions are only ever shown, never run.
+
+**What the hook sends, and when.** Only the command you ran, its exit code and its folder, after it finishes. Never what you type before pressing Enter, and never output. It only sends anything while an assistant is running, to a file in your private runtime folder (`$XDG_RUNTIME_DIR`, kept in memory and cleared when you log out), which Athena deletes when the last assistant stops. A command that starts with a space isn't sent, the same as for shell history. Passwords, tokens and keys in commands are hidden before Athena looks at them. `athena assist status` shows whether it's installed and watching, and `athena assist uninstall` removes it.
 
 ## Privacy
 
@@ -135,12 +201,16 @@ Athena has no accounts or telemetry, and it doesn't use any AI service.
 
 **Network**
 - CTF, Steg, Decode, Links & IPs and Screen make no network requests of their own, and recipes have no network.
+- The Web tool only contacts hosts in your scope, and only when you start an inspection or discovery. Those sites see your IP address.
 - Learning resources are only links. They open in your browser when you choose one.
 - Wordlists are only downloaded when you ask, from GitHub.
 - A username lookup sends one request to each of about 700 sites from your IP address, and only after you press Enter.
 - Your first lookup also downloads the site lists from GitHub.
 - Links and searches open in your normal browser, where you may be logged in. Some sites, like LinkedIn, may show people that you viewed their profile.
 - Athena never contacts platforms that ban automated access, like LinkedIn and Instagram. It gives you a link to open yourself.
+
+**Terminal**
+- The shell hook sends nothing unless an assistant is running, and only on this machine. See [Your terminal](#your-terminal).
 
 **Your files**
 - People profiles, saved progress and recipe history are stored in `~/.local/share/athena/`, readable only by you. Recipe history includes each recipe's output and the paths of the files it ran on.

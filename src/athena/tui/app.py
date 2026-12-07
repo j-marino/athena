@@ -1,22 +1,27 @@
 """The TUI shell: a sidebar of tools, the selected tool's page, and an optional assistant."""
 
 import asyncio
+import time
 from collections.abc import AsyncIterator, Callable
 
 from textual import events, on, work
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.widgets import ContentSwitcher, Footer, OptionList, Static
 from textual.widgets.option_list import Option
+from textual.worker import get_current_worker
 
-from athena.core import browser, clipboard, recipes
+from athena.core import browser, cli_assist, clipboard, recipes, terminal
 from athena.core.clipboard import ClipboardChange, ClipboardError, watch_clipboard
 from athena.core.disclaimer import DISCLAIMER
 from athena.core.registry import Discovery, discover
 from athena.core.suggestion import COPY, OPEN_URL, Suggestion
 from athena.tui.assistant import WAITING_MESSAGE, AssistantPanel
 from athena.tui.pane import RunSuggestion, ShareText, ToolPane
+from athena.tui.themes import ThemeDialog, apply_saved_theme
 from athena.tui.welcome import WelcomePane
+from athena.tui.widgets import PromptDialog
 
 SIDEBAR_WIDTH = 24
 SPACE_KEYS = ("space", "shift+space")
@@ -31,7 +36,12 @@ class AthenaApp(App[None]):
     #pages {{ width: 1fr; height: 1fr; }}
     #disclaimer {{ height: 1; padding: 0 1; color: $text-muted; text-align: center; }}
     """
-    BINDINGS = [("A", "assistant", "Assistant"), ("q", "quit", "Quit")]
+    BINDINGS = [
+        ("A", "assistant", "Assistant"),
+        ("q", "quit", "Quit"),
+        # Not in the footer, to leave room for each page's keys. The welcome page mentions it.
+        Binding("T", "themes", "Colour scheme", show=False),
+    ]
 
     def __init__(
         self,
@@ -43,6 +53,8 @@ class AthenaApp(App[None]):
         welcome: bool = False,
         start: tuple[str, str, str] | None = None,
         sections: list[str] | None = None,
+        theme: str | None = None,
+        terminal_watcher: Callable[[], object] | None = None,
     ) -> None:
         super().__init__()
         self._discovery = discovery if discovery is not None else discover()
@@ -50,6 +62,11 @@ class AthenaApp(App[None]):
         if sections is None:
             sections = recipes.section_names() if discovery is None else []
         self._sections = sections
+        self._requested_theme = theme
+        # Watches the commands you run in your own terminals, through the shell hook.
+        self._terminal_watcher = terminal_watcher or terminal.Watcher
+        self._terminal_given = terminal_watcher is not None
+        self._session = cli_assist.Session()
         self._failures = dict(self._discovery.failures)
         self._panes: dict[str, tuple[str, ToolPane]] = {}
         self._assist = assist
@@ -100,6 +117,8 @@ class AthenaApp(App[None]):
         await super().on_event(event)
 
     def on_mount(self) -> None:
+        for name, reason in apply_saved_theme(self, self._requested_theme).items():
+            self.notify(f"Couldn't use theme {name}: {reason}", severity="warning", markup=False)
         for name, reason in self._failures.items():
             self.notify(
                 f"Couldn't load tool '{name}': {reason}", severity="error", markup=False, timeout=15
@@ -132,6 +151,9 @@ class AthenaApp(App[None]):
     def _active_pane(self) -> ToolPane:
         return self.query_one("#pages", ContentSwitcher).visible_content
 
+    def action_themes(self) -> None:
+        self.push_screen(ThemeDialog())
+
     def action_assistant(self) -> None:
         """Turn the assistant on, move to it if it's already on, or turn it off from inside it."""
         panel = self.query_one("#assistant", AssistantPanel)
@@ -152,6 +174,7 @@ class AthenaApp(App[None]):
         panel.display = True
         panel.show_message(WAITING_MESSAGE)
         self._watch_clipboard()
+        self._watch_terminal()
 
     def _stop_assistant(self) -> None:
         self.workers.cancel_group(self, "assistant")
@@ -172,6 +195,67 @@ class AthenaApp(App[None]):
                     await self._analyze(change.text, "Copied")
         except ClipboardError as exc:
             panel.show_message(str(exc))
+
+    @work(thread=True, group="assistant")
+    def _watch_terminal(self) -> None:
+        worker = get_current_worker()
+        if not self._terminal_given and not terminal.installed_shells():
+            # Without the hook no shell sends anything, so there's nothing to watch.
+            self.call_from_thread(
+                self._terminal_hint,
+                "To see your terminal commands here, run 'athena assist install', then turn "
+                "the assistant off and on.",
+            )
+            return
+        try:
+            watcher = self._terminal_watcher()
+            with watcher:
+                while not worker.is_cancelled:
+                    for command in watcher.read():
+                        suggestions = cli_assist.suggest(command, self._session)
+                        suggestions += self._collect_suggestions(command.text)
+                        source = f"Ran (exit {command.exit_code})" if command.failed else "Ran"
+                        self.call_from_thread(
+                            self._show_terminal, command.text, source, suggestions
+                        )
+                    time.sleep(0.3)
+        except (terminal.TerminalError, OSError) as exc:
+            self.call_from_thread(self._terminal_hint, f"Terminal commands: {exc}")
+
+    def _show_terminal(self, text: str, source: str, suggestions: list[Suggestion]) -> None:
+        panel = self.query_one("#assistant", AssistantPanel)
+        if panel.display:
+            panel.show_suggestions(text, source, suggestions)
+
+    def _terminal_hint(self, message: str) -> None:
+        panel = self.query_one("#assistant", AssistantPanel)
+        if panel.display:
+            panel.show_status(message)
+
+    def _save_recipe(self, text: str) -> None:
+        def answered(name: str | None) -> None:
+            if not name:
+                return
+            section, _, recipe = name.strip().rpartition("/")
+            section = section or "ctf"
+            panel = self.query_one("#assistant", AssistantPanel)
+            if not recipes.valid_section_name(section) or not recipes.valid_recipe_name(recipe):
+                panel.show_status("Use section/name, like ctf/my-steps.")
+                return
+            file = recipes.user_dir() / section / f"{recipe}{recipes.SUFFIX}"
+            if file.exists():
+                panel.show_status(f"{file} already exists, so it wasn't changed.")
+                return
+            try:
+                recipes.parse(text, file, section, builtin=False)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(text + "\n", encoding="utf-8")
+            except (recipes.RecipeError, OSError) as exc:
+                panel.show_status(f"Couldn't save it: {exc}")
+                return
+            panel.show_status(f"Saved {file}. Press r on its page to edit it.")
+
+        self.push_screen(PromptDialog("Save the recipe as section/name:", "ctf/my-steps"), answered)
 
     async def _analyze(self, text: str, source: str) -> None:
         suggestions = await asyncio.to_thread(self._collect_suggestions, text)
@@ -203,6 +287,8 @@ class AthenaApp(App[None]):
             if suggestion.action == OPEN_URL:
                 self._opener(suggestion.payload)
                 panel.show_status("Opened in your browser.")
+            elif suggestion.action == cli_assist.SAVE_RECIPE:
+                self._save_recipe(suggestion.payload)
             elif suggestion.action == COPY:
                 self._copier(suggestion.payload)
                 panel.show_status("Copied.")

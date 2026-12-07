@@ -34,7 +34,7 @@ _TOPICS = (
     (r"\bROP\b|gadget|\bGOT\b|RELRO", "rop"),
     (r"buffer overflow|\bgets\b|overflow", "buffer-overflow"),
     (r"\bJWT\b|JSON Web Token", "jwt"),
-    (r"\bSQL", "sql-injection"),
+    (r"\bSQL|login form", "sql-injection"),
     (r"robots\.txt", "robots-txt"),
     (r"git repository|\.git\b", "git-exposure"),
     (r"steghide|stegseek|passphrase", "steghide-stegseek"),
