@@ -18,7 +18,14 @@ from urllib.parse import urljoin, urlsplit
 from athena.core.findings import Finding
 from athena.core.flags import find_flags
 from athena.core.sanitize import sanitize
-from athena.tools.web.client import Client, Page, RateLimiter, RequestError, normalise_url
+from athena.tools.web.client import (
+    DEFAULT_RATE,
+    Client,
+    Page,
+    RateLimiter,
+    RequestError,
+    normalise_url,
+)
 
 CATEGORY = "web"
 MAX_SCRIPTS = 5
@@ -51,7 +58,7 @@ def inspect_url(
     flag_prefix: str = "",
     stop: threading.Event | None = None,
     insecure: bool = False,
-    rate: float = 10.0,
+    rate: float = DEFAULT_RATE,
 ) -> Iterator[Finding]:
     try:
         url = normalise_url(url)

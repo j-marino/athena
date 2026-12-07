@@ -10,9 +10,8 @@ from collections.abc import Iterator
 from itertools import permutations
 from pathlib import Path
 
-from athena.core import sandbox
+from athena.core import layers, sandbox
 from athena.core.findings import Finding
-from athena.core.flags import KNOWN_PREFIXES
 from athena.core.sanitize import sanitize
 
 MAX_TABLE = 128
@@ -147,16 +146,9 @@ def _constants(window: list[str], length: int) -> list[int]:
     return found[:MAX_CONSTANTS]
 
 
-def _wanted(prefix: str) -> re.Pattern[bytes]:
-    names = [
-        re.escape(name) for name in (*KNOWN_PREFIXES, prefix.strip().removesuffix("{")) if name
-    ]
-    return re.compile(rb"(?i)^(?:" + "|".join(names).encode() + rb")\{[\x21-\x7e]{2,120}\}$")
-
-
 def solve(table: bytes, constants: list[int], prefix: str = "") -> tuple[str, str, str] | None:
     """Try the usual transforms in reverse. Returns (flag, explanation, script) if one fits."""
-    wanted = _wanted(prefix)
+    goal = layers.wanted(prefix)
     steps = sorted({c for c in constants if c < 64} | set(range(1, 17)))
     candidates: list[tuple[tuple[int, ...], int, str]] = []
     for size in range(1, MAX_KEY + 1):
@@ -176,7 +168,8 @@ def solve(table: bytes, constants: list[int], prefix: str = "") -> tuple[str, st
             plain = bytes(
                 (((t ^ key[i % len(key)]) - step * i) & 0xFF) for i, t in enumerate(table)
             )
-        if wanted.match(plain):
+        text = plain.decode("latin-1")
+        if text.isprintable() and goal.fullmatch(text):
             return (
                 plain.decode("ascii"),
                 _explain(key, step, order),

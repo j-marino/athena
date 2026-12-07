@@ -20,6 +20,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from athena.core import settings
+
 CATALOGUE_FILE = Path(__file__).resolve().parent.parent / "data" / "wordlists.json"
 CATEGORIES = {
     "passwords": "Passwords, for cracking hashes, archives and steghide",
@@ -73,13 +75,11 @@ class Installed:
 
 
 def root() -> Path:
-    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "athena" / "wordlists"
+    return settings.data_dir() / "wordlists"
 
 
 def settings_file() -> Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "athena" / "wordlists.json"
+    return settings.config_dir() / "wordlists.json"
 
 
 def catalogue() -> list[Entry]:
@@ -143,6 +143,15 @@ def set_default(category: str, file_name: str) -> Path:
     settings.setdefault("default", {})[category] = matches[0].path.name
     _write_json(settings_file(), settings)
     return matches[0].path
+
+
+def human_size(count: float) -> str:
+    """Like 52.3 MB."""
+    for unit in ("bytes", "KB", "MB"):
+        if count < 1024:
+            return f"{count:.0f} {unit}" if unit == "bytes" else f"{count:.1f} {unit}"
+        count /= 1024
+    return f"{count:.1f} GB"
 
 
 def download(entry: Entry, progress: Callable[[int, int], None] | None = None) -> Path:
@@ -209,10 +218,6 @@ def remove(name: str) -> Path:
     raise WordlistError(
         f"{name!r} isn't a wordlist Athena downloaded. Your own files stay as they are."
     )
-
-
-def categories_used(text: str) -> set[str]:
-    return set(_PLACEHOLDER.findall(text))
 
 
 def fill(text: str, inside_sandbox: bool) -> tuple[str, list[str]]:

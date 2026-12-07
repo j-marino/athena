@@ -16,7 +16,7 @@ from athena.core.flags import KNOWN_PREFIXES, compile_pattern
 MAX_DEPTH = 10
 MAX_INPUT = 64 * 1024
 _PRINTABLE = set(string.printable)
-_FLAG_SHAPE = re.compile(r"\b[A-Za-z][A-Za-z0-9_]{1,15}\{[^\s{}]{2,120}\}")
+FLAG_SHAPE = re.compile(r"\b[A-Za-z][A-Za-z0-9_]{1,15}\{[^\s{}]{2,120}\}")
 _B64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
 _B64URL = re.compile(r"[A-Za-z0-9_-]+={0,2}")
 _B32 = re.compile(r"[A-Z2-7]+=*")
@@ -135,7 +135,8 @@ def _shift(text: str, amount: int) -> str:
     return "".join(move(char) for char in text)
 
 
-def _wanted(prefix: str) -> re.Pattern[str]:
+def wanted(prefix: str) -> re.Pattern[str]:
+    """A real flag: a known prefix, or this competition's, then {...}."""
     names = [re.escape(name) for name in KNOWN_PREFIXES]
     custom = prefix.strip().removesuffix("{")
     if custom:
@@ -147,7 +148,7 @@ def _final_touches(text: str, wanted: re.Pattern[str]) -> Step | None:
     """A Caesar shift or reversal that turns a flag-shaped string into a real flag."""
     if wanted.search(text):
         return None
-    if _FLAG_SHAPE.search(text) or _FLAG_SHAPE.search(text[::-1]):
+    if FLAG_SHAPE.search(text) or FLAG_SHAPE.search(text[::-1]):
         for amount in range(1, 26):
             shifted = _shift(text, amount)
             if wanted.search(shifted):
@@ -164,13 +165,13 @@ def peel(text: str, flag_prefix: str = "") -> list[Step]:
     Only chains that end in a flag or go at least two layers deep are worth showing, so callers
     usually check that.
     """
-    wanted = _wanted(flag_prefix)
+    goal = wanted(flag_prefix)
     current = text.strip()[:MAX_INPUT]
     steps: list[Step] = []
     for _ in range(MAX_DEPTH):
-        if wanted.search(current):
+        if goal.search(current):
             break
-        touch = _final_touches(current, wanted)
+        touch = _final_touches(current, goal)
         if touch:
             steps.append(touch)
             break
@@ -188,8 +189,8 @@ def peel(text: str, flag_prefix: str = "") -> list[Step]:
 
 def shifted_flag(text: str) -> list[tuple[int, str]]:
     """For a flag-shaped string with an unknown prefix, each Caesar shift of its first word."""
-    match = _FLAG_SHAPE.search(text)
-    if not match or _wanted("").search(text):
+    match = FLAG_SHAPE.search(text)
+    if not match or wanted("").search(text):
         return []
     word = match.group().split("{", 1)[0]
     if not word.isalpha():
@@ -201,7 +202,7 @@ def shifted_flag(text: str) -> list[tuple[int, str]]:
 def flag_in(steps: list[Step], flag_prefix: str = "") -> str | None:
     if not steps:
         return None
-    match = _wanted(flag_prefix).search(steps[-1].text)
+    match = wanted(flag_prefix).search(steps[-1].text)
     return match.group() if match else None
 
 

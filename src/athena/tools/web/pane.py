@@ -22,7 +22,7 @@ from athena.tools.web import scope
 from athena.tools.web.client import RequestError, normalise_url
 from athena.tools.web.discover import DiscoverError, discover, folder_of
 from athena.tools.web.inspect import InspectError, inspect_url
-from athena.tui.analysis import describe_finding
+from athena.tui.analysis import describe_finding, row_order
 from athena.tui.pane import RunSuggestion, ToolPane
 from athena.tui.themes import kind_styles
 from athena.tui.widgets import ConfirmDialog, Option, OptionsPanel, Toggle
@@ -270,7 +270,7 @@ class WebPane(ToolPane):
                 Text(sanitize(finding.title)),
                 key=str(index),
             )
-        table.sort("type", key=lambda cell: _ORDER.get(cell.plain, 9))
+        table.sort("type", "file", key=row_order)
         self._show_selected()
 
     def _selected(self) -> Finding | None:
@@ -354,11 +354,6 @@ class WebPane(ToolPane):
 
     def action_scope(self) -> None:
         self.app.push_screen(_ScopeDialog())
-
-
-_ORDER = {
-    label: index for index, label in enumerate(("overview", "flag?", "clue", "ran", "limit", "try"))
-}
 
 
 class _WordlistDialog(ModalScreen[str | None]):

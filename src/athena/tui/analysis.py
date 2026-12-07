@@ -395,7 +395,7 @@ class AnalysisPane(ToolPane):
                 Text(sanitize(finding.title)),
                 key=str(index),
             )
-        table.sort("type", "file", key=_row_order)
+        table.sort("type", "file", key=row_order)
         if selected is not None and selected in table.rows:
             table.move_cursor(row=table.get_row_index(selected), animate=False)
         self._show_selected()
@@ -794,7 +794,7 @@ def _subfolders(root: Path) -> list[Path]:
     ]
 
 
-def _row_order(cells: tuple[Text, Text]) -> tuple[int, str]:
+def row_order(cells: tuple[Text, Text]) -> tuple[int, str]:
     """The same order as Finding.order, read back from a row's type and file cells."""
     kind, path = cells
     return KIND_ORDER[_KIND_BY_LABEL[kind.plain.removeprefix(DONE_MARK)]], path.plain

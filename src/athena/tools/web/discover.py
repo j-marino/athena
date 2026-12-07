@@ -16,7 +16,14 @@ from athena.core import wordlists
 from athena.core.findings import Finding
 from athena.core.flags import find_flags
 from athena.core.sanitize import sanitize
-from athena.tools.web.client import Client, Page, RateLimiter, RequestError, normalise_url
+from athena.tools.web.client import (
+    DEFAULT_RATE,
+    Client,
+    Page,
+    RateLimiter,
+    RequestError,
+    normalise_url,
+)
 
 CATEGORY = "web"
 DEFAULT_THREADS = 8
@@ -112,7 +119,7 @@ def discover(
     extensions: list[str] | None = None,
     stop: threading.Event | None = None,
     insecure: bool = False,
-    rate: float = 10.0,
+    rate: float = DEFAULT_RATE,
     threads: int = DEFAULT_THREADS,
     flag_prefix: str = "",
     progress: Callable[[int, int], None] | None = None,

@@ -9,12 +9,12 @@
 Listing `major_sites` replaces the default list.
 """
 
-import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote, quote_plus, urlsplit
 
+from athena.core import settings as core_settings
 from athena.core.sanitize import sanitize
 from athena.tools.osint.sites import ACCOUNT_PLACEHOLDER, MANUAL_ONLY
 
@@ -60,8 +60,7 @@ class Settings:
 
 
 def default_settings_path() -> Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "athena" / "osint.toml"
+    return core_settings.config_dir() / "osint.toml"
 
 
 def load_settings(path: Path | None = None) -> Settings:

@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
+from athena.core import settings
 from athena.core.sanitize import sanitize
 
 _DOCUMENT = re.compile(r"\A---\n(.*?)\n?---[ \t]*(?:\n(.*))?\Z", re.DOTALL)
@@ -54,8 +55,7 @@ class Profile:
 
 
 def default_profiles_dir() -> Path:
-    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "athena" / "osint" / "profiles"
+    return settings.data_dir() / "osint" / "profiles"
 
 
 def slugify(name: str) -> str:

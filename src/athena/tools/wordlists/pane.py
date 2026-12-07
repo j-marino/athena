@@ -17,12 +17,7 @@ from athena.tui.widgets import ConfirmDialog
 IDLE_MESSAGE = "g downloads the selected list, u makes it the one recipes use, x removes it."
 
 
-def _size(count: float) -> str:
-    for unit in ("bytes", "KB", "MB", "GB"):
-        if count < 1024 or unit == "GB":
-            return f"{count:.0f} {unit}" if unit == "bytes" else f"{count:.1f} {unit}"
-        count /= 1024
-    return ""
+_size = wordlists.human_size
 
 
 class WordlistsPane(ToolPane):
