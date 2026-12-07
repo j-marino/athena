@@ -101,10 +101,16 @@ async def test_every_real_tab_keeps_quit_in_the_footer_at_a_normal_width():
     async with app.run_test(size=(100, 30)) as pilot:
         await pilot.pause(0.2)
 
-        def footer():
-            return app.screen._compositor.render_strips()[-1].text
+        async def footer():
+            # Under load, the footer can take a moment to draw. A blank one isn't a failure yet.
+            for _ in range(30):
+                text = app.screen._compositor.render_strips()[-1].text
+                if text.strip():
+                    return text
+                await pilot.pause(0.1)
+            return text
 
-        assert "q Quit" in footer()
+        assert "q Quit" in await footer()
         sidebar = app.query_one("#tools", OptionList)
         names = [sidebar.get_option_at_index(i).id for i in range(sidebar.option_count)]
         for name in names:
@@ -112,10 +118,10 @@ async def test_every_real_tab_keeps_quit_in_the_footer_at_a_normal_width():
             await pilot.pause(0.1)
             app.query_one(f"#tool-{name}").focus()
             await pilot.pause(0.2)
-            assert "q Quit" in footer(), name
+            assert "q Quit" in await footer(), name
         await pilot.press("2")
         await pilot.pause(0.2)
-        assert "q Quit" in footer()
+        assert "q Quit" in await footer()
 
 
 class TextFieldPane(ToolPane):

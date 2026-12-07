@@ -22,6 +22,10 @@ def build_app(discovery: Discovery) -> typer.Typer:
         assist: Annotated[
             bool, typer.Option("--assist", help="Start the TUI with the clipboard assistant on.")
         ] = False,
+        theme: Annotated[
+            str | None,
+            typer.Option("--theme", help="A colour scheme for this time, like nord. T changes it."),
+        ] = None,
     ) -> None:
         for name, reason in failures.items():
             err_console.print(Text(f"Warning: couldn't load tool '{name}': {reason}", "yellow"))
@@ -29,7 +33,9 @@ def build_app(discovery: Discovery) -> typer.Typer:
             from athena.core.recipes import section_names
             from athena.tui.app import AthenaApp
 
-            AthenaApp(discovery, assist=assist, welcome=True, sections=section_names()).run()
+            AthenaApp(
+                discovery, assist=assist, welcome=True, sections=section_names(), theme=theme
+            ).run()
 
     @root.command()
     def update(
@@ -65,6 +71,14 @@ def build_app(discovery: Discovery) -> typer.Typer:
             err_console.print(Text(f"Error: {exc}", "red"))
             raise typer.Exit(1) from exc
         print("Updated. Your recipes, wordlists, history and progress were left as they are.")
+
+    from athena import assist_cli
+
+    root.add_typer(
+        assist_cli.build(discovery),
+        name="assist",
+        help="Suggest commands for what you run in your other terminals.",
+    )
 
     failures = dict(discovery.failures)
     for tool in discovery.tools:

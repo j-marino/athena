@@ -8,7 +8,7 @@ from athena.core.sanitize import sanitize
 from athena.core.suggestion import Suggestion
 from athena.tui.suggestions import SuggestionList
 
-WAITING_MESSAGE = "Copy something to get suggestions."
+WAITING_MESSAGE = "Copy something, or run a command in a terminal, to get suggestions."
 MAX_SHOWN = 120
 
 

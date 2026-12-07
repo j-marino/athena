@@ -27,6 +27,7 @@ from athena.core.progress import Progress, ProgressError
 from athena.core.sanitize import sanitize
 from athena.core.suggestion import OPEN_URL, Suggestion
 from athena.tui.pane import RunSuggestion, ToolPane
+from athena.tui.themes import kind_styles
 from athena.tui.widgets import (
     ConfirmDialog,
     Option,
@@ -36,14 +37,6 @@ from athena.tui.widgets import (
     Toggle,
 )
 
-KIND_STYLES = {
-    "flag": "bold green",
-    "clue": "yellow",
-    "output": "blue",
-    "tip": "cyan",
-    "summary": "magenta",
-    "warning": "dim",
-}
 DONE_MARK = "✓ "
 # How often findings from a running scan are shown. Batching keeps the screen responsive.
 FLUSH_SECONDS = 0.1
@@ -169,6 +162,8 @@ class AnalysisPane(ToolPane):
         table.add_column("Type", key="type")
         table.add_column("File", key="file")
         table.add_column("Finding", key="finding")
+        # The kinds' colours come from the theme, so redraw them when it changes.
+        self.app.theme_changed_signal.subscribe(self, lambda _theme: self._rebuild())
 
     def on_unmount(self) -> None:
         # Ends a running analysis and its recipes when the page or app closes.
@@ -391,7 +386,8 @@ class AnalysisPane(ToolPane):
 
     def _type_cell(self, finding: Finding) -> Text:
         mark = DONE_MARK if finding.key in self._done else ""
-        return Text(mark + KIND_LABELS[finding.kind], style=KIND_STYLES[finding.kind])
+        styles = kind_styles(self.app.current_theme)
+        return Text(mark + KIND_LABELS[finding.kind], style=styles[finding.kind])
 
     def _finish(self, message: str | None) -> None:
         if self._flush_timer is not None:
@@ -419,7 +415,7 @@ class AnalysisPane(ToolPane):
 
     def _show_selected(self) -> None:
         finding = self._selected()
-        self._part("detail", Static).update(_describe(finding, self._done, self._notes))
+        self._part("detail", Static).update(describe_finding(finding, self._done, self._notes))
 
     def action_copy(self) -> None:
         finding = self._selected()
@@ -714,7 +710,7 @@ def _row_order(cells: tuple[Text, Text]) -> tuple[int, str]:
     return KIND_ORDER[_KIND_BY_LABEL[kind.plain.removeprefix(DONE_MARK)]], path.plain
 
 
-def _describe(finding: Finding | None, done: set, notes: str) -> str:
+def describe_finding(finding: Finding | None, done: set, notes: str) -> str:
     lines: list[str] = []
     if finding is not None:
         lines.append(finding.title)
