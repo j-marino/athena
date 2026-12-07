@@ -1,5 +1,4 @@
 import io
-import math
 import random
 import shutil
 import subprocess
@@ -180,7 +179,8 @@ def test_secrets_deleted_from_git_are_found(tmp_path):
     git("commit", "-qm", "add config")
     (site / "config.js").unlink()
     git("commit", "-qam", "remove secrets")
-    found = findings(site)
+    assert "TRIAL{git_remembers}" not in titles(findings(site))  # Only with the sandbox on.
+    found = findings(site, sandboxed=True)
     assert "TRIAL{git_remembers}" in titles(found)
     assert "Its history has 2 commits" in titles(found)
     assert any(t.startswith("A commit removed this") for t in titles(found))
@@ -207,10 +207,12 @@ def test_the_check_logic_recipe_finds_the_length_check(tmp_path, monkeypatch):
     assert "the input must be 12 characters long" in output
 
 
-def test_the_subfolder_tip_names_where_the_files_are(tmp_path):
+def test_a_folder_with_only_a_readme_and_one_subfolder_is_scanned_inside(tmp_path):
     (tmp_path / "README.txt").write_text("a challenge")
     (tmp_path / "www").mkdir()
-    (tmp_path / "www" / "index.html").write_text("<html></html>")
-    tip = next(f for f in findings(tmp_path) if "subfolder" in f.title)
-    assert "The challenge's files are inside www/" in tip.detail
-    assert math.isfinite(1.0)
+    (tmp_path / "www" / "index.html").write_text("<html>TRIAL{inside_www}</html>")
+    found = findings(tmp_path)
+    assert "Scanned inside www/" in titles(found) and "TRIAL{inside_www}" in titles(found)
+    (tmp_path / "other").mkdir()  # Two subfolders: no guessing, so a tip names them.
+    tip = next(f for f in findings(tmp_path) if "subfolders weren't" in f.title)
+    assert "other/" in tip.detail and "www/" in tip.detail

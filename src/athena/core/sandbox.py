@@ -17,6 +17,7 @@ import functools
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -42,6 +43,12 @@ class RunResult:
     exit_code: int | None  # None if it was stopped or timed out.
     timed_out: bool = False
     truncated: bool = False
+    files: tuple[str, ...] = ()  # What the recipe left in /work/out, copied out for you.
+
+
+OUT_DIR = f"{WORK_DIR}/out"
+MAX_KEPT_FILES = 200
+MAX_KEPT_BYTES = 50 * 1024 * 1024
 
 
 @functools.cache
@@ -77,11 +84,15 @@ def run(
     timeout: int = DEFAULT_TIMEOUT,
     stop: threading.Event | None = None,
     extra: dict[str, bytes] | None = None,
+    out_dir: Path | None = None,
 ) -> RunResult:
     """Run a bash script in the sandbox, with the file read-only at inside_path(file).
 
     file can also be a folder, like a git repository. extra adds small files of Athena's own,
     read-only in /context, such as words from the challenge to try as passwords.
+
+    With out_dir, whatever the script writes to /work/out is kept: regular files only, never
+    executable, and within MAX_KEPT_FILES and MAX_KEPT_BYTES. They replace out_dir's contents.
     """
     timeout = max(1, min(timeout, MAX_TIMEOUT))
     limits = f"ulimit -t {timeout} -v {MEMORY_KB} -f {MAX_FILE_KB} -c 0 2>/dev/null\n"
@@ -93,11 +104,75 @@ def run(
             binds += ["--ro-bind", str(source), f"{CONTEXT_DIR}/{source.name}"]
         if binds:
             binds = ["--dir", CONTEXT_DIR, *binds]
+        scratch = None
+        if out_dir is not None:
+            # An empty folder of Athena's, the only writable place outside the sandbox's memory.
+            scratch = Path(context) / "out"
+            scratch.mkdir(mode=0o700)
+            binds += ["--bind", str(scratch), OUT_DIR]
         command = [*_bwrap_arguments(file), *binds, "bash", "--noprofile", "--norc", "-c"]
-        return _run(command + [limits + script], timeout, stop)
+        result = _run(command + [limits + script], timeout, stop, scratch)
+        if scratch is not None and out_dir is not None:
+            kept = _keep(scratch, out_dir)
+            result = RunResult(
+                result.output, result.exit_code, result.timed_out, result.truncated, kept
+            )
+        return result
 
 
-def _run(command: list[str], timeout: int, stop: threading.Event | None) -> RunResult:
+def _keep(scratch: Path, out_dir: Path) -> tuple[str, ...]:
+    """Copy what a recipe made to out_dir: regular files only, made unrunnable, size-capped."""
+    files = []
+    total = 0
+    for path in sorted(scratch.rglob("*")):
+        try:
+            info = os.lstat(path)
+        except OSError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            continue  # No links, devices or pipes. Folders are walked into, not copied.
+        if len(files) >= MAX_KEPT_FILES or total + info.st_size > MAX_KEPT_BYTES:
+            break
+        files.append((path, info.st_size))
+        total += info.st_size
+    if not files:
+        return ()
+    if out_dir.exists():
+        shutil.rmtree(out_dir, ignore_errors=True)
+    out_dir.mkdir(parents=True, mode=0o700)
+    kept = []
+    for path, _size in files:
+        relative = path.relative_to(scratch)
+        name = "__".join(_SAFE_NAME.sub("_", part).lstrip(".") or "file" for part in relative.parts)
+        target = out_dir / name
+        try:
+            with open(path, "rb") as source, open(target, "xb") as output:
+                shutil.copyfileobj(source, output)
+            os.chmod(target, 0o644)
+        except OSError:
+            continue
+        kept.append(str(target))
+    return tuple(kept)
+
+
+def _too_big(folder: Path | None) -> bool:
+    """Whether a recipe has written far more than Athena would keep, so it's stopped."""
+    if folder is None:
+        return False
+    total = 0
+    for path in folder.rglob("*"):
+        try:
+            total += os.lstat(path).st_size
+        except OSError:
+            continue
+        if total > 2 * MAX_KEPT_BYTES:
+            return True
+    return False
+
+
+def _run(
+    command: list[str], timeout: int, stop: threading.Event | None, watch: Path | None = None
+) -> RunResult:
     with tempfile.TemporaryFile() as output:
         # Output goes to a file, not a pipe, so a noisy tool can't fill memory. ulimit -f caps it.
         process = subprocess.Popen(
@@ -116,7 +191,7 @@ def _run(command: list[str], timeout: int, stop: threading.Event | None) -> RunR
                     break
                 except subprocess.TimeoutExpired:
                     remaining -= 0.1
-                    if stop is not None and stop.is_set():
+                    if (stop is not None and stop.is_set()) or _too_big(watch):
                         stopped = True
                     elif remaining <= 0:
                         timed_out = True

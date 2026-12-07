@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import Sequence
+from pathlib import Path
 from urllib.parse import urlsplit
 
 MAX_TABS = 20
@@ -19,6 +20,35 @@ def open_url(url: str) -> None:
     """Open an http or https link. Links can come from outside Athena, so others are refused."""
     _check(url)
     _launch(["xdg-open", url])
+
+
+_IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8", b"BM")
+
+
+def open_folder(folder: Path, inside: Path) -> None:
+    """Open a folder of Athena's in the file manager. Only folders inside `inside` are allowed."""
+    target = folder.resolve()
+    if not target.is_dir() or not target.is_relative_to(inside.resolve()):
+        raise BrowserError("Athena only opens its own folders.")
+    _launch(["xdg-open", str(target)])
+
+
+def open_image(file: Path, inside: Path) -> None:
+    """Open an image Athena saved, in the image viewer.
+
+    Saved files came from a challenge. Opening other kinds with the default app could run one,
+    so only images are opened, checked by extension and by their first bytes.
+    """
+    target = file.resolve()
+    if not target.is_file() or not target.is_relative_to(inside.resolve()):
+        raise BrowserError("Athena only opens images it saved.")
+    with open(target, "rb") as source:
+        head = source.read(8)
+    if target.suffix.casefold() not in (".png", ".jpg", ".jpeg", ".gif", ".bmp") or not any(
+        head.startswith(magic) for magic in _IMAGE_MAGIC
+    ):
+        raise BrowserError("That isn't an image, so Athena won't open it. Look at it with xxd.")
+    _launch(["xdg-open", str(target)])
 
 
 def open_urls(urls: Sequence[str]) -> None:

@@ -60,7 +60,7 @@ def render(progress: Progress) -> str:
                 "commands": list(finding.commands),
                 "done": finding.key in progress.done,
             }
-            for finding in sorted(progress.findings, key=lambda item: item.order)
+            for finding in sorted(_kept(progress), key=lambda item: item.order)
         ],
     }
     front = yaml.safe_dump(header, sort_keys=False, allow_unicode=True).strip()
@@ -83,13 +83,21 @@ def _report(progress: Progress) -> str:
         ("output", "Recipes run"),
         ("tip", "Things to try"),
     )
-    ordered = sorted(progress.findings, key=lambda item: item.order)
+    ordered = sorted(_kept(progress), key=lambda item: item.order)
     for kind, heading in sections:
         items = [finding for finding in ordered if finding.kind == kind]
         if items:
             lines += ["", f"## {heading}", ""]
             lines += [_report_line(finding, progress.done) for finding in items]
     return "\n".join(lines)
+
+
+# The 'Next steps' guide is rebuilt from the findings, so it isn't saved.
+GUIDE_TITLE = "Next steps"
+
+
+def _kept(progress: Progress) -> list[Finding]:
+    return [f for f in progress.findings if not (f.kind == "summary" and f.title == GUIDE_TITLE)]
 
 
 def _report_line(finding: Finding, done: set) -> str:

@@ -1,0 +1,60 @@
+# Athena
+
+A terminal toolkit (Textual TUI + Typer CLI) for people learning CTFs and basic OSINT. It finds flags and clues in challenge files, suggests what to try next, and explains how it got there. Python 3.13+, managed with uv. Developed on Fedora with KDE on Wayland.
+
+## Commands
+
+```sh
+uv sync --extra snip            # install, including the screen-snip extra
+uv run athena                   # the TUI
+uv run athena ctf analyze PATH  # any tool's CLI: athena <tool> --help
+uv run pytest -q                # about 3.5 minutes. Use -x and a path while iterating
+uv run ruff check . && uv run ruff format --check .
+uv run python scripts/trial.py  # how many of tests/challenges Athena solves, showing the way
+```
+
+Supported versions are 3.13 to 3.15. To test another version without touching `.venv`:
+
+```sh
+UV_PROJECT_ENVIRONMENT=/tmp/venv313 uv run --python 3.13 --extra snip pytest -q
+```
+
+## Layout
+
+- `src/athena/tools/<name>/` holds one tool per folder, each defining `TOOL = Tool(...)` in `__init__.py` (see `core/tool.py`). They're found automatically by `core/registry.py`. `decode/` is the simplest example.
+- `src/athena/core/` holds everything shared: findings, flags, the sandbox, recipes, wordlists, the terminal assistant's engine, settings.
+- `src/athena/tui/` holds the TUI shell and shared pages. `tui/analysis.py` is the page CTF, Steg and recipe-only sections use.
+- `src/athena/recipes/<section>/*.sh` holds Athena's own recipes. Users' recipes go in `~/.config/athena/recipes/<section>/`, and a new folder there becomes a new section.
+- `src/athena/data/` holds data files: learning links, the wordlist catalogue (pinned URLs with SHA-256), and the shell hooks.
+- `tests/` mirrors `src/`. `tests/conftest.py` points every XDG folder, `HOME` and the runtime folder at temporary directories, so tests never touch your real config, history, recipes or shell files.
+
+## Rules
+
+These are tested (`tests/test_architecture.py`) or are promises in the README. Don't break them.
+
+- **Tools never import each other.** `core/` and `tui/` never import from `athena.tools`. Anything two tools need goes in `core/`.
+- **Challenge files are never run.** Athena's Python checks only read them. Archives are read in memory, never extracted to disk, with size caps.
+- **The CTF Python checks start no processes unless asked.** `analyze_path(..., sandboxed=True)` adds the sandboxed steps (git history, objdump, Python's dis). The CLI and TUI pass it when recipes are on. `tests/tools/ctf/test_analysis.py` checks the default.
+- **Anything that runs a tool on a challenge file goes through `core/sandbox.py`** (bubblewrap: no network, no home folder, read-only system and file, time, memory and output limits). Without bubblewrap, recipes are only shown, never run. `core/recipes.py` also refuses recipes that would execute `{file}`.
+- **The web tool only contacts hosts in the user's scope** (`tools/web/scope.py`). Every request and redirect step is checked. Only a person adds hosts to the scope: never add one automatically.
+- **Nothing runs a suggested command.** Suggestions are copy-only. The terminal hook sends commands, never output, only while an assistant is running, through `$XDG_RUNTIME_DIR` only, with secrets redacted.
+- **Text from challenges, files, the web and history is untrusted.** Pass it through `core.sanitize.sanitize` (and `strip_ansi` for tool output) before display. Use `markup=False` on Textual widgets and `Text(...)` with Rich, so square brackets aren't read as markup.
+- **The UI must never freeze.** Slow work runs in a worker thread. CPU-heavy Python analysis runs in a separate process (`core/isolated.py`), since it holds the GIL. Findings reach the table in batches (`FLUSH_SECONDS`).
+- **Files a recipe saves (in `/work/out`) are copied out as plain data:** regular files only, mode 0644, size-capped, into `~/.local/share/athena/artifacts/`. Only images are opened, and only after checking their first bytes (`core/browser.open_image`).
+- **Every finding explains itself.** A title alone isn't enough: say what it means and what to try, with commands. `tests/test_no_empty_findings.py` checks this. When Athena finds a flag, show how, such as each decoding layer or the RSA steps.
+- **Never overwrite a user's files.** Their recipes, wordlists, themes and history live outside the package, so updates can't touch them. Athena's manifest lists only what it downloaded.
+
+## Style
+
+- **Ruff:** line length 100. `uv run ruff format` before finishing.
+- **Docstrings and comments:** explain why, in plain sentences.
+- **User-facing text:** plain English for beginners. Short sentences, no jargon without an explanation, and no hype. Say what Athena did and what to do next. This applies to finding details, status lines, CLI help and the README.
+- **Findings:** use `core.findings.Finding(path, kind, category, title, detail, commands)`. Kinds are `flag`, `clue`, `output`, `tip`, `summary` and `warning`. Categories are like `web`, `crypto`, `pwn`, `rev`, `forensics`, `stego` and `misc`, and they drive the overview guess and the learning links.
+- **Keys:** the footer must keep `q Quit` visible at 100 columns (`tests/test_shell.py`). Extra keys can be `show=False`, if the status line or details mention them.
+
+## Working on it
+
+- **Trying a change on real files:** `uv run athena ctf analyze DIR -r --flag-prefix PREFIX`. Add `--no-recipes` to see only the Python checks.
+- **Recipes:** these are bash with `# athena:` headers (see the `core/recipes.py` docstring). `{file}` is the challenge file, `{wordlist:kind}` a wordlist, and `{context}` guesses from the challenge. Check one with `uv run athena recipes run SECTION PATH`.
+- **New learning links:** check they load first, and keep them free and reputable.
+- **README:** update it when behaviour a user would notice changes, especially anything about safety or privacy.

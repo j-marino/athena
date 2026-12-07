@@ -11,7 +11,14 @@ from athena.core.recipe_scan import RecipeScanError, collect
 from athena.core.report import print_findings, print_json
 from athena.core.sanitize import sanitize
 
-app = typer.Typer(no_args_is_help=True)
+EXAMPLES = """\
+Examples:
+athena recipes list                    every section's recipes, and which are on
+athena recipes new forensics my-check  a recipe from a template, in a new section
+athena recipes copy ctf binwalk        your own copy of one of Athena's, to change
+athena recipes run ctf ~/ctf/chal      run only one section's recipes
+athena recipes history ctf --output    what ran, and what it printed"""
+app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 console = Console()
 err_console = Console(stderr=True)
 SectionArgument = Annotated[str, typer.Argument(help="A section, like ctf or steg.")]

@@ -12,7 +12,15 @@ from athena.tools.web import scope
 from athena.tools.web.discover import DiscoverError, discover
 from athena.tools.web.inspect import InspectError, inspect_url
 
-app = typer.Typer(no_args_is_help=True)
+EXAMPLES = """\
+Examples:
+athena web scope add challenge.ctf                     say you're allowed to test a host
+athena web inspect http://challenge.ctf:8080/          headers, cookies, comments, robots.txt...
+athena web discover http://challenge.ctf:8080/ -x php  look for pages nothing links to
+athena web discover URL -w raft-medium-directories     with another wordlist
+
+Only test sites you're allowed to, like a CTF's challenge servers."""
+app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 scope_app = typer.Typer(no_args_is_help=True)
 app.add_typer(scope_app, name="scope", help="The hosts you're allowed to test.")
 console = Console()

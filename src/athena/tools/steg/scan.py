@@ -6,7 +6,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
-from athena.core.findings import Finding, skipped_subfolders_in
+from athena.core.findings import Finding, only_child, scanned_inside, skipped_subfolders_in
 from athena.core.sanitize import sanitize
 from athena.tools.steg.media import Media, analyze, kind_of
 
@@ -44,6 +44,9 @@ def analyze_path(
         return
     if not root.is_dir():
         raise StegError(f"{sanitize(str(root))} isn't a file or folder.")
+    if not recursive and (child := only_child(root)):
+        recursive = True
+        yield scanned_inside(child)
     count = 0
     for folder, subfolders, files in os.walk(root, followlinks=False, onerror=lambda _error: None):
         depth = len(Path(folder).relative_to(root).parts)

@@ -16,7 +16,13 @@ from athena.tools.screen.capture import CaptureError, capture_fullscreen
 from athena.tools.screen.pipeline import AnalysisResult, analyze
 from athena.tools.screen.snip import SnipError, select_region
 
-app = typer.Typer(no_args_is_help=True)
+EXAMPLES = """\
+Examples:
+athena screen snip          choose a region, then read any QR code in it
+athena screen snip --ocr    and its text too
+athena screen capture       the whole screen
+athena screen scan qr.png   an image file you already have"""
+app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 console = Console()
 err_console = Console(stderr=True)
 

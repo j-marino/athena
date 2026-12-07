@@ -29,6 +29,7 @@ def test_bad_names_are_refused():
 
 
 def test_ctf_analyze_only_goes_into_subfolders_with_recursive(tmp_path):
+    (tmp_path / "top.txt").write_text("a file at the top, so it isn't scanned inside by itself")
     (tmp_path / "inner").mkdir()
     (tmp_path / "inner" / "a.txt").write_text("flag{deep_down}")
     assert "flag{deep_down}" not in run("ctf", "analyze", str(tmp_path)).output

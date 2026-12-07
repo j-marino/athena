@@ -9,7 +9,15 @@ from rich.text import Text
 from athena.core import wordlists
 from athena.core.wordlists import WordlistError
 
-app = typer.Typer(no_args_is_help=True)
+EXAMPLES = """\
+Examples:
+athena wordlists list                    what's available, and what you have
+athena wordlists get rockyou             download one, checked against its SHA-256
+athena wordlists get --kind web-content  the default list of a kind
+john --wordlist="$(athena wordlists path passwords)" hash.txt
+
+Your own lists go in ~/.local/share/athena/wordlists/<kind>/ and are never changed."""
+app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 console = Console()
 err_console = Console(stderr=True)
 

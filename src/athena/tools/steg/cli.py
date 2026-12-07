@@ -10,7 +10,15 @@ from athena.core.recipe_scan import RecipeScanError, collect
 from athena.core.report import print_findings, print_json
 from athena.tools.steg.scan import StegError, analyze_path
 
-app = typer.Typer(no_args_is_help=True)
+EXAMPLES = """\
+Examples:
+athena steg analyze photo.jpg       metadata, hidden data, steghide with likely passwords
+athena steg analyze song.wav        tags, samples' lowest bits, and a spectrogram image
+athena steg analyze ~/ctf/stego -r  every media file in a folder and its subfolders
+
+Images it makes, like bit planes and spectrograms, are saved under
+~/.local/share/athena/artifacts/ and listed with each finding."""
+app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 console = Console()
 err_console = Console(stderr=True)
 

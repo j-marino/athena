@@ -1,5 +1,6 @@
 """Command-line entry point. Each tool's commands sit under its own name."""
 
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -8,12 +9,31 @@ from rich.text import Text
 
 from athena.core.registry import Discovery, discover
 
+ROOT_HELP = """\
+A toolkit for learning CTFs and basic OSINT. It reads challenge files for flags and clues,
+shows how it found them, and suggests what to try next. Challenge files are never run.
+
+Start here:
+athena                       open the TUI: arrow keys and Enter to choose a tool, q quits
+athena ctf analyze FOLDER    scan a challenge, then read 'Next steps' at the top
+athena ctf open FOLDER       the same, in the TUI with the assistant on
+athena explain               short lessons on CTF techniques, like magic bytes or RSA
+
+More:
+athena steg analyze FILE      hidden data in images, audio and video
+athena decode auto TEXT       decode base64, hex and more, through every layer
+athena web inspect URL        clues on a website you're allowed to test
+athena wordlists get rockyou  download a wordlist
+athena assist install         let the assistant suggest commands for your terminal
+athena writeup PROGRESS.md    turn saved progress into a write-up"""
+ROOT_EPILOG = """\
+In the TUI: p sets the path, R scans subfolders, y copies, c copies a file's path,
+o shows a lesson, w writes a write-up, h shows what recipes ran, T changes colours,
+A opens the assistant. Every command has its own --help, like: athena ctf analyze --help"""
+
 
 def build_app(discovery: Discovery) -> typer.Typer:
-    root = typer.Typer(
-        add_completion=False,
-        help="Reconnaissance, OSINT and CTF toolkit. Run without a command to open the TUI.",
-    )
+    root = typer.Typer(add_completion=False, help=ROOT_HELP, epilog=ROOT_EPILOG)
     err_console = Console(stderr=True)
 
     @root.callback(invoke_without_command=True)
@@ -79,6 +99,53 @@ def build_app(discovery: Discovery) -> typer.Typer:
         name="assist",
         help="Suggest commands for what you run in your other terminals.",
     )
+
+    @root.command()
+    def explain(
+        topic: Annotated[
+            str | None, typer.Argument(help="A topic, like rsa. Leave out to list.")
+        ] = None,
+    ) -> None:
+        """A short lesson on a CTF technique, like magic bytes, RSA or steghide. Works offline."""
+        from athena.core import learning
+
+        library = learning.lessons()
+        if topic is None or topic not in library:
+            if topic is not None:
+                err_console.print(Text(f"There's no lesson called {topic!r}.", "yellow"))
+            for name, (title, _text) in sorted(library.items()):
+                print(f"{name:24} {title}")
+            return
+        title, text = library[topic]
+        print(title + "\n")
+        print(text)
+        links = learning.links_for(topic)
+        if links:
+            print("\nTo learn more:")
+            for item in links:
+                print(f"  {item.title} ({item.site}): {item.url}")
+
+    @root.command()
+    def writeup(
+        progress_file: Annotated[Path, typer.Argument(help="A progress file you saved.")],
+        output: Annotated[
+            Path | None, typer.Option("--output", "-o", help="Save it here instead of printing.")
+        ] = None,
+    ) -> None:
+        """Turn saved progress into a Markdown write-up: the flag, how, the steps and notes."""
+        from athena.core import writeup as writer
+        from athena.core.progress import ProgressError
+
+        try:
+            text = writer.from_file(progress_file.expanduser())
+        except ProgressError as exc:
+            err_console.print(Text(f"Error: {exc}", "red"))
+            raise typer.Exit(1) from exc
+        if output is None:
+            print(text, end="")
+            return
+        output.expanduser().write_text(text, encoding="utf-8")
+        typer.echo(f"Saved to {output}")
 
     failures = dict(discovery.failures)
     for tool in discovery.tools:

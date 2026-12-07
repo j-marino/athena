@@ -4,20 +4,21 @@
 # athena: needs = steghide
 # athena: timeout = 150
 # athena: clue = ^Passphrase found: => The passphrase was a word from the challenge
+mkdir -p /work/out
 if command -v stegseek >/dev/null; then
-    found=$(stegseek --crack {file} {context} /work/hidden 2>&1 | grep -oE 'Found passphrase: ".*"')
-    if [ -n "$found" ] && [ -f /work/hidden ]; then
+    found=$(stegseek --crack {file} {context} /work/out/hidden 2>&1 | grep -oE 'Found passphrase: ".*"')
+    if [ -n "$found" ] && [ -f /work/out/hidden ]; then
         echo "Passphrase found: ${found#Found passphrase: }"
         echo "The data starts:"
-        head -c 4000 /work/hidden
+        head -c 4000 /work/out/hidden
         exit 0
     fi
 fi
 while IFS= read -r word; do
-    if steghide extract -sf {file} -p "$word" -xf /work/hidden -f -q 2>/dev/null; then
+    if steghide extract -sf {file} -p "$word" -xf /work/out/hidden -f -q 2>/dev/null; then
         echo "Passphrase found: $word"
         echo "The data starts:"
-        head -c 4000 /work/hidden
+        head -c 4000 /work/out/hidden
         exit 0
     fi
 done < {context}

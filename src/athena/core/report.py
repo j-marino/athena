@@ -33,6 +33,8 @@ def print_findings(
             console.print(Text(f"  $ {first}{missing}", style="dim"))
             for line in rest:
                 console.print(Text(f"    {line}", style="dim"))
+        for path in finding.files[:10]:
+            console.print(Text(f"  Saved: {path}", style="green"))
         if learn:
             for item in resources_for(finding):
                 console.print(Text(f"  Learn: {item.title} ({item.site}) {item.url}", "cyan"))

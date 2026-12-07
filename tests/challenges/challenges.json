@@ -1,0 +1,12 @@
+{
+"_about": "Challenges Athena should solve on its own, with how it should get there. They were written blind by a separate agent to test Athena. A '.bundle' is a git repository, cloned into a folder of that name before scanning, so no .git folder lives in this repository.",
+"challenges": {
+ "01-postcard": {"flag": "TRIAL{n0t_3v3ry_jp9_15_4_p1ctur3}", "needs": []},
+ "02-onion-skin": {"flag": "TRIAL{l4y3rs_up0n_l4y3rs_0f_3nc0d1ng}", "needs": []},
+ "03-purrfect-hiding": {"flag": "TRIAL{c4t5_k33p_th31r_s3cr3ts_1n_3x1f}", "needs": ["bwrap", "steghide"]},
+ "04-shared-office": {"flag": "TRIAL{sh4r1ng_pr1m35_1s_n0t_c4r1ng}", "needs": []},
+ "05-vault-o-matic": {"flag": "TRIAL{r3v3rs1ng_1s_ju5t_p4t13nc3}", "needs": ["bwrap", "objdump"]},
+ "06-leaky-deploy": {"flag": "TRIAL{g1t_n3v3r_f0rg3ts_wh4t_y0u_d3l3t3d}", "needs": ["bwrap", "git"]}
+},
+"flag_prefix": "TRIAL"
+}
