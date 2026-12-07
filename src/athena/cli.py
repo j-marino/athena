@@ -33,7 +33,18 @@ A opens the assistant. Every command has its own --help, like: athena ctf analyz
 
 
 def build_app(discovery: Discovery) -> typer.Typer:
-    root = typer.Typer(add_completion=False, help=ROOT_HELP, epilog=ROOT_EPILOG)
+    # athena --help is the full manual, like a man page. Each command keeps its own --help.
+    root = typer.Typer(
+        add_completion=False, help=ROOT_HELP, epilog=ROOT_EPILOG, add_help_option=False
+    )
+
+    def show_manual(value: bool) -> None:
+        if value:
+            from athena import manual
+
+            manual.show(root)
+            raise typer.Exit()
+
     err_console = Console(stderr=True)
 
     @root.callback(invoke_without_command=True)
@@ -46,6 +57,16 @@ def build_app(discovery: Discovery) -> typer.Typer:
             str | None,
             typer.Option("--theme", help="A colour scheme for this time, like nord. T changes it."),
         ] = None,
+        _help: Annotated[
+            bool,
+            typer.Option(
+                "--help",
+                "-h",
+                is_eager=True,
+                callback=show_manual,
+                help="Show the full manual: every command and option.",
+            ),
+        ] = False,
     ) -> None:
         for name, reason in failures.items():
             err_console.print(Text(f"Warning: couldn't load tool '{name}': {reason}", "yellow"))

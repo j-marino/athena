@@ -11,7 +11,6 @@ uv run athena ctf analyze PATH  # any tool's CLI: athena <tool> --help
 uv run pytest -q                # about 3.5 minutes. Use -x and a path while iterating
 uv run ruff check . && uv run ruff format --check .
 uv run python scripts/trial.py  # how many of tests/challenges Athena solves, showing the way
-uv run python scripts/cli_reference.py  # rebuild the README's command reference after CLI changes
 ```
 
 Supported versions are 3.13 to 3.15. To test another version without touching `.venv`:
