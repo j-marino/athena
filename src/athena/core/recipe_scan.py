@@ -2,7 +2,9 @@
 findings. Every run happens in the sandbox, and is added to the section's history.
 """
 
+import inspect
 import os
+import re
 import stat
 import threading
 from collections.abc import Callable, Iterator
@@ -10,8 +12,8 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 
-from athena.core import context_words, filetypes, history, sandbox, wordlists
-from athena.core.findings import Finding, skipped_subfolders_in
+from athena.core import context_words, filetypes, history, next_steps, sandbox, wordlists
+from athena.core.findings import Finding, only_child, scanned_inside, skipped_subfolders_in
 from athena.core.flags import find_flags, is_known_flag
 from athena.core.recipes import Recipe, Section, load_section
 from athena.core.sanitize import sanitize, strip_ansi
@@ -62,6 +64,9 @@ def scan(
     skipped: list[list[str]] = []
     needs_wordlist: dict[str, Recipe] = {}
     root = Path(path.strip()).expanduser()
+    if root.is_dir() and not recursive and (child := only_child(root)):
+        recursive = True
+        yield scanned_inside(child)
     jobs = _jobs(recipes, root, stop, recursive, skipped, needs_wordlist)
     if not sandbox.available():
         yield from _without_sandbox(jobs)
@@ -112,6 +117,7 @@ def run_jobs(
             extra = (
                 {"words.txt": context_words.as_file(job.file)} if job.recipe.uses_context else None
             )
+            keep = artifacts_dir(section, job) if job.recipe.keeps_files else None
             future = pool.submit(
                 sandbox.run,
                 job.recipe.script_for(job.file),
@@ -119,6 +125,7 @@ def run_jobs(
                 job.recipe.timeout,
                 stop,
                 extra,
+                keep,
             )
             running[future] = job
         while running:
@@ -211,6 +218,19 @@ def findings_for(
                     f"From the '{recipe.title}' recipe:\n{line.strip()}",
                     commands,
                 )
+    if result.files:
+        folder = str(Path(result.files[0]).parent)
+        names = "\n".join(f"  {Path(name).name}" for name in result.files[:20])
+        yield Finding(
+            job.relative,
+            "clue",
+            recipe.category or recipe.section,
+            f"{recipe.title}: saved {len(result.files)} file{'s' if len(result.files) > 1 else ''}",
+            f"{recipe.about}\nSaved in {folder}:\n{names}\nOpen them to look: images open in your "
+            "viewer. They came from the challenge, so treat them as untrusted and don't run them.",
+            (f"xdg-open {folder}",),
+            result.files,
+        )
     if not output.strip() or recipe.show == "clues":
         return
     shown = (
@@ -246,6 +266,16 @@ def wordlist_tip(recipe: Recipe) -> Finding:
         f"'{get}', or put your own in {folders}.",
         (get,),
     )
+
+
+def artifacts_root() -> Path:
+    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base) / "athena" / "artifacts"
+
+
+def artifacts_dir(section: str, job: "Job") -> Path:
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", job.relative).strip("._") or "file"
+    return artifacts_root() / section / f"{name}-{job.recipe.name}"
 
 
 def _without_sandbox(jobs: Iterator[Job]) -> Iterator[Finding]:
@@ -362,7 +392,10 @@ def collect(
     try:
         if analyzer is not None:
             handed_over = delegated(section, with_recipes)
-            own = list(analyzer(path, flag_prefix, None, recursive=recursive, delegate=handed_over))
+            options = {"recursive": recursive, "delegate": handed_over}
+            if with_recipes and "sandboxed" in inspect.signature(analyzer).parameters:
+                options["sandboxed"] = True
+            own = list(analyzer(path, flag_prefix, None, **options))
     finally:
         if thread is not None:
             thread.join()
@@ -374,4 +407,6 @@ def collect(
         if finding.key not in seen:
             seen.add(finding.key)
             unique.append(finding)
-    return sorted(unique, key=lambda finding: finding.order)
+    ordered = sorted(unique, key=lambda finding: finding.order)
+    guide = next_steps.build(ordered)
+    return [guide, *ordered] if guide else ordered

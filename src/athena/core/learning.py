@@ -26,6 +26,7 @@ class Resource:
 
 # Checked in order against a finding's title and detail. The first few topics that match are used.
 _TOPICS = (
+    (r"^It's really|magic bytes|first bytes|isn't what it seems", "magic-bytes"),
     (r"\bcanary\b", "no-canary"),
     (r"\bPIE\b|fixed addresses|position.independent", "no-pie"),
     (r"\bNX\b|shellcode|stack can run code", "nx-disabled"),
@@ -48,7 +49,7 @@ _TOPICS = (
     (r"\bRSA\b|modulus|public key", "rsa"),
     (r"\bXOR\b", "xor"),
     (r"caesar|vigen[eè]re|substitution|\bROT13\b|cipher", "classical-ciphers"),
-    (r"\bhash(es)?\b|\bMD5\b|\bSHA", "hashes"),
+    (r"\bhash(es)?\b|\bMD5\b|\bSHA-?\d", "hashes"),
     (r"base64|\bhex\b|encod|decod", "encodings"),
 )
 _CATEGORIES = {
@@ -99,7 +100,7 @@ def resources_for(finding: Finding, limit: int = MAX_RESOURCES) -> list[Resource
 
     Flags and warnings get none, since there's nothing to learn from them.
     """
-    if finding.kind in ("flag", "warning"):
+    if finding.kind in ("flag", "warning") or finding.title == "Next steps":
         return []
     library = _library()
     queues = [list(library.get(topic, ())) for topic in topics_for(finding)]
@@ -111,6 +112,36 @@ def resources_for(finding: Finding, limit: int = MAX_RESOURCES) -> list[Resource
                 if resource.url not in {item.url for item in chosen}:
                     chosen.append(resource)
     return chosen
+
+
+LESSONS_FILE = DATA_FILE.parent / "lessons.json"
+
+
+@functools.cache
+def lessons() -> dict[str, tuple[str, str]]:
+    """Short built-in lessons by topic: (title, text). They work offline."""
+    try:
+        data = json.loads(LESSONS_FILE.read_text(encoding="utf-8"))["lessons"]
+    except (OSError, ValueError, KeyError):
+        return {}
+    return {
+        topic: (item["title"], item["text"])
+        for topic, item in data.items()
+        if isinstance(item, dict) and isinstance(item.get("title"), str)
+    }
+
+
+def lesson_for(finding: Finding) -> tuple[str, str, str] | None:
+    """(topic, title, text) of the lesson that fits a finding best, if there is one."""
+    library = lessons()
+    for topic in topics_for(finding):
+        if topic in library:
+            return (topic, *library[topic])
+    return None
+
+
+def links_for(topic: str) -> list[Resource]:
+    return list(_library().get(topic, ()))
 
 
 def getting_started() -> list[Resource]:

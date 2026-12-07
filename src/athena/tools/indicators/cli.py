@@ -12,7 +12,11 @@ from athena.core.disclaimer import DISCLAIMER
 from athena.core.sanitize import sanitize
 from athena.tools.indicators.detect import suggest
 
-app = typer.Typer(no_args_is_help=True)
+EXAMPLES = """\
+Examples:
+athena indicators scan 'see hxxps://evil[.]com and 10.0.0.5'  find and refang indicators
+athena indicators scan "$(cat notes.txt)"                     everything in a file's text"""
+app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 console = Console()
 
 

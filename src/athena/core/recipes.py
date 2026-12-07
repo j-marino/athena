@@ -116,6 +116,11 @@ class Recipe:
         return wordlists.fill(self.body, inside_sandbox=True)[1]
 
     @property
+    def keeps_files(self) -> bool:
+        """Whether it writes files to keep, like a spectrogram, to /work/out."""
+        return f"{sandbox.WORK_DIR}/out" in self.body
+
+    @property
     def uses_context(self) -> bool:
         return _CONTEXT in self.body
 

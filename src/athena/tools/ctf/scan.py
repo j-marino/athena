@@ -6,10 +6,10 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path, PurePath
 
-from athena.core.findings import skipped_subfolders_in
+from athena.core.findings import only_child, scanned_inside, skipped_subfolders_in
 from athena.core.flags import DELEGATE_MIN_BYTES, find_flags
 from athena.core.sanitize import sanitize
-from athena.tools.ctf import deeper, git_history, rsa
+from athena.tools.ctf import brief, bytecode, deeper, git_history, reversing, rsa
 from athena.tools.ctf.analyzers import ANALYZERS, RSA_VALUES, FileContext, embedded_data
 from athena.tools.ctf.findings import Finding, summarise
 from athena.tools.ctf.identify import identify, source_language
@@ -50,8 +50,12 @@ def analyze_path(
     cancel: threading.Event | None = None,
     recursive: bool = False,
     delegate: frozenset[str] = frozenset(),
+    sandboxed: bool = False,
 ) -> Iterator[Finding]:
     """Yield findings as files are read, finishing with an overview. Nothing is ever run.
+
+    With sandboxed, it also runs a few tools in the sandbox, like recipes do: git to read a
+    repository's history, objdump to find a program's check, and Python's dis for bytecode.
 
     For a folder, only the files directly in it are read unless recursive is set. delegate
     names checks the CTF recipes are doing instead, like "flags".
@@ -60,7 +64,15 @@ def analyze_path(
     if not root.exists() and not root.is_symlink():
         raise ScanError(f"Can't find {sanitize(str(root))}.")
     seen: list[Finding] = []
-    for finding in _walk(root, flag_prefix, cancel, recursive, delegate):
+    described = brief.read(root)
+    for finding in brief.findings(described, flag_prefix):
+        seen.append(finding)
+        yield finding
+    flag_prefix = flag_prefix or described.prefix
+    if root.is_dir() and not recursive and (child := only_child(root)):
+        recursive = True
+        yield scanned_inside(child)
+    for finding in _walk(root, flag_prefix, cancel, recursive, delegate, sandboxed):
         seen.append(finding)
         yield finding
     if not (cancel and cancel.is_set()):
@@ -73,9 +85,10 @@ def _walk(
     cancel: threading.Event | None,
     recursive: bool,
     delegate: frozenset[str] = frozenset(),
+    sandboxed: bool = False,
 ) -> Iterator[Finding]:
     if root.is_symlink() or root.is_file():
-        yield from _analyze_entry(root, root.parent, prefix, delegate)
+        yield from _analyze_entry(root, root.parent, prefix, delegate, sandboxed)
         return
     if not root.is_dir():
         raise ScanError(f"{sanitize(str(root))} isn't a file or folder.")
@@ -88,7 +101,8 @@ def _walk(
             if name == ".git":
                 yield _git_finding(current / name, root)
                 git_path = sanitize(str((current / name).relative_to(root)))
-                yield from git_history.read(current, git_path, prefix)
+                if sandboxed:
+                    yield from git_history.read(current, git_path, prefix)
             elif name not in SKIPPED_FOLDERS and depth < MAX_DEPTH:
                 kept.append(name)
         if not recursive:
@@ -109,7 +123,7 @@ def _walk(
                     "Analyse a smaller folder for the rest.",
                 )
                 return
-            yield from _analyze_entry(current / name, root, prefix, delegate)
+            yield from _analyze_entry(current / name, root, prefix, delegate, sandboxed)
 
 
 def _git_finding(path: Path, root: Path) -> Finding:
@@ -126,7 +140,11 @@ def _git_finding(path: Path, root: Path) -> Finding:
 
 
 def _analyze_entry(
-    path: Path, root: Path, prefix: str, delegate: frozenset[str] = frozenset()
+    path: Path,
+    root: Path,
+    prefix: str,
+    delegate: frozenset[str] = frozenset(),
+    sandboxed: bool = False,
 ) -> Iterator[Finding]:
     relative = sanitize(str(path.relative_to(root)))
     try:
@@ -150,7 +168,7 @@ def _analyze_entry(
     except OSError as exc:
         yield Finding(relative, "warning", "misc", "Couldn't read this", sanitize(str(exc)))
         return
-    yield from _analyze_data(path, relative, data, info.st_size, prefix, delegate)
+    yield from _analyze_data(path, relative, data, info.st_size, prefix, delegate, 0, sandboxed)
 
 
 def _analyze_data(
@@ -161,6 +179,7 @@ def _analyze_data(
     prefix: str,
     delegate: frozenset[str] = frozenset(),
     depth: int = 0,
+    sandboxed: bool = False,
 ) -> Iterator[Finding]:
     kind = identify(path.name, data)
     language = source_language(path.name)
@@ -203,5 +222,9 @@ def _analyze_data(
             Path(member.name or "member"), inner, content, member_size, prefix, delegate, depth + 1
         )
 
+    if kind == "elf" and depth == 0 and sandboxed:
+        yield from reversing.analyse(path, relative, data, prefix)
+    if kind == "pyc" and depth == 0 and sandboxed:
+        yield from bytecode.analyse(path, relative, prefix)
     if kind in ("zip", "tar", "gzip", "bzip2", "xz"):
         yield from deeper.archive_members(path, relative, kind, data, inside, depth + 1)

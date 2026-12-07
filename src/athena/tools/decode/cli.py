@@ -12,7 +12,13 @@ from athena.core.disclaimer import DISCLAIMER
 from athena.core.sanitize import sanitize
 from athena.tools.decode.detect import suggest
 
-app = typer.Typer(no_args_is_help=True)
+EXAMPLES = """\
+Examples:
+athena decode auto 'ZmxhZ3tleGFtcGxlfQ=='        base64, hex, base32, binary and more
+athena decode auto "$(cat message.txt)"          peels every layer and shows each step
+athena decode auto TEXT --flag-prefix MYCTF      also undoes ROT13 when it reveals MYCTF{...}
+echo TEXT | athena decode auto -                 read from stdin"""
+app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 console = Console()
 
 

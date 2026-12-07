@@ -12,7 +12,16 @@ from athena.core.recipe_scan import RecipeScanError, collect
 from athena.core.report import print_findings, print_json
 from athena.tools.ctf.scan import ScanError, analyze_path
 
-app = typer.Typer(no_args_is_help=True)
+EXAMPLES = """\
+Examples:
+athena ctf analyze ~/ctf/chal                scan a challenge folder or file
+athena ctf analyze . -r --flag-prefix MYCTF  include subfolders, and look for MYCTF{...}
+athena ctf analyze chal --save chal.md       also save progress, for 'athena writeup chal.md'
+athena ctf open ~/ctf/chal                   the same, in the TUI with the assistant on
+
+Results start with 'Next steps': the flags found, how Athena reached them, and what to look
+at next. Challenge files are never run. Recipes run tools like binwalk in a sandbox."""
+app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 console = Console()
 err_console = Console(stderr=True)
 PathArgument = Annotated[str, typer.Argument(metavar="PATH", help="A challenge file or folder.")]

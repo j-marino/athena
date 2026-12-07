@@ -1,5 +1,6 @@
 """A page for tools that read challenge files: path box, findings, notes, saving and loading."""
 
+import inspect
 import threading
 from collections import deque
 from collections.abc import Callable, Iterator
@@ -13,7 +14,17 @@ from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import DataTable, Input, Label, OptionList, Static
 
-from athena.core import clipboard, history, isolated, learning, progress, recipe_scan, recipes
+from athena.core import (
+    browser,
+    clipboard,
+    history,
+    isolated,
+    learning,
+    next_steps,
+    progress,
+    recipe_scan,
+    recipes,
+)
 from athena.core.findings import (
     KIND_LABELS,
     KIND_ORDER,
@@ -21,6 +32,7 @@ from athena.core.findings import (
     Finding,
     command_is_available,
     is_skipped_subfolders,
+    only_child,
 )
 from athena.core.paths import match_label
 from athena.core.progress import Progress, ProgressError
@@ -72,8 +84,11 @@ class AnalysisPane(ToolPane):
         Binding("x", "stop", "Stop", show=False),
         Binding("c", "copy_path", "Copy path", show=False),
         Binding("R", "toggle_recursive", "Recursive", show=False),
-        Binding("o", "learn", "Learn", show=False),
+        Binding("o,question_mark", "learn", "Learn", show=False),
         Binding("f5,ctrl+r", "refresh", "Rescan", show=False),
+        Binding("v", "view_file", "View", show=False),
+        Binding("w", "writeup", "Write-up", show=False),
+        Binding("a", "open_files", "Saved files", show=False),
         ("r", "recipes", "Recipes"),
         ("h", "history", "History"),
         ("escape", "leave_input", ""),
@@ -98,6 +113,8 @@ class AnalysisPane(ToolPane):
         self._analyzer = analyzer
         self._run_recipes = run_recipes
         self._copier = copier
+        self._image_opener = browser.open_image
+        self._folder_opener = browser.open_folder
         self._keys: set[tuple[str, str, str]] = set()
         self._scan_root: Path | None = None
         # The cache: what the last scan covered, so toggling Recursive continues it instead.
@@ -237,6 +254,9 @@ class AnalysisPane(ToolPane):
         self._begin("Reading files... Press x to stop. F5 rescans later.")
         self._scan_root = Path(path.strip()).expanduser()
         self._scanned_prefix = self._flag_prefix()
+        if not self._recursive() and self._scan_root.is_dir() and only_child(self._scan_root):
+            # Everything is in one subfolder, so scan it, and show that Recursive is on.
+            self._part("recursive", Toggle).value = True
         recursive = self._recursive()
         self._subfolders_done = recursive
         self._scan(path, self._flag_prefix(), self._cancel_scan, recursive)
@@ -312,6 +332,8 @@ class AnalysisPane(ToolPane):
         if self._run_recipes:
             # Checks the section's recipes will do instead, faster, like the large-file flag search.
             options["delegate"] = recipe_scan.delegated(self.TOOL_NAME)
+            if "sandboxed" in inspect.signature(self._analyzer).parameters:
+                options["sandboxed"] = True
         if isolated.can_isolate(self._analyzer):
             return isolated.stream(self._analyzer, path, prefix, stop=cancel, **options)
         return self._analyzer(path, prefix, cancel, **options)
@@ -390,12 +412,23 @@ class AnalysisPane(ToolPane):
         styles = kind_styles(self.app.current_theme)
         return Text(mark + KIND_LABELS[finding.kind], style=styles[finding.kind])
 
+    def _update_next_steps(self) -> None:
+        """Put a fresh 'Next steps' guide at the top, built from everything found so far."""
+        kept = [f for f in self._findings if f.title != next_steps.TITLE]
+        guide = next_steps.build(kept)
+        if guide is None and len(kept) == len(self._findings):
+            return
+        self._findings = [guide, *kept] if guide else kept
+        self._keys = {finding.key for finding in self._findings}
+        self._rebuild()
+
     def _finish(self, message: str | None) -> None:
         if self._flush_timer is not None:
             self._flush_timer.stop()
             self._flush_timer = None
         self._flush()
         self._scan_active = False
+        self._update_next_steps()
         if message:
             self._status(message)
             return
@@ -423,6 +456,9 @@ class AnalysisPane(ToolPane):
         if finding is None:
             self._status("There's nothing to copy yet.")
             return
+        if finding.title == next_steps.TITLE:
+            # The guide sits at the top, where the cursor starts, so y there copies the first flag.
+            finding = next((f for f in self._findings if f.kind == "flag"), finding)
         text = finding.title if finding.kind == "flag" else "\n".join(finding.commands)
         if not text:
             self._status("This finding has no command to copy.")
@@ -440,18 +476,67 @@ class AnalysisPane(ToolPane):
 
         finding = self._selected()
         resources = learning.resources_for(finding) if finding else []
-        title = "Potential learning resources"
-        if not resources:
+        lesson = learning.lesson_for(finding) if finding else None
+        title = lesson[1] if lesson else "Potential learning resources"
+        if not resources and not lesson:
             resources, title = learning.getting_started(), "Getting started with CTFs"
-        if not resources:
+        if not resources and not lesson:
             self._status("There are no learning resources to show.")
             return
-        self.app.push_screen(LearnDialog(title, resources), self._open_resource)
+        text = lesson[2] if lesson else ""
+        self.app.push_screen(LearnDialog(title, resources, text), self._open_resource)
 
     def _open_resource(self, url: str | None) -> None:
         if url:
             self.post_message(RunSuggestion(Suggestion(self.TOOL_NAME, "", OPEN_URL, url)))
             self._status(f"Opened {sanitize(url)} in your browser.")
+
+    def action_writeup(self) -> None:
+        """Write a Markdown write-up of this challenge, beside its progress file."""
+        from athena.core import writeup
+
+        if self._scan_active or not self._findings:
+            self._status("Analyse something first, and let it finish.")
+            return
+        base = self._progress_file or progress.default_progress_file(
+            self.TOOL_NAME, self._part("path", PathInput).value
+        )
+        target = base.with_name(base.stem + ".writeup.md")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(writeup.build(self._current_progress()), encoding="utf-8")
+        except OSError as exc:
+            self._status(f"Couldn't write it: {exc}")
+            return
+        self._status(f"Wrote {sanitize(str(target))}")
+
+    def action_view_file(self) -> None:
+        """Open the first image a recipe saved for this finding."""
+        finding = self._selected()
+        images = [
+            f
+            for f in (finding.files if finding else ())
+            if f.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".bmp"))
+        ]
+        if not images:
+            self._status("This finding has no saved image. Press a for its saved files, if any.")
+            return
+        try:
+            self._image_opener(Path(images[0]), recipe_scan.artifacts_root())
+        except browser.BrowserError as exc:
+            self._status(str(exc))
+        else:
+            self._status(f"Opened {sanitize(Path(images[0]).name)}.")
+
+    def action_open_files(self) -> None:
+        finding = self._selected()
+        if not finding or not finding.files:
+            self._status("This finding has no saved files.")
+            return
+        try:
+            self._folder_opener(Path(finding.files[0]).parent, recipe_scan.artifacts_root())
+        except browser.BrowserError as exc:
+            self._status(str(exc))
 
     def action_copy_path(self) -> None:
         finding = self._selected()
@@ -572,6 +657,9 @@ class AnalysisPane(ToolPane):
         if finding is None:
             self._status("There's nothing to mark yet.")
             return
+        if finding.title == next_steps.TITLE:
+            self._status("Mark the findings below as done. This guide updates by itself.")
+            return
         self._done ^= {finding.key}
         table = self._part("findings", DataTable)
         row = table.coordinate_to_cell_key(table.cursor_coordinate).row_key
@@ -665,6 +753,7 @@ class AnalysisPane(ToolPane):
             self._part("prefix", Input).value = loaded.flag_prefix
         self._part("findings", DataTable).clear()
         self._rebuild()
+        self._update_next_steps()
         self._part("findings", DataTable).focus()
         self._status(
             f"Loaded {len(loaded.findings)} findings. Check any commands from a file before use."
@@ -733,9 +822,12 @@ def describe_finding(finding: Finding | None, done: set, notes: str) -> str:
                 first, *rest = command.splitlines() or [""]
                 lines.append(f"  $ {first}{missing}")
                 lines += [f"    {line}" for line in rest]
+    if finding is not None and finding.files:
+        lines += ["", "Saved files (v opens an image, a opens the folder):"]
+        lines += [f"  {path}" for path in finding.files[:10]]
     resources = learning.resources_for(finding) if finding is not None else []
     if resources:
-        lines += ["", "Potential learning resources (o opens one):"]
+        lines += ["", "Potential learning resources (o shows a short lesson and opens these):"]
         lines += [f"  - {item.title}, {item.site}: {item.url}" for item in resources]
     if notes:
         lines += ["", "Your notes:", notes]

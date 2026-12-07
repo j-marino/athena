@@ -30,8 +30,10 @@ def status(app):
 
 
 def rows(app):
+    """The findings, without the 'Next steps' guide that's always at the top."""
     table = app.query_one("#ctf-findings", DataTable)
-    return [table.get_row_at(i)[2].plain for i in range(table.row_count)]
+    titles = [table.get_row_at(i)[2].plain for i in range(table.row_count)]
+    return [title for title in titles if title != "Next steps"]
 
 
 async def analyze(app, pilot, path="/some/where"):
@@ -94,9 +96,10 @@ async def test_copy_gives_the_flag_or_the_commands():
     app = make_app(FLAG, CLUE, TIP, copier=copied.append)
     async with app.run_test() as pilot:
         await analyze(app, pilot)
-        await pilot.press("y", "down", "y", "down", "y")
+        # y on the guide copies the first flag. Then the flag, the clue and the tip below it.
+        await pilot.press("y", "down", "y", "down", "y", "down", "y")
         assert "no command" in status(app)
-    assert copied == ["flag{x_y}", "gdb ./b\nchecksec ./b"]
+    assert copied == ["flag{x_y}", "flag{x_y}", "gdb ./b\nchecksec ./b"]
 
 
 async def test_copy_failure_is_shown():
@@ -198,7 +201,8 @@ APP = build_app(discover())
 def test_cli_json_report(tmp_path):
     (tmp_path / "a.txt").write_text("flag{cli_one}")
     result = runner.invoke(APP, ["ctf", "analyze", str(tmp_path), "--json"])
-    assert json.loads(result.stdout)[0]["title"] == "flag{cli_one}"
+    report = [item for item in json.loads(result.stdout) if item["kind"] != "summary"]
+    assert report[0]["title"] == "flag{cli_one}"
 
 
 def test_cli_custom_prefix(tmp_path):
@@ -322,7 +326,7 @@ async def test_save_and_load_round_trip_through_the_page(tmp_path):
     app = make_app(FLAG, CLUE)
     async with app.run_test(size=(120, 40)) as pilot:
         await analyze(app, pilot)
-        await pilot.press("d")
+        await pilot.press("down", "d")  # The flag, below the guide.
         await pilot.press("n", *"tried gdb", "enter")
         await pilot.pause()
         await pilot.press("s")
@@ -340,7 +344,8 @@ async def test_save_and_load_round_trip_through_the_page(tmp_path):
         await pilot.pause()
         assert rows(fresh) == ["flag{x_y}", "[red]Risky[/red]"]
         table = fresh.query_one("#ctf-findings", DataTable)
-        assert table.get_row_at(0)[0].plain.startswith("✓")
+        assert table.get_row_at(0)[2].plain == "Next steps"  # Rebuilt, not saved.
+        assert table.get_row_at(1)[0].plain.startswith("✓")
         assert "tried gdb" in str(fresh.query_one("#ctf-detail", Static).content)
         assert fresh.query_one("#ctf-path", Input).value == "/some/where"
 
@@ -397,9 +402,11 @@ async def test_done_mark_toggles(tmp_path):
         await analyze(app, pilot)
         table = app.query_one("#ctf-findings", DataTable)
         await pilot.press("d")
-        assert table.get_row_at(0)[0].plain.startswith("✓")
+        assert "guide updates by itself" in status(app)  # The guide can't be marked.
+        await pilot.press("down", "d")
+        assert table.get_row_at(1)[0].plain.startswith("✓")
         await pilot.press("d")
-        assert not table.get_row_at(0)[0].plain.startswith("✓")
+        assert not table.get_row_at(1)[0].plain.startswith("✓")
 
 
 def test_cli_save_then_load_file_is_valid(tmp_path):

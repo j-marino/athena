@@ -29,45 +29,66 @@ Athena needs Python 3.13 or newer, which uv installs for you if your system does
 
 To remove Athena, run `uv tool uninstall athena`.
 
-## Usage
+## Quick start
 
-Run `athena` to open the TUI. In the sidebar, use the arrow keys to look around and Enter to open a tool. The footer lists the keys for the current page, and `q` quits.
+```sh
+athena                          # open the TUI: arrow keys and Enter pick a tool, q quits
+athena ctf analyze ~/ctf/chal   # scan a challenge folder or file
+athena ctf open ~/ctf/chal      # the same, in the TUI with the assistant on
+athena explain                  # short lessons on CTF techniques
+athena --help                   # every command. Each one has its own --help too
+```
+
+Results start with **Next steps**: the flags Athena found and how it reached each one, then what's most worth looking at next, with a command for each. For example:
+
+```
+- TRIAL{n0t_3v3ry_jp9_15_4_p1ctur3}
+  holiday_photo.jpg is really a ZIP archive -> notes.txt inside -> found as plain text
+```
+
+## Tools
 
 | Tool | What it does | Command line |
 |---|---|---|
-| **CTF** | Reads challenge files for flags and clues, and suggests what to try next | `athena ctf analyze PATH` |
+| **CTF** | Reads challenge files for flags and clues, and says how it found them | `athena ctf analyze PATH` |
 | **Steg** | Looks for hidden data in images, audio and video | `athena steg analyze PATH` |
-| **Decode** | Decodes base64, hex, URL encoding and JWTs, and identifies hashes | `athena decode auto TEXT` |
+| **Decode** | Decodes base64, hex, base32 and more, through every layer, and identifies hashes | `athena decode auto TEXT` |
+| **Web** | Finds clues and unlinked pages on websites you're allowed to test | `athena web inspect URL` |
+| **Wordlists** | Downloads and chooses wordlists for passwords, web paths and fuzzing | `athena wordlists get rockyou` |
 | **Links & IPs** | Finds links, IPs, domains and CVE numbers in text, and cleans them up | `athena indicators scan TEXT` |
-| **OSINT** | Checks where a username exists, builds searches for real names, and keeps people profiles | `athena osint username NAME` |
+| **OSINT** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
 | **Screen** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
-| **Web** | Finds the clues in web challenges, and pages that aren't linked anywhere, on sites you're allowed to test | `athena web inspect URL` |
-| **Wordlists** | Downloads and chooses wordlists for passwords, usernames, web paths and fuzzing | `athena wordlists list` |
 
-Add `--help` to any command for its options.
+## Keys in the TUI
 
-### CTF mode
+The footer shows the main keys for each page. These are all of them:
 
-```sh
-athena ctf open ~/ctf/challenge
-```
+| Where | Keys |
+|---|---|
+| Everywhere | arrows and Enter to move and choose, Tab between parts of a page, `A` assistant, `T` colour scheme, `q` quit |
+| CTF and Steg | `p` path (Tab completes it), Enter scan, `R` subfolders on or off, `F5` scan again, `x` stop |
+| A finding | `y` copy the flag or commands, `c` copy its file's path, `d` mark done, `n` add a note, `o` or `?` lesson and links, `v` view its image, `a` open its saved files |
+| A challenge | `s` save progress, `l` load it, `w` write a write-up, `r` recipes, `h` what the recipes ran |
+| Web | `u` address, `i` inspect, `d` discover, `w` wordlist, `b` open in browser, `s` scope |
+| Wordlists | `g` download, `u` use for recipes, `x` remove |
 
-This opens the challenge with the assistant on. In the path box, Tab completes like a terminal. Press `d` to mark a finding done, `n` to add a note, `s` to save your progress to a Markdown report, `l` to load it again, `r` to see the recipes and `h` for the history. `y` copies a flag or a finding's commands, and `c` copies the full path of its file.
+## What the CTF and Steg scans do
 
-A folder is scanned without its subfolders unless you turn on **Recursive**, with `R` in the TUI or `--recursive` (`-r`) on the command line. Athena tells you when it skipped some. In the TUI, results are kept: turning Recursive on scans only the subfolders that haven't been scanned yet, and turning it off hides them without forgetting them. Press `F5` (or `Ctrl+R`) to scan everything again from scratch.
+- **Read the description** (the README or notes beside the files), use a stated flag format as the prefix, and point out phrases that hint at a technique, like "the cat's name" for a password.
+- **Say what a file really is** when its name lies, like a ZIP named `.jpg`, and read inside ZIP, tar and gzip archives.
+- **Peel encodings** through every layer and show each step, like `base64 -> base32 -> hex -> ROT13`.
+- **Break weak RSA**: a prime shared between keys, a small `e`, close primes, small factors, with the maths shown.
+- **Read git history**, including lines a commit removed.
+- **Try passphrases from the challenge**: the file name, its metadata and its description, with steghide.
+- **Show how a program checks its input**, and try the usual transforms in reverse, like XOR with a key from the code.
+- **Read compiled Python** (`.pyc`) without running it.
+- **Save files to look at**, like a spectrogram, each colour's lowest-bit plane (Athena points out the one with a pattern), and carved or extracted files. Press `v` or `a` on the finding.
 
-**Learning resources.** The Details panel lists free pages that teach what a finding is about, like stack canaries for a binary without one, or the PNG specification for a broken chunk. Press `o` to pick one and open it in your browser. With nothing selected, `o` offers beginner guides. The links are in `src/athena/data/learning.json`, and Athena never fetches them itself.
+Only the folder you give is scanned, without its subfolders, unless you turn on Recursive (`R`, or `-r`). A folder with only a README and one subfolder is scanned inside it. In the TUI, results are kept: turning Recursive on scans only what's new.
 
-**Athena never runs challenge files.** Its own checks only read them, without following links. Files inside ZIP, tar and gzip archives are read in memory, never extracted to disk, with limits so an archive bomb can't fill memory.
+**Learn as you go.** `o` on a finding shows a short lesson on its technique with free links to learn more, and `w` writes up what you did. On the command line: `athena explain rsa` and `athena writeup progress.md`.
 
-Beyond flags and file types, the CTF checks:
-
-- **Call out files whose name lies**, like a ZIP archive named `.jpg`, and explain magic bytes.
-- **Peel layered encodings** (base64, base32, hex, binary, decimal, URL, ascii85, then ROT13, Caesar or reversed) and show every step, like `base64 -> base64 -> base32 -> hex -> ROT13`.
-- **Try the quick RSA breaks**: a prime shared between keys (gcd), a small `e`, close primes (Fermat), small factors. When one works, the maths is shown step by step with a script to do it yourself.
-- **Read a challenge's git history** in the sandbox, with git's hooks and config-driven programs switched off: the commits, lines a commit removed, and flags decoded from them.
-- **Try passphrases from the challenge itself**: its file name, its metadata and its README, in a few capitalisations, with steghide.
-- **Show how a program checks its input**: the length check, the comparison with a table in memory, XOR keys, and the read-only data. Recipes run tools like `binwalk` and `exiftool` on them, but only in a sandbox (see [Recipes](#recipes)). If you run a suggested command yourself, check it first, and only run challenge binaries in a VM or container.
+**Safety.** Athena never runs challenge files. Its own checks only read them, and archives are read in memory, never extracted to disk. Tools like `binwalk` run only in a sandbox (see [Recipes](#recipes)). If you run a suggested command yourself, check it first, and run challenge binaries only in a VM.
 
 ## Recipes
 
@@ -239,6 +260,8 @@ uv run athena
 uv run pytest
 uv run ruff check .
 ```
+
+`uv run python scripts/trial.py` runs Athena on the challenges in `tests/challenges/` and reports how many it solves while showing the way. A test fails if that drops.
 
 Each tool is a folder in `src/athena/tools/` that defines a `TOOL`, and Athena finds it automatically. Tools can't import each other, so anything shared goes in `src/athena/core/`. `src/athena/tools/decode/` is a small example to copy. Athena's built-in recipes are in `src/athena/recipes/<section>/`.
 

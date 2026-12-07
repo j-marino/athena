@@ -24,6 +24,8 @@ class Finding:
     title: str
     detail: str = ""
     commands: tuple[str, ...] = field(default_factory=tuple)
+    # Files a recipe made, like a spectrogram or something it extracted, saved for you to open.
+    files: tuple[str, ...] = field(default_factory=tuple)
 
     @property
     def order(self) -> tuple[int, str]:
@@ -76,6 +78,39 @@ def skipped_subfolders_in(folder, kept: list[str]) -> Finding:
         files = []
     alone = all(name.casefold().startswith("readme") for name in files)
     return skipped_subfolders(len(kept), sorted(kept), alone)
+
+
+_SKIP_NAMES = SKIPPED_FOLDERS | {".git"}
+
+
+def only_child(folder) -> object | None:
+    """The one subfolder of a folder that has nothing else to scan besides a README.
+
+    Challenges are often shipped like that, with everything in one folder inside. Scanning only
+    the top would find nothing, so the scans go into that folder even with Recursive off.
+    """
+    try:
+        entries = [entry for entry in folder.iterdir() if not entry.name.startswith(".")]
+    except (OSError, AttributeError):
+        return None
+    folders = [
+        e for e in entries if e.is_dir() and not e.is_symlink() and e.name not in _SKIP_NAMES
+    ]
+    files = [e for e in entries if e.is_file()]
+    if len(folders) != 1 or any(not f.name.casefold().startswith("readme") for f in files):
+        return None
+    return folders[0]
+
+
+def scanned_inside(child) -> Finding:
+    return Finding(
+        "",
+        "tip",
+        "misc",
+        f"Scanned inside {child.name}/",
+        f"This folder only has a README besides {child.name}/, so that's where the challenge's "
+        "files are. Athena scanned inside it even though Recursive is off.",
+    )
 
 
 def is_skipped_subfolders(finding: Finding) -> bool:

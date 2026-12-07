@@ -30,7 +30,15 @@ from athena.tools.osint.sites import (
 )
 from athena.tools.osint.smart import SearchLink, build_searches, clue_matches, parse_clues
 
-app = typer.Typer(no_args_is_help=True)
+EXAMPLES = """\
+Examples:
+athena osint username janedoe   where the username exists, across hundreds of sites
+athena osint name "Jane Doe"    searches to try for a real name (contacts no sites)
+athena osint socials janedoe    open the big social sites in your browser
+athena osint person list        your saved people profiles
+
+Only look up people you have a good reason to. A matching name isn't proof of who it is."""
+app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 person_app = typer.Typer(no_args_is_help=True, help="Manage saved people profiles.")
 app.add_typer(person_app, name="person")
 console = Console()

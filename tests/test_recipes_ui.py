@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from textual.widgets import DataTable, OptionList, Static
 
@@ -111,7 +113,7 @@ async def test_c_copies_the_full_path_of_a_finding(tmp_path):
     async with app.run_test(size=(140, 40)) as pilot:
         await pilot.press("R")  # The finding is in a subfolder.
         await scan(app, pilot, tmp_path)
-        await pilot.press("c")
+        await pilot.press("down", "c")  # The finding, below the guide.
         await pilot.pause()
     assert copied == [str(tmp_path / "inner" / "a.bin")]
 
@@ -144,6 +146,8 @@ async def test_o_offers_learning_links_and_opens_the_chosen_one(tmp_path):
     app = AthenaApp(Discovery(tools=[type(CTF)("ctf", "CTF", "", pane=pane)]), opener=opened.append)
     async with app.run_test(size=(140, 40)) as pilot:
         await scan(app, pilot, tmp_path)
+        await pilot.press("down")  # The finding, below the guide.
+        await pilot.pause()
         detail = str(app.query_one("#ctf-detail", Static).content)
         assert "Potential learning resources" in detail and "canaries" in detail
         await pilot.press("o")
@@ -203,3 +207,40 @@ async def test_turning_recursive_on_continues_the_scan_instead_of_redoing_it(tmp
         (str(tmp_path / "inner"), True),
         (str(tmp_path), True),
     ]
+
+
+async def test_w_writes_a_writeup_and_v_opens_a_saved_image(tmp_path):
+    image = tmp_path / "artifacts" / "plane.png"
+    image.parent.mkdir()
+    image.write_bytes(b"\x89PNG\r\n\x1a\n")
+    found = [
+        Finding(
+            "a.png",
+            "clue",
+            "stego",
+            "One bit plane holds a picture or text",
+            "detail",
+            (),
+            (str(image),),
+        ),
+        Finding("a.png", "flag", "misc", "flag{seen_in_a_plane}", "Found as plain text."),
+    ]
+
+    def analyzer(_path, _prefix, _cancel, **_options):
+        yield from found
+
+    opened = []
+    pane = CtfPane(analyzer=analyzer)
+    pane._image_opener = lambda file, _root: opened.append(file)
+    app = AthenaApp(Discovery(tools=[type(CTF)("ctf", "CTF", "", pane=lambda: pane)]))
+    async with app.run_test(size=(140, 40)) as pilot:
+        await scan(app, pilot, tmp_path)
+        table = app.query_one("#ctf-findings", DataTable)
+        row = next(i for i in range(table.row_count) if "bit plane" in table.get_row_at(i)[2].plain)
+        table.move_cursor(row=row)
+        await pilot.press("v", "w")
+        await pilot.pause()
+        assert opened == [image]
+        status = str(app.query_one("#ctf-status", Static).content)
+    written = next(Path(status.removeprefix("Wrote ")).parent.glob("*.writeup.md"))
+    assert "flag{seen_in_a_plane}" in written.read_text()

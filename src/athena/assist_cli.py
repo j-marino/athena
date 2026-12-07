@@ -34,7 +34,17 @@ def _fail(message: str) -> None:
 
 
 def build(discovery: Discovery) -> typer.Typer:
-    app = typer.Typer(no_args_is_help=False)
+    app = typer.Typer(
+        no_args_is_help=False,
+        epilog=(
+            "Examples:\n"
+            "athena assist install   add the hook to your shell, once (it asks first)\n"
+            "athena assist           ideas for what you run in your other terminals\n"
+            "athena assist status    whether the hook is installed and watching\n\n"
+            "Only commands are seen, after you run them, never their output. A command\n"
+            "starting with a space is skipped."
+        ),
+    )
 
     @app.callback(invoke_without_command=True)
     def watch(ctx: typer.Context) -> None:

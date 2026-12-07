@@ -22,18 +22,22 @@ class LearnDialog(ModalScreen[str | None]):
     }
     LearnDialog OptionList { height: auto; max-height: 10; border: none; }
     LearnDialog #why { height: auto; margin: 1 0; }
+    LearnDialog #lesson { height: auto; max-height: 16; margin-bottom: 1; }
     LearnDialog .hint { color: $text-muted; }
     """
     BINDINGS = [Binding("escape", "close", "Close")]
 
-    def __init__(self, title: str, resources: list[Resource]) -> None:
+    def __init__(self, title: str, resources: list[Resource], lesson: str = "") -> None:
         super().__init__()
         self._title = title
         self._resources = resources
+        self._lesson = lesson
 
     def compose(self) -> ComposeResult:
         with Vertical() as box:
             box.border_title = self._title
+            if self._lesson:
+                yield Static(self._lesson, id="lesson", markup=False)
             yield OptionList(
                 *(Option(f"{item.title} ({item.site})") for item in self._resources),
                 markup=False,
@@ -43,7 +47,8 @@ class LearnDialog(ModalScreen[str | None]):
 
     def on_mount(self) -> None:
         options = self.query_one(OptionList)
-        options.highlighted = 0
+        if self._resources:
+            options.highlighted = 0
         options.focus()
 
     @on(OptionList.OptionHighlighted)
