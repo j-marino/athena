@@ -1,6 +1,7 @@
 """A page for tools that read challenge files: path box, findings, notes, saving and loading."""
 
 import threading
+from collections import deque
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -10,8 +11,8 @@ from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import DataTable, Input, Label, OptionList, Static
 
-from athena.core import clipboard, progress
-from athena.core.findings import KIND_LABELS, Finding, command_is_available
+from athena.core import clipboard, isolated, progress
+from athena.core.findings import KIND_LABELS, KIND_ORDER, Finding, command_is_available
 from athena.core.paths import match_label
 from athena.core.progress import Progress, ProgressError
 from athena.core.sanitize import sanitize
@@ -26,6 +27,9 @@ KIND_STYLES = {
     "warning": "dim",
 }
 DONE_MARK = "✓ "
+# How often findings from a running scan are shown. Batching keeps the screen responsive.
+FLUSH_SECONDS = 0.1
+_KIND_BY_LABEL = {label: kind for kind, label in KIND_LABELS.items()}
 
 
 class AnalysisError(Exception):
@@ -79,6 +83,9 @@ class AnalysisPane(ToolPane):
         self._progress_file: Path | None = None
         self._scan_active = False
         self._cancel_scan = threading.Event()
+        # The scan thread fills this and the UI thread empties it, so scans never wait on drawing.
+        self._pending: deque[Finding] = deque()
+        self._flush_timer = None
 
     def _part_id(self, name: str) -> str:
         return f"{self.TOOL_NAME}-{name}"
@@ -128,6 +135,10 @@ class AnalysisPane(ToolPane):
         table.add_column("Type", key="type")
         table.add_column("File", key="file")
         table.add_column("Finding", key="finding")
+
+    def on_unmount(self) -> None:
+        # Ends a running analysis process when the page or app closes.
+        self._cancel_scan.set()
 
     def receive(self, action: str, payload: str) -> None:
         if action == "analyze":
@@ -196,42 +207,71 @@ class AnalysisPane(ToolPane):
         self._part("detail", Static).update("")
         self._part("findings", DataTable).focus()
         self._status("Reading files...")
+        self._pending.clear()
+        self._flush_timer = self.set_interval(FLUSH_SECONDS, self._flush)
         self._scan(path, self._flag_prefix(), self._cancel_scan)
 
     @work(thread=True, group="analysis-scan")
     def _scan(self, path: str, prefix: str, cancel: threading.Event) -> None:
         call = self.app.call_from_thread
+        # The real analyzers run in their own process so they can't freeze the screen.
+        # Ones that can't be sent there, like test doubles, run in this thread.
+        if isolated.can_isolate(self._analyzer):
+            findings = isolated.stream(self._analyzer, path, prefix, stop=cancel)
+        else:
+            findings = self._analyzer(path, prefix, cancel)
         try:
-            for finding in self._analyzer(path, prefix, cancel):
-                call(self._add, finding)
-        except self.ERRORS as exc:
+            for finding in findings:
+                self._pending.append(finding)
+        except (*self.ERRORS, isolated.IsolationError) as exc:
             call(self._finish, str(exc))
         else:
             call(self._finish, "Stopped." if cancel.is_set() else None)
 
-    def _add(self, finding: Finding) -> None:
-        self._findings.append(finding)
-        self._rebuild()
+    def _flush(self) -> None:
+        if not self._pending:
+            return
+        start = len(self._findings)
+        while self._pending:
+            self._findings.append(self._pending.popleft())
+        self._show_rows(start)
 
     def _rebuild(self) -> None:
+        self._show_rows(0)
+
+    def _show_rows(self, start: int) -> None:
+        """Add the findings from start onwards, redrawing everything when start is 0.
+
+        Only new rows are added and then sorted, since rebuilding a large table is slow.
+        """
         table = self._part("findings", DataTable)
         selected = None
         if table.row_count and table.cursor_row > 0:
             selected = table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
-        table.clear()
-        for index, finding in sorted(enumerate(self._findings), key=lambda item: item[1].order):
-            mark = DONE_MARK if finding.key in self._done else ""
+        if start == 0:
+            table.clear()
+        for index in range(start, len(self._findings)):
+            finding = self._findings[index]
             table.add_row(
-                Text(mark + KIND_LABELS[finding.kind], style=KIND_STYLES[finding.kind]),
+                self._type_cell(finding),
                 Text(sanitize(finding.path)),
                 Text(sanitize(finding.title)),
                 key=str(index),
             )
+        table.sort("type", "file", key=_row_order)
         if selected is not None and selected in table.rows:
             table.move_cursor(row=table.get_row_index(selected), animate=False)
         self._show_selected()
 
+    def _type_cell(self, finding: Finding) -> Text:
+        mark = DONE_MARK if finding.key in self._done else ""
+        return Text(mark + KIND_LABELS[finding.kind], style=KIND_STYLES[finding.kind])
+
     def _finish(self, message: str | None) -> None:
+        if self._flush_timer is not None:
+            self._flush_timer.stop()
+            self._flush_timer = None
+        self._flush()
         self._scan_active = False
         if message:
             self._status(message)
@@ -285,7 +325,10 @@ class AnalysisPane(ToolPane):
             self._status("There's nothing to mark yet.")
             return
         self._done ^= {finding.key}
-        self._rebuild()
+        table = self._part("findings", DataTable)
+        row = table.coordinate_to_cell_key(table.cursor_coordinate).row_key
+        table.update_cell(row, "type", self._type_cell(finding))
+        self._show_selected()
 
     def action_add_note(self) -> None:
         self.app.push_screen(PromptDialog("Add a note:"), self._add_note)
@@ -376,6 +419,12 @@ class AnalysisPane(ToolPane):
 
     def _status(self, message: str) -> None:
         self._part("status", Static).update(message)
+
+
+def _row_order(cells: tuple[Text, Text]) -> tuple[int, str]:
+    """The same order as Finding.order, read back from a row's type and file cells."""
+    kind, path = cells
+    return KIND_ORDER[_KIND_BY_LABEL[kind.plain.removeprefix(DONE_MARK)]], path.plain
 
 
 def _describe(finding: Finding | None, done: set, notes: str) -> str:
