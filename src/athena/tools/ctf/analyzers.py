@@ -362,7 +362,7 @@ def analyze_zip(ctx: FileContext) -> list[Finding]:
     names = [sanitize(info.filename) for info in infos]
     results = [
         ctx.clue(
-            "misc",
+            "forensics",
             f"Archive with {len(infos)} files",
             "\n".join(names[:MAX_SHOWN]) + ("\n..." if len(names) > MAX_SHOWN else ""),
             ctx.command("unzip -l {file}"),
@@ -733,6 +733,7 @@ COMMON_WORDS = frozenset(
 RSA_VALUES = re.compile(r"(?im)^\s*(n|e|c|p|q)\s*[=:]\s*(?:0x[0-9a-f]+|\d+)\s*$")
 REMOTE_SERVICE = re.compile(r"\bnc\s+[\w.-]+\s+\d{2,5}\b")
 HEX_OR_BASE64 = re.compile(r"[A-Za-z0-9+/=]{40,}")
+FLAG_SHAPE = re.compile(r"\b[A-Za-z][A-Za-z0-9_]{1,15}\{[^\s{}]{2,120}\}")
 
 
 def analyze_text(ctx: FileContext) -> list[Finding]:
@@ -791,6 +792,13 @@ def _ciphertext_clues(ctx: FileContext, text: str) -> list[Finding]:
                 "Try CyberChef's Magic operation, or Athena's Decode tool.",
             )
         )
+        # Encoded text has letter frequencies too, which would give a misleading cipher guess.
+        return results
+    if FLAG_SHAPE.search(text):
+        return results  # It already reads as a flag, so it isn't ciphertext.
+    visible = [char for char in text if not char.isspace()]
+    if not visible or sum(char.isalpha() for char in visible) / len(visible) < 0.6:
+        return results  # Mostly numbers or symbols: frequency analysis says nothing.
     value = index_of_coincidence(text)
     # Plain English has language-like letter frequencies too, but also contains common words.
     if value is not None and len(text.split()) < 200 and not _looks_like_english(text):

@@ -63,6 +63,8 @@ class AthenaApp(App[None]):
             sections = recipes.section_names() if discovery is None else []
         self._sections = sections
         self._requested_theme = theme
+        self._wanted_page: str | None = None
+        self._switch_waiting = False
         # Watches the commands you run in your own terminals, through the shell hook.
         self._terminal_watcher = terminal_watcher or terminal.Watcher
         self._terminal_given = terminal_watcher is not None
@@ -102,10 +104,13 @@ class AthenaApp(App[None]):
             sidebar.border_title = "Tools"
             yield sidebar
             first = next(iter(self._panes), None)
+            for name, (_title, pane) in self._panes.items():
+                pane.id = _page_id(name)
+            # Only the first page is built now. The others are built the first time they're
+            # shown, which keeps startup and theme changes fast: hidden pages cost nothing.
             with ContentSwitcher(id="pages", initial=_page_id(first) if first else None):
-                for name, (_title, pane) in self._panes.items():
-                    pane.id = _page_id(name)
-                    yield pane
+                if first:
+                    yield self._panes[first][1]
             yield AssistantPanel(id="assistant")
         yield Footer()
 
@@ -141,12 +146,32 @@ class AthenaApp(App[None]):
 
     @on(OptionList.OptionHighlighted, "#tools")
     def _show_highlighted_tool(self, event: OptionList.OptionHighlighted) -> None:
-        self.query_one("#pages", ContentSwitcher).current = _page_id(event.option.id)
+        # Holding an arrow key moves through many tools. Only the one it stops on is drawn:
+        # the switch waits until the keys already waiting have been handled.
+        self._wanted_page = event.option.id
+        if not self._switch_waiting:
+            self._switch_waiting = True
+            self.call_later(self._switch_to_wanted)
+
+    async def _switch_to_wanted(self) -> None:
+        self._switch_waiting = False
+        if self._wanted_page:
+            await self._show_page(self._wanted_page)
+
+    async def _show_page(self, name: str) -> ToolPane:
+        """Show a tool's page, building it first if it's the first time."""
+        pages = self.query_one("#pages", ContentSwitcher)
+        pane = self._panes[name][1]
+        if not pane.is_attached:
+            await pages.mount(pane)
+        pages.current = _page_id(name)
+        return pane
 
     @on(OptionList.OptionSelected, "#tools")
-    def _enter_selected_tool(self, event: OptionList.OptionSelected) -> None:
-        self.query_one("#pages", ContentSwitcher).current = _page_id(event.option.id)
-        self._active_pane().focus()
+    async def _enter_selected_tool(self, event: OptionList.OptionSelected) -> None:
+        self._wanted_page = event.option.id
+        pane = await self._show_page(event.option.id)
+        pane.focus()
 
     def _active_pane(self) -> ToolPane:
         return self.query_one("#pages", ContentSwitcher).visible_content
@@ -280,7 +305,7 @@ class AthenaApp(App[None]):
             await self._analyze(event.text, event.source)
 
     @on(RunSuggestion)
-    def _run_suggestion(self, event: RunSuggestion) -> None:
+    async def _run_suggestion(self, event: RunSuggestion) -> None:
         suggestion = event.suggestion
         panel = self.query_one("#assistant", AssistantPanel)
         try:
@@ -293,19 +318,18 @@ class AthenaApp(App[None]):
                 self._copier(suggestion.payload)
                 panel.show_status("Copied.")
             elif suggestion.action is not None:
-                self._send_to_tool(suggestion)
+                await self._send_to_tool(suggestion)
         except (browser.BrowserError, ClipboardError) as exc:
             panel.show_status(str(exc))
 
-    def _send_to_tool(self, suggestion: Suggestion) -> None:
+    async def _send_to_tool(self, suggestion: Suggestion) -> None:
         names = list(self._panes)
         if suggestion.tool not in names:
             self.query_one("#assistant", AssistantPanel).show_status("That tool isn't available.")
             return
         self.query_one("#tools", OptionList).highlighted = names.index(suggestion.tool)
-        pages = self.query_one("#pages", ContentSwitcher)
-        pages.current = _page_id(suggestion.tool)
-        pane = self._panes[suggestion.tool][1]
+        self._wanted_page = suggestion.tool
+        pane = await self._show_page(suggestion.tool)
         pane.focus()
         pane.receive(suggestion.action, suggestion.payload)
 

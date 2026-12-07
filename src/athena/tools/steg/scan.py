@@ -6,7 +6,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
-from athena.core.findings import Finding, skipped_subfolders
+from athena.core.findings import Finding, skipped_subfolders_in
 from athena.core.sanitize import sanitize
 from athena.tools.steg.media import Media, analyze, kind_of
 
@@ -52,7 +52,7 @@ def analyze_path(
         ]
         if not recursive:
             if kept:
-                yield skipped_subfolders(len(kept))
+                yield skipped_subfolders_in(Path(folder), kept)
             kept = []
         subfolders[:] = kept
         for name in sorted(files):

@@ -11,7 +11,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from athena.core import filetypes, recipes, wordlists
+from athena.core import context_words, filetypes, recipes, wordlists
 from athena.core.suggestion import COPY, Suggestion
 from athena.core.terminal import Command
 
@@ -21,6 +21,32 @@ MAX_FILES = 3
 MAX_SUGGESTIONS = 8
 MAX_LISTED = 200
 RECIPE_SECTIONS = ("ctf", "steg")
+_GLOB = re.compile(r"[*?\[]")
+# Commands that only look at things, or are Athena, which don't belong in a recipe of your steps.
+_NOT_STEPS = {
+    "athena",
+    "cat",
+    "less",
+    "more",
+    "head",
+    "tail",
+    "ls",
+    "cd",
+    "vim",
+    "vi",
+    "nano",
+    "echo",
+    "rm",
+    "cp",
+    "mv",
+    "clear",
+    "man",
+    "open",
+    "xdg-open",
+    "code",
+    "history",
+}
+_EXTRACTORS = {"unzip", "7z", "7za", "tar", "binwalk", "foremost", "gunzip", "bunzip2", "unxz"}
 _WRAPPERS = {"sudo", "doas", "time", "nice", "nohup", "command", "builtin", "exec", "env"}
 # Where to get common CTF tools on Fedora, for when a command isn't found.
 PACKAGES = {
@@ -76,8 +102,13 @@ def suggest(command: Command, session: Session | None = None) -> list[Suggestion
     handler = _run_binary if words[0].startswith("./") else _HANDLERS.get(program)
     if handler:
         found += handler(command, words)
-    for file in _files(command, words)[:MAX_FILES]:
-        found += _about_file(file, program)
+    files = _files(command, words)
+    found += _mismatches(files if program not in ("ls", "cd") else _folder_files(command), command)
+    if program in _EXTRACTORS and not command.failed:
+        found += _extracted(command, words)
+    worth = [file for file in files if not file.name.casefold().startswith("readme")]
+    for file in worth[:MAX_FILES]:
+        found += _about_file(file, program, command.folder)
     found += _from_history(history, command)
     unique: dict[str, Suggestion] = {}
     for item in found:
@@ -116,12 +147,23 @@ def _files(command: Command, words: list[str]) -> list[Path]:
         path = Path(word).expanduser()
         if not path.is_absolute():
             path = Path(command.folder) / path
-        try:
-            if path.is_file() and not path.is_symlink():
-                files.append(path)
-        except OSError:
-            continue
+        # The shell expanded wildcards like *.jpg before running, so do the same.
+        matches = sorted(path.parent.glob(path.name))[:MAX_LISTED] if _GLOB.search(word) else [path]
+        for match in matches:
+            try:
+                if match.is_file() and not match.is_symlink() and match not in files:
+                    files.append(match)
+            except OSError:
+                continue
     return files
+
+
+def _shown(path: Path, folder: str) -> str:
+    """A path as short as possible: relative to where you are, if it's inside it."""
+    try:
+        return _q(str(path.relative_to(folder)))
+    except ValueError:
+        return _q(str(path))
 
 
 def _kinds(path: Path) -> set[str]:
@@ -219,7 +261,25 @@ def _steghide(command: Command, words: list[str]) -> list[Suggestion]:
     target = next((w for i, w in enumerate(words) if i and words[i - 1] == "-sf"), "FILE")
     if not command.failed:
         return []
-    return [
+    found = []
+    path = Path(command.folder) / target
+    if path.is_file():
+        guesses = context_words.words_for(path)[:24]
+        if guesses:
+            listed = " ".join(_q(word) for word in guesses)
+            found.append(
+                _offer(
+                    "Try words from the challenge as the passphrase",
+                    f"for p in {listed}; do\n"
+                    f'  steghide extract -sf {_q(target)} -p "$p" -f -q 2>/dev/null '
+                    '&& echo "Passphrase: $p" && break\n'
+                    "done",
+                    "The passphrase is often in plain sight: the file name, its metadata, or "
+                    "the challenge text. These come from all three, in a few capitalisations. "
+                    "Read the metadata yourself too: exiftool " + _q(target),
+                )
+            )
+    return found + [
         _offer(
             "Crack the steghide passphrase with stegseek",
             f"stegseek {_q(target)} {_wordlist('passwords')}",
@@ -388,7 +448,54 @@ _HANDLERS = {
 # ---- by file
 
 
-def _about_file(file: Path, program: str) -> list[Suggestion]:
+def _folder_files(command: Command) -> list[Path]:
+    try:
+        return [p for p in sorted(Path(command.folder).iterdir())[:MAX_LISTED] if p.is_file()]
+    except OSError:
+        return []
+
+
+def _mismatches(files: list[Path], command: Command) -> list[Suggestion]:
+    """Files whose extension says one thing and whose first bytes say another."""
+    found = []
+    for file in files[:MAX_LISTED]:
+        try:
+            with open(file, "rb") as source:
+                head = source.read(filetypes.HEAD_BYTES)
+        except OSError:
+            continue
+        lie = filetypes.mismatch(file.name, head)
+        if lie:
+            promised, really = lie
+            shown = _shown(file, command.folder)
+            check = f"file {shown}"
+            if "ZIP" in really:
+                check += f" && unzip -l {shown}"
+            elif "tar" in really:
+                check += f" && tar -tvf {shown}"
+            found.append(
+                _offer(
+                    f"{file.name} is really {really}, not {promised}",
+                    check,
+                    "Its name says one thing, but its first bytes (the magic bytes that tools "
+                    "like 'file' read) say another. Treat it as what it really is.",
+                )
+            )
+    return found[:3]
+
+
+def _extracted(command: Command, words: list[str]) -> list[Suggestion]:
+    return [
+        _offer(
+            "Analyse what came out",
+            "athena ctf analyze -r .",
+            "Extracted files can hide more layers: another archive, an image, or the flag "
+            "itself. Athena reads them all without running anything.",
+        )
+    ]
+
+
+def _about_file(file: Path, program: str, folder: str = "") -> list[Suggestion]:
     kinds = _kinds(file)
     if not kinds:
         return []
@@ -398,7 +505,10 @@ def _about_file(file: Path, program: str) -> list[Suggestion]:
             if recipe.applies_to(kinds) and not recipe.missing_programs():
                 if recipe.when and not recipe.missing_wordlists() and recipe.name != "flags":
                     # The same recipe in both sections is only added once.
-                    parts.setdefault(recipe.name, (recipe.title, recipe.script_for_you(file)))
+                    script = recipe.script_for_you(file)
+                    if folder:
+                        script = script.replace(_q(str(file)), _shown(file, folder))
+                    parts.setdefault(recipe.name, (recipe.title, script))
     lines = ["#!/usr/bin/env bash", f"# Ideas for {file.name}. Read each line before running it."]
     for title, script in parts.values():
         lines += ["", f"# {title}", script]
@@ -416,7 +526,7 @@ def _about_file(file: Path, program: str) -> list[Suggestion]:
         found.append(
             _offer(
                 f"Analyse {file.name} with Athena",
-                f"athena ctf analyze {_q(str(file))}",
+                f"athena ctf analyze {_shown(file, folder) if folder else _q(str(file))}",
                 "Reads it for flags and clues without running it, and runs your recipes in a "
                 "sandbox.",
                 "low",
@@ -430,8 +540,9 @@ def _about_file(file: Path, program: str) -> list[Suggestion]:
 
 def _from_history(history: list[Command], latest: Command) -> list[Suggestion]:
     """Offer to turn the last few successful commands on one file into a recipe."""
-    files = _files(latest, _words(latest.text))
-    if not files or latest.failed:
+    latest_words = _words(latest.text)
+    files = _files(latest, latest_words)
+    if not files or latest.failed or not latest_words or Path(latest_words[0]).name in _NOT_STEPS:
         return []
     target = files[0]
     steps = []
@@ -439,6 +550,8 @@ def _from_history(history: list[Command], latest: Command) -> list[Suggestion]:
         if command.failed:
             continue
         words = _words(command.text)
+        if not words or Path(words[0]).name in _NOT_STEPS:
+            continue
         if target in _files(command, words):
             line = command.text
             for form in {str(target), target.name, _q(str(target)), _q(target.name)}:

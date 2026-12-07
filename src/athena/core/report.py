@@ -29,7 +29,10 @@ def print_findings(
             console.print(Text(sanitize(finding.detail)))
         for command in finding.commands:
             missing = "" if command_is_available(command) else "  (not installed)"
-            console.print(Text(f"  $ {sanitize(command)}{missing}", style="dim"))
+            first, *rest = sanitize(command).splitlines() or [""]
+            console.print(Text(f"  $ {first}{missing}", style="dim"))
+            for line in rest:
+                console.print(Text(f"    {line}", style="dim"))
         if learn:
             for item in resources_for(finding):
                 console.print(Text(f"  Learn: {item.title} ({item.site}) {item.url}", "cyan"))

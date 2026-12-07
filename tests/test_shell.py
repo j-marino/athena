@@ -180,3 +180,24 @@ async def test_disclaimer_replaces_the_title_bar_on_every_page():
         await pilot.pause()
         assert not app.query(Header)
         assert app.screen._compositor.render_strips()[0].text.strip() == DISCLAIMER
+
+
+async def test_pages_are_only_built_when_first_shown():
+    app = AthenaApp(Discovery(tools=[fake_tool("alpha"), fake_tool("beta"), fake_tool("gamma")]))
+    async with app.run_test() as pilot:
+        assert not app._panes["beta"][1].is_attached
+        app.query_one("#tools", OptionList).focus()
+        await pilot.press("down", "down")
+        await pilot.pause()
+        assert current_page(app) == "tool-gamma"
+        assert app._panes["gamma"][1].is_attached
+
+
+async def test_a_suggestion_for_an_unbuilt_page_builds_it_first():
+    from athena.core.suggestion import Suggestion
+
+    app = AthenaApp(Discovery(tools=[fake_tool("alpha"), fake_tool("beta")]))
+    async with app.run_test() as pilot:
+        await app._send_to_tool(Suggestion("beta", "", "mark", ""))
+        await pilot.pause()
+        assert current_page(app) == "tool-beta" and app.focused is app.query_one("#tool-beta")

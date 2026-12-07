@@ -382,7 +382,8 @@ class AnalysisPane(ToolPane):
         """With Recursive off, findings from subfolders stay cached but aren't shown."""
         if self._recursive():
             return not (is_skipped_subfolders(finding) and self._subfolders_done)
-        return "/" not in finding.path
+        # Files inside an archive are shown with it: only the archive's own path counts.
+        return "/" not in finding.path.split("!", 1)[0]
 
     def _type_cell(self, finding: Finding) -> Text:
         mark = DONE_MARK if finding.key in self._done else ""
@@ -472,7 +473,7 @@ class AnalysisPane(ToolPane):
         root = self._scan_root
         if not root.is_dir():
             root = root.parent
-        return (root / finding.path).absolute()
+        return (root / finding.path.split("!", 1)[0]).absolute()
 
     def _recursive(self) -> bool:
         return self._part("recursive", Toggle).value
@@ -729,7 +730,9 @@ def describe_finding(finding: Finding | None, done: set, notes: str) -> str:
             lines += ["", heading]
             for command in finding.commands:
                 missing = "" if command_is_available(command) else "  (not installed)"
-                lines.append(f"  $ {command}{missing}")
+                first, *rest = command.splitlines() or [""]
+                lines.append(f"  $ {first}{missing}")
+                lines += [f"    {line}" for line in rest]
     resources = learning.resources_for(finding) if finding is not None else []
     if resources:
         lines += ["", "Potential learning resources (o opens one):"]

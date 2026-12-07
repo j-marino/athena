@@ -10,8 +10,8 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 
-from athena.core import filetypes, history, sandbox, wordlists
-from athena.core.findings import Finding, skipped_subfolders
+from athena.core import context_words, filetypes, history, sandbox, wordlists
+from athena.core.findings import Finding, skipped_subfolders_in
 from athena.core.flags import find_flags, is_known_flag
 from athena.core.recipes import Recipe, Section, load_section
 from athena.core.sanitize import sanitize, strip_ansi
@@ -59,7 +59,7 @@ def scan(
     recipes = loaded.enabled()
     if not recipes:
         return
-    skipped: list[int] = []
+    skipped: list[list[str]] = []
     needs_wordlist: dict[str, Recipe] = {}
     root = Path(path.strip()).expanduser()
     jobs = _jobs(recipes, root, stop, recursive, skipped, needs_wordlist)
@@ -68,7 +68,7 @@ def scan(
     else:
         yield from run_jobs(loaded.name, jobs, flag_prefix, stop)
     if skipped:
-        yield skipped_subfolders(skipped[0])
+        yield skipped_subfolders_in(root, skipped[0])
     for recipe in needs_wordlist.values():
         yield wordlist_tip(recipe)
 
@@ -109,8 +109,16 @@ def run_jobs(
                 yield from _collect(section, running, flag_prefix)
             if stop.is_set():
                 break
+            extra = (
+                {"words.txt": context_words.as_file(job.file)} if job.recipe.uses_context else None
+            )
             future = pool.submit(
-                sandbox.run, job.recipe.script_for(job.file), job.file, job.recipe.timeout, stop
+                sandbox.run,
+                job.recipe.script_for(job.file),
+                job.file,
+                job.recipe.timeout,
+                stop,
+                extra,
             )
             running[future] = job
         while running:
@@ -198,7 +206,7 @@ def findings_for(
                 yield Finding(
                     job.relative,
                     "clue",
-                    recipe.section,
+                    recipe.category or recipe.section,
                     title,
                     f"From the '{recipe.title}' recipe:\n{line.strip()}",
                     commands,
@@ -258,7 +266,7 @@ def _jobs(
     root: Path,
     stop: threading.Event,
     recursive: bool,
-    skipped: list[int],
+    skipped: list[list[str]],
     needs_wordlist: dict[str, Recipe] | None = None,
 ) -> Iterator[Job]:
     available = [recipe for recipe in recipes if not recipe.missing_programs()]
@@ -281,7 +289,10 @@ def _jobs(
 
 
 def _files(
-    root: Path, stop: threading.Event, recursive: bool = False, skipped: list[int] | None = None
+    root: Path,
+    stop: threading.Event,
+    recursive: bool = False,
+    skipped: list[list[str]] | None = None,
 ) -> Iterator[tuple[Path, str]]:
     if not root.exists() and not root.is_symlink():
         raise RecipeScanError(f"Can't find {sanitize(str(root))}.")
@@ -299,7 +310,7 @@ def _files(
         )
         if not recursive:
             if kept and skipped is not None:
-                skipped.append(len(kept))
+                skipped.append(list(kept))
             kept = []
         subfolders[:] = kept
         for name in sorted(files):

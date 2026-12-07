@@ -1,6 +1,7 @@
 # athena: title = Binary protections
 # athena: about = Which protections the binary has, which suggests the kind of exploit to try.
 # athena: when = elf
+# athena: category = pwn
 # athena: needs = checksec readelf python3
 # athena: clue = ^Stack canary: no$ => No stack canary, so a buffer overflow may work
 # athena: clue = ^PIE: no$ => No PIE, so the binary's addresses are fixed

@@ -49,9 +49,9 @@ def test_files_get_a_script_from_your_recipes(tmp_path, monkeypatch):
     (tmp_path / "pic.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 50)
     [script, analyse] = run("file pic.png", folder=str(tmp_path))
     assert script.title == "A script of things to try on pic.png"
-    assert f"exiftool {tmp_path}/pic.png > athena-work/meta.txt" in script.payload
+    assert "exiftool pic.png > athena-work/meta.txt" in script.payload  # Relative to you.
     assert "mkdir -p athena-work" in script.payload
-    assert analyse.payload == f"athena ctf analyze {tmp_path}/pic.png"
+    assert analyse.payload == "athena ctf analyze pic.png"
 
 
 def test_your_steps_on_a_file_can_become_a_recipe(tmp_path):
@@ -67,3 +67,39 @@ def test_your_steps_on_a_file_can_become_a_recipe(tmp_path):
         "strings -n 8 {file}",
     ]
     recipes.parse(save.payload, tmp_path / "mine.sh", "ctf", builtin=False)
+
+
+def test_globs_and_mismatched_names_are_noticed(tmp_path):
+    (tmp_path / "photo.jpg").write_bytes(b"PK\x03\x04" + b"\x00" * 40)
+    (tmp_path / "README.txt").write_text("hi")
+    items = run("file *", folder=str(tmp_path))
+    assert items[0].title == "photo.jpg is really a ZIP archive, not a JPEG image"
+    assert items[0].payload == "file photo.jpg && unzip -l photo.jpg"
+    assert run("ls", folder=str(tmp_path))[0].title.startswith("photo.jpg is really")
+    assert not any("README" in item.title for item in items)
+
+
+def test_after_extracting_it_suggests_analysing_what_came_out(tmp_path):
+    (tmp_path / "a.zip").write_bytes(b"PK\x03\x04")
+    assert any(
+        i.payload == "athena ctf analyze -r ." for i in run("unzip a.zip", folder=str(tmp_path))
+    )
+
+
+def test_a_failed_steghide_offers_words_from_the_challenge(tmp_path):
+    (tmp_path / "pebble.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 40)
+    (tmp_path / "README.txt").write_text("They use the cat's name, Whiskers, for everything.")
+    items = run("steghide extract -sf pebble.jpg", 1, folder=str(tmp_path))
+    guesses = next(i for i in items if i.title.startswith("Try words from the challenge"))
+    assert "pebble" in guesses.payload and "Whiskers" in guesses.payload
+
+
+def test_viewing_commands_and_athena_are_left_out_of_recipes(tmp_path):
+    (tmp_path / "a.bin").write_bytes(b"\x00binary")
+    session = cli_assist.Session()
+    run("cat a.bin", folder=str(tmp_path), session=session)
+    run("athena ctf analyze a.bin", folder=str(tmp_path), session=session)
+    run("xxd a.bin", folder=str(tmp_path), session=session)
+    items = run("strings a.bin", folder=str(tmp_path), session=session)
+    [save] = [item for item in items if item.action == cli_assist.SAVE_RECIPE]
+    assert save.payload.splitlines()[2:] == ["xxd {file}", "strings {file}"]

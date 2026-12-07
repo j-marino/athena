@@ -51,6 +51,9 @@ _SECTION_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 _RECIPE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 _HEADER = re.compile(r"#\s*athena:\s*([a-z-]+)\s*=\s*(.*)")
 _PLACEHOLDER = "{file}"
+# Words from the challenge (its name, metadata and README), to try as passwords.
+_CONTEXT = "{context}"
+_BLOCKS = re.compile(r"(?m)^\s*(if|for|while|until|case)\b|^\s*\w+\s*\(\)\s*\{")
 # Defence in depth: the sandbox already contains anything that runs, but a recipe should never
 # try to run the challenge file. This catches it as a command, or handed to an interpreter.
 # Programs that run a file handed to them, possibly after some options.
@@ -84,6 +87,7 @@ class Recipe:
     timeout: int = sandbox.DEFAULT_TIMEOUT
     clues: tuple[tuple[re.Pattern[str], str], ...] = ()
     show: str = "always"
+    category: str = ""  # Like pwn or rev, for the overview's guess. The section if not set.
     # Athena's own checks this recipe does instead, like "flags". See recipe_scan.delegated.
     replaces: frozenset[str] = frozenset()
     builtin: bool = True
@@ -111,9 +115,14 @@ class Recipe:
         """Kinds of wordlist the recipe uses, like passwords, that none is installed for."""
         return wordlists.fill(self.body, inside_sandbox=True)[1]
 
+    @property
+    def uses_context(self) -> bool:
+        return _CONTEXT in self.body
+
     def script_for(self, file: Path) -> str:
         """The script to run in the sandbox, where the file has a fixed, safe name."""
         body = wordlists.fill(self.body, inside_sandbox=True)[0]
+        body = body.replace(_CONTEXT, f"{sandbox.CONTEXT_DIR}/words.txt")
         return body.replace(_PLACEHOLDER, shlex.quote(sandbox.inside_path(file)))
 
     def script_for_you(self, file: Path) -> str:
@@ -123,14 +132,30 @@ class Recipe:
         """
         body = wordlists.fill(self.body, inside_sandbox=False)[0]
         body = body.replace(_PLACEHOLDER, shlex.quote(str(file)))
+        if self.uses_context:
+            from athena.core import context_words
+
+            words = "\n".join(context_words.words_for(file)[:60])
+            body = (
+                f"# Words from the challenge to try:\ncat > athena-work/words.txt <<'WORDS'\n"
+                f"{words}\nWORDS\n" + body.replace(_CONTEXT, "athena-work/words.txt")
+            )
         if f"{sandbox.WORK_DIR}/" in body:
-            body = "mkdir -p athena-work\n" + body.replace(f"{sandbox.WORK_DIR}/", "athena-work/")
+            body = body.replace(f"{sandbox.WORK_DIR}/", "athena-work/")
+        if "athena-work/" in body:
+            body = "mkdir -p athena-work\n" + body
         return body
 
     def commands_for(self, file: Path) -> tuple[str, ...]:
         """The recipe's commands for this file, to show or copy."""
         quoted = shlex.quote(str(file))
-        body = wordlists.fill(self.body, inside_sandbox=False)[0]
+        body = wordlists.fill(self.body, inside_sandbox=False)[0].replace(_CONTEXT, "words.txt")
+        joined = re.search(r"\\\n", body) or any(line.count("'") % 2 for line in body.splitlines())
+        if joined or _BLOCKS.search(body) or self.uses_context or f"{sandbox.WORK_DIR}/" in body:
+            # Loops and ifs only make sense together, and the sandbox's folders don't exist
+            # outside it, so this is the whole script, ready to run in your own terminal.
+            script = self.script_for_you(file)
+            return ("\n".join(line for line in script.splitlines() if line.strip()),)
         lines = (line.strip() for line in body.splitlines())
         commands = (line for line in lines if line and not line.startswith("#"))
         return tuple(line.replace(_PLACEHOLDER, quoted) for line in commands)
@@ -249,6 +274,7 @@ def parse(text: str, path: Path, section: str, builtin: bool = True) -> Recipe:
         timeout=_timeout(values.get("timeout")),
         clues=tuple(_clue(value) for value in values.get("clue", [])),
         show=_show(values.get("show")),
+        category=(values.get("category") or [""])[-1].casefold(),
         based_on=(values.get("based-on") or [""])[-1],
         replaces=frozenset(word for value in values.get("replaces", []) for word in value.split()),
         builtin=builtin,
