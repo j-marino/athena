@@ -32,9 +32,9 @@ def can_isolate(function: Callable) -> bool:
 
 
 def stream(
-    function: Callable[..., Iterator[Any]], *args: Any, stop: threading.Event
+    function: Callable[..., Iterator[Any]], *args: Any, stop: threading.Event, **kwargs: Any
 ) -> Iterator[Any]:
-    """Yield what function(*args, cancel) yields, running it in another process.
+    """Yield what function(*args, cancel, **kwargs) yields, running it in another process.
 
     Setting stop ends the process straight away. Exceptions are raised again here.
     """
@@ -56,7 +56,7 @@ def stream(
     try:
         assert process.stdin and process.stdout
         with process.stdin:
-            pickle.dump((function, args), process.stdin)
+            pickle.dump((function, args, kwargs), process.stdin)
         while True:
             try:
                 kind, value = pickle.load(process.stdout)
@@ -82,9 +82,9 @@ def stream(
 
 
 def _serve(source: BinaryIO, output: BinaryIO) -> None:
-    function, args = pickle.load(source)
+    function, args, kwargs = pickle.load(source)
     try:
-        for item in function(*args, threading.Event()):
+        for item in function(*args, threading.Event(), **kwargs):
             _send(output, _YIELD, item)
     except Exception as exc:  # noqa: BLE001 - every error is sent back to the caller
         _send(output, _ERROR, _sendable(exc))

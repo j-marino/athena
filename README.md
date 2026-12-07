@@ -12,10 +12,10 @@ It's only tested on Fedora with KDE Plasma on Wayland. Screen capture and the cl
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/), Tesseract for reading text from images, and `wl-clipboard` for the clipboard.
+You need [uv](https://docs.astral.sh/uv/), Tesseract for reading text from images, `wl-clipboard` for the clipboard, and bubblewrap to run recipes in a sandbox. Recipes use tools like `binwalk`, `exiftool`, `steghide` and `pngcheck` when they're installed.
 
 ```sh
-sudo dnf install uv tesseract wl-clipboard
+sudo dnf install uv tesseract wl-clipboard bubblewrap
 git clone https://github.com/j-marino/athena.git
 cd athena
 uv tool install '.[snip]'
@@ -23,7 +23,11 @@ uv tool install '.[snip]'
 
 This puts `athena` in `~/.local/bin`, so you can run it from anywhere. If your shell can't find it, run `uv tool update-shell` and open a new terminal.
 
-To update, run `git pull`, then `uv tool install --force '.[snip]'`. To remove it, run `uv tool uninstall athena`.
+Athena needs Python 3.13 or newer, which uv installs for you if your system doesn't have it.
+
+**To update**, run `athena update`. It pulls the latest version into the folder you installed from and reinstalls it, after asking. It won't run if you've changed files in that folder. Updates never touch your own files: recipes are in `~/.config/athena/`, and wordlists, history, progress and profiles are in `~/.local/share/athena/`. If an update changes one of Athena's recipes that you've made your own copy of, yours stays as it is, and `athena recipes list` tells you, so you can compare them with `athena recipes diff`.
+
+To remove Athena, run `uv tool uninstall athena`.
 
 ## Usage
 
@@ -46,9 +50,60 @@ Add `--help` to any command for its options.
 athena ctf open ~/ctf/challenge
 ```
 
-This opens the challenge with the assistant on. In the path box, Tab completes like a terminal. Press `d` to mark a finding done, `n` to add a note, `s` to save your progress to a Markdown report, and `l` to load it again.
+This opens the challenge with the assistant on. In the path box, Tab completes like a terminal. Press `d` to mark a finding done, `n` to add a note, `s` to save your progress to a Markdown report, `l` to load it again, `r` to see the recipes and `h` for the history. `y` copies a flag or a finding's commands, and `c` copies the full path of its file.
 
-**Athena never runs your files or the commands it suggests.** It only reads files, without extracting them or following links. If you run a suggested command, check it first, and only run challenge binaries in a VM or container.
+A folder is scanned without its subfolders unless you turn on **Recursive**, with `R` in the TUI or `--recursive` (`-r`) on the command line. Athena tells you when it skipped some. In the TUI, results are kept: turning Recursive on scans only the subfolders that haven't been scanned yet, and turning it off hides them without forgetting them. Press `F5` (or `Ctrl+R`) to scan everything again from scratch.
+
+**Learning resources.** The Details panel lists free pages that teach what a finding is about, like stack canaries for a binary without one, or the PNG specification for a broken chunk. Press `o` to pick one and open it in your browser. With nothing selected, `o` offers beginner guides. The links are in `src/athena/data/learning.json`, and Athena never fetches them itself.
+
+**Athena never runs challenge files.** Its own checks only read them, without following links. Recipes run tools like `binwalk` and `exiftool` on them, but only in a sandbox (see [Recipes](#recipes)). If you run a suggested command yourself, check it first, and only run challenge binaries in a VM or container.
+
+## Recipes
+
+Recipes are small bash scripts that run analysis tools on challenge files. CTF and Steg come with some, like `binwalk`, `exiftool`, `steghide` with no passphrase, and `pngcheck`. Their output is checked for flags, and appears in the findings as "ran". They run alongside Athena's own checks, several at once.
+
+Press `r` on a page to see its recipes. `e` edits one, `n` adds one, `t` turns one on or off, and `x` removes one of yours. Yours are kept in `~/.config/athena/recipes/<section>/`, and editing one of Athena's makes your own copy there, which replaces it.
+
+A recipe looks like this. `{file}` is the challenge file:
+
+```sh
+# athena: title = Look for embedded files
+# athena: about = binwalk lists files hidden inside this one.
+# athena: when = image archive .bin
+# athena: needs = binwalk
+# athena: timeout = 60
+# athena: clue = ^[1-9][0-9]*\s+0x => Something is embedded after the start
+binwalk {file}
+```
+
+- `when` limits it to some kinds of file: `image`, `audio`, `video`, `media`, `archive`, `text`, `binary`, `elf`, `pdf`, `capture`, a format like `png` or `zip`, or an extension like `.bin`. Without it, the recipe runs on every file.
+- `needs` skips it when a program isn't installed.
+- `clue` turns output lines matching a regex into clues. `show = clues` lists only the flags and clues, and keeps the rest of the output in the history. That suits noisy recipes like `strings`.
+- `replaces` names a check of Athena's own that the recipe does instead. The built-in `flags` recipe has `replaces = flags`, so the flag search through files over 1 MB is done by `strings` and `grep`, which are much faster. If that recipe is off or can't run, Athena does the search itself again.
+
+On the command line, `athena ctf analyze` and `athena steg analyze` run the recipes too, unless you add `--no-recipes`. `athena recipes` manages them: `list`, `show`, `run SECTION PATH`, `history SECTION`, `new SECTION NAME`, `enable`, `disable` and `where`.
+
+**Add a section** by making a new folder, like `~/.config/athena/recipes/forensics/`, with recipes in it. It appears in the sidebar the next time you open Athena.
+
+**History.** Press `h` to see every recipe that ran in a section, with its output. Enter runs one again on the same file. It's kept in `~/.local/share/athena/history/`.
+
+**The sandbox.** Recipes only run inside [bubblewrap](https://github.com/containers/bubblewrap), in case a malicious file exploits a bug in a tool. Inside, there's no network and no home folder. The system is read-only, and the challenge file is the only one of yours, also read-only. Work happens in a scratch folder that's thrown away. Each recipe has time, CPU, memory and file size limits, and everything stops when Athena does. Athena also refuses any recipe that would run the challenge file itself, like `bash {file}`. Without bubblewrap, recipes are only shown as commands to try.
+
+## Wordlists
+
+Wordlists are kept in one folder per kind, in `~/.local/share/athena/wordlists/`: `passwords`, `usernames`, `web-content`, `subdomains`, `fuzzing` and `api`. Open the **Wordlists** page, or use the command line:
+
+```sh
+athena wordlists list              # what's available, and what you have
+athena wordlists get rockyou       # download one
+athena wordlists get --kind api    # the default list of a kind
+athena wordlists default passwords my-list.txt
+athena wordlists path passwords    # for your own commands: john --wordlist=$(athena wordlists path passwords)
+```
+
+Athena's lists come from [SecLists](https://github.com/danielmiessler/SecLists) (MIT), pinned to a fixed version. Each download is checked against its SHA-256, and a file that doesn't match is not kept. **Put your own lists in the same folders**: Athena uses them, and never changes or removes them.
+
+Recipes can use `{wordlist:passwords}` (or any other kind) for the chosen list, which they see read-only inside the sandbox. A recipe that needs a list you don't have is skipped, with a tip on how to get one.
 
 ## The assistant
 
@@ -79,14 +134,16 @@ Athena has no accounts or telemetry, and it doesn't use any AI service.
 - Anything a password manager marks as secret is skipped. **This relies on the manager setting that marker**, so a password copied any other way is treated as normal text and shown in the panel. Turn the assistant off if that's a concern.
 
 **Network**
-- CTF, Steg, Decode, Links & IPs and Screen make no network requests of their own.
+- CTF, Steg, Decode, Links & IPs and Screen make no network requests of their own, and recipes have no network.
+- Learning resources are only links. They open in your browser when you choose one.
+- Wordlists are only downloaded when you ask, from GitHub.
 - A username lookup sends one request to each of about 700 sites from your IP address, and only after you press Enter.
 - Your first lookup also downloads the site lists from GitHub.
 - Links and searches open in your normal browser, where you may be logged in. Some sites, like LinkedIn, may show people that you viewed their profile.
 - Athena never contacts platforms that ban automated access, like LinkedIn and Instagram. It gives you a link to open yourself.
 
 **Your files**
-- People profiles and saved progress are stored in `~/.local/share/athena/`, readable only by you.
+- People profiles, saved progress and recipe history are stored in `~/.local/share/athena/`, readable only by you. Recipe history includes each recipe's output and the paths of the files it ran on.
 - Screenshots are held in memory. KDE briefly saves each one to `~/Pictures`, and Athena deletes it straight away, though a crash could leave one behind.
 
 ## Use it responsibly
@@ -102,7 +159,7 @@ uv run pytest
 uv run ruff check .
 ```
 
-Each tool is a folder in `src/athena/tools/` that defines a `TOOL`, and Athena finds it automatically. Tools can't import each other, so anything shared goes in `src/athena/core/`. `src/athena/tools/decode/` is a small example to copy.
+Each tool is a folder in `src/athena/tools/` that defines a `TOOL`, and Athena finds it automatically. Tools can't import each other, so anything shared goes in `src/athena/core/`. `src/athena/tools/decode/` is a small example to copy. Athena's built-in recipes are in `src/athena/recipes/<section>/`.
 
 ## Credits
 

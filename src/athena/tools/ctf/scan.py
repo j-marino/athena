@@ -6,7 +6,8 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
-from athena.core.flags import find_flags
+from athena.core.findings import skipped_subfolders
+from athena.core.flags import DELEGATE_MIN_BYTES, find_flags
 from athena.core.sanitize import sanitize
 from athena.tools.ctf.analyzers import ANALYZERS, FileContext, embedded_data
 from athena.tools.ctf.findings import Finding, summarise
@@ -43,23 +44,37 @@ class ScanError(Exception):
 
 
 def analyze_path(
-    path: str, flag_prefix: str = "", cancel: threading.Event | None = None
+    path: str,
+    flag_prefix: str = "",
+    cancel: threading.Event | None = None,
+    recursive: bool = False,
+    delegate: frozenset[str] = frozenset(),
 ) -> Iterator[Finding]:
-    """Yield findings as files are read, finishing with an overview. Nothing is ever run."""
+    """Yield findings as files are read, finishing with an overview. Nothing is ever run.
+
+    For a folder, only the files directly in it are read unless recursive is set. delegate
+    names checks the CTF recipes are doing instead, like "flags".
+    """
     root = Path(path.strip()).expanduser()
     if not root.exists() and not root.is_symlink():
         raise ScanError(f"Can't find {sanitize(str(root))}.")
     seen: list[Finding] = []
-    for finding in _walk(root, flag_prefix, cancel):
+    for finding in _walk(root, flag_prefix, cancel, recursive, delegate):
         seen.append(finding)
         yield finding
     if not (cancel and cancel.is_set()):
         yield from summarise(seen)
 
 
-def _walk(root: Path, prefix: str, cancel: threading.Event | None) -> Iterator[Finding]:
+def _walk(
+    root: Path,
+    prefix: str,
+    cancel: threading.Event | None,
+    recursive: bool,
+    delegate: frozenset[str] = frozenset(),
+) -> Iterator[Finding]:
     if root.is_symlink() or root.is_file():
-        yield from _analyze_entry(root, root.parent, prefix)
+        yield from _analyze_entry(root, root.parent, prefix, delegate)
         return
     if not root.is_dir():
         raise ScanError(f"{sanitize(str(root))} isn't a file or folder.")
@@ -73,6 +88,10 @@ def _walk(root: Path, prefix: str, cancel: threading.Event | None) -> Iterator[F
                 yield _git_finding(current / name, root)
             elif name not in SKIPPED_FOLDERS and depth < MAX_DEPTH:
                 kept.append(name)
+        if not recursive:
+            if kept:
+                yield skipped_subfolders(len(kept))
+            kept = []
         subfolders[:] = kept
         for name in sorted(files):
             if cancel and cancel.is_set():
@@ -87,7 +106,7 @@ def _walk(root: Path, prefix: str, cancel: threading.Event | None) -> Iterator[F
                     "Analyse a smaller folder for the rest.",
                 )
                 return
-            yield from _analyze_entry(current / name, root, prefix)
+            yield from _analyze_entry(current / name, root, prefix, delegate)
 
 
 def _git_finding(path: Path, root: Path) -> Finding:
@@ -103,7 +122,9 @@ def _git_finding(path: Path, root: Path) -> Finding:
     )
 
 
-def _analyze_entry(path: Path, root: Path, prefix: str) -> Iterator[Finding]:
+def _analyze_entry(
+    path: Path, root: Path, prefix: str, delegate: frozenset[str] = frozenset()
+) -> Iterator[Finding]:
     relative = sanitize(str(path.relative_to(root)))
     try:
         info = os.lstat(path)
@@ -126,16 +147,24 @@ def _analyze_entry(path: Path, root: Path, prefix: str) -> Iterator[Finding]:
     except OSError as exc:
         yield Finding(relative, "warning", "misc", "Couldn't read this", sanitize(str(exc)))
         return
-    yield from _analyze_data(path, relative, data, info.st_size, prefix)
+    yield from _analyze_data(path, relative, data, info.st_size, prefix, delegate)
 
 
 def _analyze_data(
-    path: Path, relative: str, data: bytes, size: int, prefix: str
+    path: Path,
+    relative: str,
+    data: bytes,
+    size: int,
+    prefix: str,
+    delegate: frozenset[str] = frozenset(),
 ) -> Iterator[Finding]:
     kind = identify(path.name, data)
     language = source_language(path.name)
     context = FileContext(str(path.absolute()), relative, data, kind, language)
-    for hit in find_flags(data, prefix, source_code=language is not None):
+    # The flags recipe searches large files far faster, outside Python.
+    recipe_does_it = "flags" in delegate and len(data) >= DELEGATE_MIN_BYTES
+    hits = [] if recipe_does_it else find_flags(data, prefix, source_code=language is not None)
+    for hit in hits:
         yield Finding(
             relative,
             "flag",

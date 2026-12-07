@@ -27,8 +27,9 @@ _GENERIC = re.compile(("[A-Z][A-Z0-9_]{1,15}" + _BODY).encode())
 _BASE64_TOKEN = re.compile(rb"[A-Za-z0-9+/]{16,}={0,2}")
 _HEX_TOKEN = re.compile(rb"\b(?:[0-9a-fA-F]{2}){8,}\b")
 MAX_TOKENS = 500
+# Files at least this big have their flag search done by the "flags" recipe, when it can run.
+DELEGATE_MIN_BYTES = 1024 * 1024
 MAX_XOR_BYTES = 256 * 1024
-XOR_CRIBS = (b"flag{", b"ctf{", b"FLAG{", b"CTF{", b"picoCTF{", b"HTB{")
 
 
 @dataclass(frozen=True)
@@ -81,9 +82,16 @@ def find_flags(
     for token in _HEX_TOKEN.findall(data)[:MAX_TOKENS]:
         record(_matches(bytes.fromhex(token.decode()), custom, False), "hex")
     if try_xor and len(data) <= MAX_XOR_BYTES:
-        for key, value in _single_byte_xor(data, custom):
+        for key, value in _single_byte_xor(data, custom, prefix):
             hits.setdefault(value, f"XOR with key 0x{key:02x}")
     return [FlagHit(value, how) for value, how in hits.items()]
+
+
+def is_known_flag(value: str, prefix: str = "") -> bool:
+    """Whether a flag has a known prefix or this competition's, not just a flag's shape."""
+    data = value.encode("utf-8", "replace")
+    custom = compile_pattern(prefix)
+    return bool(_KNOWN.fullmatch(data) or (custom and custom.fullmatch(data)))
 
 
 def _decode_base64(token: bytes) -> bytes | None:
@@ -93,13 +101,44 @@ def _decode_base64(token: bytes) -> bytes | None:
         return None
 
 
-def _single_byte_xor(data: bytes, custom: re.Pattern[bytes] | None) -> list[tuple[int, str]]:
+def _single_byte_xor(
+    data: bytes, custom: re.Pattern[bytes] | None, prefix: str = ""
+) -> list[tuple[int, str]]:
+    """Find flags XORed with one byte, without trying all 255 keys over the whole file.
+
+    XOR-ing each byte with the next one cancels the key out, so a known prefix like "flag{"
+    leaves the same pattern whatever the key was. Finding that pattern gives the key directly,
+    and only those keys are tried.
+    """
+    if len(data) < 2:
+        return []
+    value = int.from_bytes(data, "big")
+    deltas = (value ^ (value >> 8)).to_bytes(len(data), "big")[1:]
+    keys: set[int] = set()
+    for crib in _xor_cribs(prefix):
+        signature = bytes(a ^ b for a, b in zip(crib, crib[1:], strict=False))
+        start = deltas.find(signature)
+        while start != -1 and len(keys) < 255:
+            keys.add(data[start] ^ crib[0])
+            start = deltas.find(signature, start + 1)
+    keys.discard(0)
     results = []
-    for key in range(1, 256):
-        table = bytes(value ^ key for value in range(256))
-        transformed = data.translate(table)
+    for key in sorted(keys):
+        transformed = data.translate(bytes(byte ^ key for byte in range(256)))
         results += [
-            (key, value.decode("ascii", "replace"))
-            for value in _matches(transformed, custom, False)
+            (key, match.decode("ascii", "replace"))
+            for match in _matches(transformed, custom, False)
         ]
     return results
+
+
+def _xor_cribs(prefix: str) -> set[bytes]:
+    prefixes = {*KNOWN_PREFIXES, "picoCTF"}
+    custom = prefix.strip().removesuffix("{")
+    if custom.isascii() and custom:
+        prefixes.add(custom)
+    cribs = set()
+    for prefix in prefixes:
+        for variant in (prefix, prefix.lower(), prefix.upper(), prefix.capitalize()):
+            cribs.add(variant.encode("latin-1") + b"{")
+    return cribs

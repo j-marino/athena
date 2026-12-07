@@ -423,7 +423,17 @@ def analyze_tar(ctx: FileContext) -> list[Finding]:
                 if len(names) >= MAX_LISTED:
                     break
     except (tarfile.TarError, OSError, ValueError, EOFError):
-        return [ctx.clue("forensics", "Damaged tar archive")]
+        return [
+            ctx.clue(
+                "forensics",
+                "Damaged tar archive",
+                "It starts like a tar archive but couldn't be read to the end. It may be cut "
+                "short, or have something appended or edited. Try listing it, then carving what "
+                "you can.",
+                ctx.command("tar -tvf {file}"),
+                ctx.command("binwalk {file}"),
+            )
+        ]
     return [
         ctx.clue(
             "misc",
@@ -455,7 +465,16 @@ def analyze_pcap(ctx: FileContext) -> list[Finding]:
             length = struct.unpack_from(f"{order}I", data, offset + 8)[0]
             offset += 16 + length
             packets += 1
-        results.append(ctx.clue("forensics", f"Network capture with about {packets} packets"))
+        results.append(
+            ctx.clue(
+                "forensics",
+                f"Network capture with about {packets} packets",
+                "Open it in Wireshark. Start with Statistics > Protocol Hierarchy, then follow "
+                "TCP streams and export HTTP objects. Look for logins, file transfers and DNS.",
+                ctx.command("tshark -r {file} -q -z io,phs"),
+                ctx.command("tshark -r {file} -q -z conv,tcp"),
+            )
+        )
     for marker, title, detail in (
         (
             b"Authorization: Basic",

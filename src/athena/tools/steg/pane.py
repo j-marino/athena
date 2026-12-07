@@ -12,7 +12,10 @@ class StegPane(AnalysisPane):
     TOOL_NAME = "steg"
     PANEL_TITLE = "Image, audio or video"
     PLACEHOLDER = "~/ctf/image.png"
-    IDLE_MESSAGE = "Press p to enter a file or folder. Files are only read: never played or run."
+    IDLE_MESSAGE = (
+        "Press p to enter a file or folder. Files are never played or run, and recipes (r) run "
+        "in a sandbox."
+    )
     ERRORS = (StegError,)
 
     def __init__(

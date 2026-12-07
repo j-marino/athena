@@ -184,7 +184,8 @@ def test_mp3_tags_and_duration(tmp_path):
     found = run(write_mp3(tmp_path, tag + mp3_frame() * 100))
     tags = next(f for f in found if f.title == "MP3 tags")
     assert "My title" in tags.detail and "secret comment" in tags.detail
-    assert any(title.startswith("MP3 audio: 100 frames") for title in titles(found))
+    about = [f for f in found if f.title.startswith("About this audio: MP3")]
+    assert about and about[0].detail.startswith("100 frames")
 
 
 def test_flag_in_an_mp3_tag(tmp_path):
@@ -256,7 +257,8 @@ def test_flag_in_the_lowest_bits_of_wav_samples(tmp_path):
     found = run(path)
     assert FLAG in flags(found)
     assert any(
-        title.startswith("WAV audio: 1 channels, 8000 Hz, 16-bit") for title in titles(found)
+        title.startswith("About this audio: WAV, 1 channels, 8000 Hz, 16-bit")
+        for title in titles(found)
     )
 
 
@@ -294,7 +296,7 @@ def test_mp4_structure(tmp_path):
     path.write_bytes(mp4())
     found = titles(run(path))
     assert "MP4 or MOV video" in found
-    assert "Duration about 90 seconds" in found
+    assert "About this video: about 90 seconds" in found
     assert "1 tracks in the video" in found
     assert "Video has user metadata" in found
     assert not any("after the end" in title for title in found)
@@ -325,7 +327,7 @@ def test_matroska_and_avi(tmp_path):
     assert "File attached to the video" in found and "Has subtitle tracks" in found
     avi = tmp_path / "a.avi"
     avi.write_bytes(b"RIFF\x10\x00\x00\x00AVI LIST")
-    assert "AVI video" in titles(run(avi))
+    assert "About this video: AVI" in titles(run(avi))
 
 
 @pytest.mark.parametrize(

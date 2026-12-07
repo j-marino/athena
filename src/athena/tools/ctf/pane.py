@@ -14,7 +14,10 @@ class CtfPane(AnalysisPane):
     BINDINGS = [("f", "edit_prefix", "Prefix")]
     TOOL_NAME = "ctf"
     PANEL_TITLE = "Challenge"
-    IDLE_MESSAGE = "Press p to enter a file or folder. Files are only read: never run or extracted."
+    IDLE_MESSAGE = (
+        "Press p to enter a file or folder. Challenge files are never run, and recipes (r) run "
+        "in a sandbox."
+    )
     HAS_FLAG_PREFIX = True
     ERRORS = (ScanError,)
 

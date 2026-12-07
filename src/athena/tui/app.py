@@ -9,7 +9,7 @@ from textual.containers import Horizontal
 from textual.widgets import ContentSwitcher, Footer, OptionList, Static
 from textual.widgets.option_list import Option
 
-from athena.core import browser, clipboard
+from athena.core import browser, clipboard, recipes
 from athena.core.clipboard import ClipboardChange, ClipboardError, watch_clipboard
 from athena.core.disclaimer import DISCLAIMER
 from athena.core.registry import Discovery, discover
@@ -42,9 +42,14 @@ class AthenaApp(App[None]):
         copier: Callable[[str], None] = clipboard.copy,
         welcome: bool = False,
         start: tuple[str, str, str] | None = None,
+        sections: list[str] | None = None,
     ) -> None:
         super().__init__()
         self._discovery = discovery if discovery is not None else discover()
+        # Recipe folders that aren't a tool become sections of their own.
+        if sections is None:
+            sections = recipes.section_names() if discovery is None else []
+        self._sections = sections
         self._failures = dict(self._discovery.failures)
         self._panes: dict[str, tuple[str, ToolPane]] = {}
         self._assist = assist
@@ -66,6 +71,12 @@ class AthenaApp(App[None]):
             # A tool's page can fail in any way, and that shouldn't stop the other tools.
             except Exception as exc:
                 self._failures[tool.name] = f"{type(exc).__name__}: {exc}"
+        if self._sections:
+            from athena.tui.recipes_ui import RecipePane
+
+            for name in self._sections:
+                if name not in self._panes and recipes.valid_section_name(name):
+                    self._panes[name] = (recipes.section_title(name), RecipePane(name))
 
         yield Static(DISCLAIMER, id="disclaimer", markup=False)
         with Horizontal():

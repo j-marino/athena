@@ -26,9 +26,45 @@ def build_app(discovery: Discovery) -> typer.Typer:
         for name, reason in failures.items():
             err_console.print(Text(f"Warning: couldn't load tool '{name}': {reason}", "yellow"))
         if ctx.invoked_subcommand is None:
+            from athena.core.recipes import section_names
             from athena.tui.app import AthenaApp
 
-            AthenaApp(discovery, assist=assist, welcome=True).run()
+            AthenaApp(discovery, assist=assist, welcome=True, sections=section_names()).run()
+
+    @root.command()
+    def update(
+        yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask first.")] = False,
+    ) -> None:
+        """Pull the latest Athena and reinstall it. Your recipes and wordlists are kept."""
+        from athena.core import update as updater
+
+        try:
+            source = updater.find_source()
+            changed = updater.local_changes(source)
+            if changed:
+                err_console.print(
+                    Text(f"{source.folder} has changes of yours, so it wasn't updated:", "red")
+                )
+                for line in changed:
+                    err_console.print(Text(f"  {line}"))
+                raise typer.Exit(1)
+            for recipe in updater.misplaced_recipes(source):
+                err_console.print(
+                    Text(
+                        f"Note: {recipe} is inside Athena's folder. Move it to your own recipes "
+                        "folder (athena recipes where) so it's safe.",
+                        "yellow",
+                    )
+                )
+            print(f"This pulls {source.folder} and reinstalls it with uv.")
+            if not yes and not typer.confirm("Update now?"):
+                raise typer.Exit(0)
+            print(updater.pull(source).strip())
+            updater.reinstall(source)
+        except updater.UpdateError as exc:
+            err_console.print(Text(f"Error: {exc}", "red"))
+            raise typer.Exit(1) from exc
+        print("Updated. Your recipes, wordlists, history and progress were left as they are.")
 
     failures = dict(discovery.failures)
     for tool in discovery.tools:

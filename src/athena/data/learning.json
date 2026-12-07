@@ -1,0 +1,157 @@
+{
+"_about": "Free learning resources for CTF topics. Each link was checked to load and be on topic on 2026-12-07. Shown only as links: Athena never fetches them.",
+"general": [
+{"title": "The CTF Primer", "url": "https://primer.picoctf.org/", "site": "picoCTF (Carnegie Mellon)", "why": "A free beginner book covering the shell, forensics, web, crypto and binary exploitation."},
+{"title": "CTF Field Guide", "url": "https://trailofbits.github.io/ctf/", "site": "Trail of Bits", "why": "Explains how CTFs work and the core skills each category needs."},
+{"title": "What is Capture The Flag?", "url": "https://ctftime.org/ctf-wtf/", "site": "CTFtime", "why": "Short explanation of CTF formats, jeopardy categories and how to get started."},
+{"title": "pwn.college", "url": "https://pwn.college/", "site": "pwn.college (Arizona State University)", "why": "Free hands-on dojos from Linux basics up to exploitation. Free signup needed for challenges."}
+],
+"pwn-general": [
+{"title": "Stack exploitation introduction", "url": "https://ir0nstone.gitbook.io/notes/binexp/stack/introduction", "site": "ir0nstone's Cybersecurity Notes", "why": "How the stack and return addresses work, and why overflowing a buffer matters."},
+{"title": "Binary Exploitation / Memory Corruption", "url": "https://www.youtube.com/playlist?list=PLhixgUqwRTjxglIswKp9mpkfPNfHkzyeN", "site": "LiveOverflow (YouTube)", "why": "A beginner video series walking through memory corruption step by step."},
+{"title": "pwntools documentation", "url": "https://docs.pwntools.com/en/stable/", "site": "pwntools docs", "why": "Official docs for the Python library most CTF exploit scripts are written with."}
+],
+"buffer-overflow": [
+{"title": "Stack exploitation introduction", "url": "https://ir0nstone.gitbook.io/notes/binexp/stack/introduction", "site": "ir0nstone's Cybersecurity Notes", "why": "Shows how too much input overwrites the saved return address."},
+{"title": "ret2win", "url": "https://ir0nstone.gitbook.io/notes/binexp/stack/ret2win", "site": "ir0nstone's Cybersecurity Notes", "why": "Your first overflow exploit: redirect execution to a hidden win function."},
+{"title": "Stack Overflow", "url": "https://hacktricks.wiki/en/binary-exploitation/stack-overflow/index.html", "site": "HackTricks", "why": "Overview of stack overflows, finding offsets and the common exploit types."}
+],
+"no-canary": [
+{"title": "Stack Canaries", "url": "https://ir0nstone.gitbook.io/notes/binexp/stack/canaries", "site": "ir0nstone's Cybersecurity Notes", "why": "What a stack canary is, and why a missing one makes overflows easy."},
+{"title": "Stack Canaries", "url": "https://hacktricks.wiki/en/binary-exploitation/common-binary-protections-and-bypasses/stack-canaries/index.html", "site": "HackTricks", "why": "How canaries detect overflows and the usual ways they are bypassed."}
+],
+"no-pie": [
+{"title": "PIE", "url": "https://ir0nstone.gitbook.io/notes/binexp/stack/pie", "site": "ir0nstone's Cybersecurity Notes", "why": "Why fixed binary addresses (no PIE) let you jump straight to known functions."},
+{"title": "PIE", "url": "https://hacktricks.wiki/en/binary-exploitation/common-binary-protections-and-bypasses/pie/index.html", "site": "HackTricks", "why": "How position-independent executables work and how to defeat them."},
+{"title": "ASLR", "url": "https://ir0nstone.gitbook.io/notes/binexp/stack/aslr", "site": "ir0nstone's Cybersecurity Notes", "why": "How address randomisation relates to PIE and which addresses stay predictable."}
+],
+"nx-disabled": [
+{"title": "No eXecute", "url": "https://ir0nstone.gitbook.io/notes/binexp/stack/no-execute", "site": "ir0nstone's Cybersecurity Notes", "why": "What NX protects against and how to check for it with checksec."},
+{"title": "Shellcode", "url": "https://ir0nstone.gitbook.io/notes/binexp/stack/shellcode", "site": "ir0nstone's Cybersecurity Notes", "why": "With NX off you can run your own code on the stack; this shows how."},
+{"title": "Stack Shellcode", "url": "https://hacktricks.wiki/en/binary-exploitation/stack-overflow/stack-shellcode/index.html", "site": "HackTricks", "why": "Worked example of injecting and jumping to shellcode on an executable stack."}
+],
+"ret2libc": [
+{"title": "ret2libc / ret2system", "url": "https://ir0nstone.gitbook.io/notes/binexp/stack/return-oriented-programming/ret2libc", "site": "ir0nstone's Cybersecurity Notes", "why": "Calling system(\"/bin/sh\") from libc instead of injecting shellcode."},
+{"title": "Ret2lib", "url": "https://hacktricks.wiki/en/binary-exploitation/rop-return-oriented-programing/ret2lib/index.html", "site": "HackTricks", "why": "Finding libc addresses and building a return-to-libc chain, including with ASLR."}
+],
+"format-string": [
+{"title": "Format String Bug", "url": "https://ir0nstone.gitbook.io/notes/binexp/stack/format-string", "site": "ir0nstone's Cybersecurity Notes", "why": "How printf(user_input) leaks stack values and can write to memory."},
+{"title": "Format string attack", "url": "https://owasp.org/www-community/attacks/Format_string_attack", "site": "OWASP", "why": "Plain explanation of the bug class, the dangerous specifiers and the impact."},
+{"title": "pwnlib.fmtstr", "url": "https://docs.pwntools.com/en/stable/fmtstr.html", "site": "pwntools docs", "why": "pwntools helpers that build format string write payloads for you."}
+],
+"rop": [
+{"title": "Return-Oriented Programming", "url": "https://ir0nstone.gitbook.io/notes/binexp/stack/return-oriented-programming", "site": "ir0nstone's Cybersecurity Notes", "why": "Chaining small gadgets to get code execution when NX is on."},
+{"title": "Beginners' guide", "url": "https://ropemporium.com/guide.html", "site": "ROP Emporium", "why": "Gentle ROP guide plus a graded series of free practice binaries."},
+{"title": "pwnlib.rop", "url": "https://docs.pwntools.com/en/stable/rop/rop.html", "site": "pwntools docs", "why": "Using pwntools to find gadgets and build ROP chains automatically."}
+],
+"rev-general": [
+{"title": "Getting Started with Ghidra", "url": "https://github.com/NationalSecurityAgency/ghidra/blob/master/GhidraDocs/GettingStarted.md", "site": "Ghidra (NSA, official)", "why": "Official guide to installing Ghidra and starting your first analysis project."},
+{"title": "Reversing Tools & Basic Methods", "url": "https://hacktricks.wiki/en/reversing/reversing-tools-basic-methods/index.html", "site": "HackTricks", "why": "Overview of decompilers, debuggers and basic approaches for reversing binaries."},
+{"title": "Reverse Engineering", "url": "https://pwn.college/program-security/reverse-engineering/", "site": "pwn.college", "why": "Hands-on crackme challenges using gdb, objdump and Ghidra. Free signup needed."}
+],
+"crypto-general": [
+{"title": "Introduction to CryptoHack", "url": "https://cryptohack.org/courses/intro/course_details/", "site": "CryptoHack", "why": "Free interactive crypto lessons and puzzles. Free signup to submit flags."},
+{"title": "Cryptography (CTF Primer)", "url": "https://primer.picoctf.org/#_cryptography", "site": "picoCTF CTF Primer", "why": "Beginner tour from substitution ciphers to AES, RSA and hashing."},
+{"title": "Crypto", "url": "https://hacktricks.wiki/en/crypto/index.html", "site": "HackTricks", "why": "Quick reference of common CTF crypto weaknesses and tools."}
+],
+"rsa": [
+{"title": "RSA challenges", "url": "https://cryptohack.org/challenges/rsa/", "site": "CryptoHack", "why": "Step-by-step RSA puzzles, from the basic maths to common attacks. Free signup."},
+{"title": "Asymmetric crypto: RSA", "url": "https://primer.picoctf.org/#_asymmetric_crypto_example_rsa", "site": "picoCTF CTF Primer", "why": "Plain explanation of how RSA works and how weak keys get attacked."},
+{"title": "Public-Key Cryptography course", "url": "https://cryptohack.org/courses/public-key/course_details/", "site": "CryptoHack", "why": "Structured course building up RSA from modular arithmetic. Free signup."}
+],
+"xor": [
+{"title": "General challenges (XOR section)", "url": "https://cryptohack.org/challenges/general/", "site": "CryptoHack", "why": "Short hands-on XOR puzzles, including recovering keys from known plaintext."},
+{"title": "XOR cipher", "url": "https://en.wikipedia.org/wiki/XOR_cipher", "site": "Wikipedia", "why": "How XOR encryption works and why reused or short keys are breakable."}
+],
+"classical-ciphers": [
+{"title": "Substitution ciphers", "url": "https://primer.picoctf.org/#_substitution_ciphers", "site": "picoCTF CTF Primer", "why": "Caesar, substitution and transposition ciphers explained with examples."},
+{"title": "Cipher Identifier", "url": "https://www.dcode.fr/cipher-identifier", "site": "dCode", "why": "Paste ciphertext to guess which classical cipher it is, then decode it."},
+{"title": "Vigenere Cipher Solver", "url": "https://www.dcode.fr/vigenere-cipher", "site": "dCode", "why": "How Vigenere works, plus a solver that can crack it without the key."}
+],
+"hashes": [
+{"title": "Hashing (CTF Primer)", "url": "https://primer.picoctf.org/#_hashing", "site": "picoCTF CTF Primer", "why": "What hash functions are and why they cannot simply be decrypted."},
+{"title": "Example hashes", "url": "https://hashcat.net/wiki/doku.php?id=example_hashes", "site": "hashcat wiki", "why": "Identify a hash type by comparing it with real examples of each format."},
+{"title": "Hash Functions challenges", "url": "https://cryptohack.org/challenges/hashes/", "site": "CryptoHack", "why": "Puzzles on collisions and misuse of hash functions. Free signup."}
+],
+"web-general": [
+{"title": "All Web Security Academy topics", "url": "https://portswigger.net/web-security/all-topics", "site": "PortSwigger Web Security Academy", "why": "Free lessons and labs for every major web bug. Free signup for labs."},
+{"title": "Learning paths", "url": "https://portswigger.net/web-security/learning-paths", "site": "PortSwigger Web Security Academy", "why": "A suggested order for learning web hacking from scratch."},
+{"title": "Web Exploits (CTF Primer)", "url": "https://primer.picoctf.org/#_web_exploits", "site": "picoCTF CTF Primer", "why": "Beginner intro to HTML, JavaScript, server code and XSS."}
+],
+"sql-injection": [
+{"title": "SQL injection", "url": "https://portswigger.net/web-security/sql-injection", "site": "PortSwigger Web Security Academy", "why": "What SQL injection is, how to spot it, with free practice labs."},
+{"title": "SQL Injection", "url": "https://owasp.org/www-community/attacks/SQL_Injection", "site": "OWASP", "why": "Concise description of the attack, examples and how it is prevented."},
+{"title": "Basic SQL injection", "url": "https://primer.picoctf.org/#_basic_sql_injection", "site": "picoCTF CTF Primer", "why": "Beginner walkthrough of SQL basics, then simple and blind injection."}
+],
+"jwt": [
+{"title": "JWT attacks", "url": "https://portswigger.net/web-security/jwt", "site": "PortSwigger Web Security Academy", "why": "How JWTs work and attacks like none algorithm and weak secrets, with labs."},
+{"title": "JSON Web Token Introduction", "url": "https://www.jwt.io/introduction", "site": "jwt.io", "why": "The structure of a JWT: header, payload and signature."},
+{"title": "JWT Vulnerabilities", "url": "https://hacktricks.wiki/en/pentesting-web/hacking-jwt-json-web-tokens.html", "site": "HackTricks", "why": "Checklist of JWT attacks and tools to try during a CTF."}
+],
+"robots-txt": [
+{"title": "Review Webserver Metafiles for Information Leakage", "url": "https://wstg.owasp.org/latest/05-Information_Gathering/03-Review_Webserver_Metafiles_for_Information_Leakage", "site": "OWASP Web Security Testing Guide", "why": "Why robots.txt and similar files often reveal hidden paths."},
+{"title": "Robots.txt Introduction and Guide", "url": "https://developers.google.com/search/docs/crawling-indexing/robots/intro", "site": "Google Search Central", "why": "What robots.txt is for and how its rules are written."}
+],
+"git-exposure": [
+{"title": "Git (exposed .git folders)", "url": "https://hacktricks.wiki/en/network-services-pentesting/pentesting-web/git.html", "site": "HackTricks", "why": "How to dump an exposed .git directory and recover source code."},
+{"title": "git-dumper", "url": "https://github.com/arthaud/git-dumper", "site": "GitHub (git-dumper)", "why": "Tool that downloads a git repository from a website exposing .git."},
+{"title": "Git Internals - Git Objects", "url": "https://git-scm.com/book/en/v2/Git-Internals-Git-Objects", "site": "Pro Git book (git-scm.com)", "why": "How git stores files and commits, so you can read recovered objects."}
+],
+"forensics-general": [
+{"title": "Forensics", "url": "https://trailofbits.github.io/ctf/forensics/", "site": "Trail of Bits CTF Field Guide", "why": "Overview of file formats, magic bytes, carving, PCAPs and memory dumps."},
+{"title": "Forensics (CTF Primer)", "url": "https://primer.picoctf.org/#_forensics", "site": "picoCTF CTF Primer", "why": "Beginner intro to searching files, disk analysis and packet analysis."},
+{"title": "Basic Forensic Methodology", "url": "https://hacktricks.wiki/en/generic-methodologies-and-resources/basic-forensic-methodology/index.html", "site": "HackTricks", "why": "Reference index of forensic techniques and tools by artefact type."}
+],
+"file-carving": [
+{"title": "Binwalk Quick Start Guide", "url": "https://github.com/ReFirmLabs/binwalk/wiki/Quick-Start-Guide", "site": "binwalk wiki (official)", "why": "How to scan a file for embedded data and extract it with binwalk."},
+{"title": "File carving", "url": "https://trailofbits.github.io/ctf/forensics/#file-carving", "site": "Trail of Bits CTF Field Guide", "why": "What file carving is and which tools CTF players use for it."},
+{"title": "File/Data Carving & Recovery Tools", "url": "https://hacktricks.wiki/en/generic-methodologies-and-resources/basic-forensic-methodology/partitions-file-systems-carving/file-data-carving-recovery-tools.html", "site": "HackTricks", "why": "Commands for binwalk, foremost and other carving tools."}
+],
+"metadata-exif": [
+{"title": "ExifTool Command-Line Examples", "url": "https://exiftool.org/examples.html", "site": "ExifTool (official)", "why": "Ready-made commands for reading and editing file metadata."},
+{"title": "EXIF Tags", "url": "https://exiftool.org/TagNames/EXIF.html", "site": "ExifTool (official)", "why": "What each EXIF field means, such as camera, date and GPS."},
+{"title": "Initial analysis", "url": "https://trailofbits.github.io/ctf/forensics/#initial-analysis", "site": "Trail of Bits CTF Field Guide", "why": "First checks to run on an unknown file, metadata included."}
+],
+"pcap-analysis": [
+{"title": "Wireshark User's Guide", "url": "https://www.wireshark.org/docs/wsug_html_chunked/", "site": "Wireshark (official)", "why": "Official manual for opening captures and inspecting packets."},
+{"title": "Building Display Filter Expressions", "url": "https://www.wireshark.org/docs/wsug_html_chunked/ChWorkBuildDisplayFilterSection.html", "site": "Wireshark (official)", "why": "How to filter a capture down to the traffic that matters."},
+{"title": "Packet Capture (PCAP) file analysis", "url": "https://trailofbits.github.io/ctf/forensics/#packet-capture-pcap-file-analysis", "site": "Trail of Bits CTF Field Guide", "why": "CTF-focused tips and tools for pulling data out of PCAPs."}
+],
+"archives-zip-passwords": [
+{"title": "Brute Force CheatSheet (zip section)", "url": "https://hacktricks.wiki/en/generic-hacking/brute-force.html", "site": "HackTricks", "why": "Shows zip2john, john, fcrackzip and hashcat commands for cracking zip passwords."},
+{"title": "John the Ripper usage examples", "url": "https://www.openwall.com/john/doc/EXAMPLES.shtml", "site": "Openwall (official)", "why": "Official examples of running John with wordlists and rules."},
+{"title": "ZIPs tricks", "url": "https://hacktricks.wiki/en/generic-methodologies-and-resources/basic-forensic-methodology/specific-software-file-type-tricks/zips-tricks.html", "site": "HackTricks", "why": "Zip format quirks, repairing broken zips and attacking zip encryption."}
+],
+"stego-general": [
+{"title": "Stego", "url": "https://hacktricks.wiki/en/stego/index.html", "site": "HackTricks", "why": "Map of common CTF steganography patterns in images and audio."},
+{"title": "Image file format analysis", "url": "https://trailofbits.github.io/ctf/forensics/#image-file-format-analysis", "site": "Trail of Bits CTF Field Guide", "why": "How data hides in image files and which tools reveal it."}
+],
+"lsb-steganography": [
+{"title": "Images (stego)", "url": "https://hacktricks.wiki/en/stego/images/index.html", "site": "HackTricks", "why": "LSB and bit-plane hiding in PNG/BMP, with zsteg and other tools."},
+{"title": "zsteg", "url": "https://github.com/zed-0xff/zsteg", "site": "GitHub (zsteg)", "why": "Tool that detects LSB-hidden data in PNG and BMP images."}
+],
+"steghide-stegseek": [
+{"title": "stegseek", "url": "https://github.com/RickdeJager/stegseek", "site": "GitHub (stegseek)", "why": "Cracks steghide passwords fast with a wordlist; usage is in the README."},
+{"title": "Images (stego)", "url": "https://hacktricks.wiki/en/stego/images/index.html", "site": "HackTricks", "why": "Using steghide and stegseek to find and extract data hidden in JPEGs."}
+],
+"png-chunks-crc": [
+{"title": "PNG Specification: Chunk layout", "url": "https://www.w3.org/TR/png-3/#5Chunk-layout", "site": "W3C", "why": "How PNG chunks and CRCs are laid out, so you can spot tampering."},
+{"title": "PNG Specification: IHDR", "url": "https://www.w3.org/TR/png-3/#11IHDR", "site": "W3C", "why": "Where width and height live, so you can fix a shrunken image."},
+{"title": "pngcheck", "url": "https://www.libpng.org/pub/png/apps/pngcheck.html", "site": "libpng.org", "why": "Tool that lists PNG chunks and reports CRC errors."}
+],
+"audio-spectrogram": [
+{"title": "Audio (stego)", "url": "https://hacktricks.wiki/en/stego/audio/index.html", "site": "HackTricks", "why": "Spectrogram messages, audio LSB and DTMF tones, with tools to try."},
+{"title": "Spectrogram View", "url": "https://manual.audacityteam.org/man/spectrogram_view.html", "site": "Audacity Manual", "why": "How to switch Audacity to spectrogram view to see hidden images."},
+{"title": "Sonic Visualiser", "url": "https://www.sonicvisualiser.org/", "site": "Sonic Visualiser", "why": "Free audio analysis tool with detailed spectrogram layers."}
+],
+"osint-general": [
+{"title": "First Steps to Getting Started in Open Source Research", "url": "https://www.bellingcat.com/resources/2021/11/09/first-steps-to-getting-started-in-open-source-research/", "site": "Bellingcat", "why": "Beginner guide to OSINT thinking, verification and geolocation."},
+{"title": "OSINT Framework", "url": "https://osintframework.com/", "site": "OSINT Framework", "why": "Clickable map of free OSINT tools sorted by what you are searching for."},
+{"title": "Guides", "url": "https://www.bellingcat.com/resources/how-tos/", "site": "Bellingcat", "why": "Practical how-tos on image, map and social media investigation."}
+],
+"encodings": [
+{"title": "CyberChef", "url": "https://gchq.github.io/CyberChef/", "site": "CyberChef (GCHQ)", "why": "Browser tool to decode Base64, hex and much more; try its Magic operation."},
+{"title": "CyberChef: Getting started", "url": "https://github.com/gchq/CyberChef/wiki/Getting-started", "site": "CyberChef wiki (official)", "why": "How to build CyberChef recipes by chaining operations."},
+{"title": "Base64", "url": "https://developer.mozilla.org/en-US/docs/Glossary/Base64", "site": "MDN Web Docs", "why": "What Base64 is, how it works and how to spot it."}
+]
+}
