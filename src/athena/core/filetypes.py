@@ -76,3 +76,58 @@ def _looks_like_text(head: bytes) -> bool:
         # A multi-byte character can be cut off at the end of the sample.
         return exc.start >= len(head) - 3
     return True
+
+
+# What an extension promises. Used to notice files whose name lies about what they are.
+_PROMISED = {
+    ".jpg": "jpeg",
+    ".jpeg": "jpeg",
+    ".png": "png",
+    ".gif": "gif",
+    ".bmp": "bmp",
+    ".pdf": "pdf",
+    ".zip": "zip",
+    ".gz": "gzip",
+    ".tar": "tar",
+    ".7z": "7z",
+    ".mp3": "mp3",
+    ".wav": "wav",
+    ".mp4": "mp4",
+    ".pcap": "pcap",
+    ".txt": "text",
+}
+_DESCRIPTIONS = {
+    "jpeg": "a JPEG image",
+    "png": "a PNG image",
+    "gif": "a GIF image",
+    "bmp": "a BMP image",
+    "pdf": "a PDF",
+    "zip": "a ZIP archive",
+    "gzip": "gzip data",
+    "tar": "a tar archive",
+    "7z": "a 7z archive",
+    "rar": "a RAR archive",
+    "mp3": "MP3 audio",
+    "wav": "WAV audio",
+    "mp4": "an MP4 video",
+    "pcap": "a network capture",
+    "pcapng": "a network capture",
+    "elf": "a Linux program",
+    "pe": "a Windows program",
+    "sqlite": "an SQLite database",
+    "bzip2": "bzip2 data",
+    "xz": "xz data",
+    "text": "plain text",
+}
+
+
+def mismatch(name: str, head: bytes) -> tuple[str, str] | None:
+    """(what the name says, what it really is) when they differ, like a ZIP named .jpg."""
+    promised = _PROMISED.get(Path(name).suffix.casefold())
+    if promised is None:
+        return None
+    kinds = kinds_of(name, head)
+    real = next((kind for kind in _DESCRIPTIONS if kind in kinds and kind != "text"), None)
+    if real is None or real == promised:
+        return None
+    return _DESCRIPTIONS.get(promised, promised), _DESCRIPTIONS[real]

@@ -94,15 +94,25 @@ def apply_saved_theme(app: App, requested: str | None = None) -> dict[str, str]:
     return problems
 
 
+def _rich(value: str | None, fallback: str):
+    """A theme colour as Rich understands it. Themes use Textual's names, like ansi_green."""
+    if not value:
+        return fallback
+    try:
+        return Color.parse(value).rich_color
+    except ColorParseError:
+        return fallback
+
+
 def kind_styles(theme: Theme) -> dict[str, Style]:
     """Colours for each kind of finding, taken from the theme so they suit it."""
 
     return {
-        "flag": Style(color=theme.success or "green", bold=True),
-        "clue": Style(color=theme.warning or "yellow"),
-        "output": Style(color=theme.primary or "blue"),
-        "tip": Style(color=theme.accent or "cyan"),
-        "summary": Style(color=theme.secondary or "magenta"),
+        "flag": Style(color=_rich(theme.success, "green"), bold=True),
+        "clue": Style(color=_rich(theme.warning, "yellow")),
+        "output": Style(color=_rich(theme.primary, "blue")),
+        "tip": Style(color=_rich(theme.accent, "cyan")),
+        "summary": Style(color=_rich(theme.secondary, "magenta")),
         "warning": Style(dim=True),
     }
 
@@ -121,10 +131,15 @@ class ThemeDialog(ModalScreen[None]):
     """
     BINDINGS = [Binding("escape", "cancel", "Cancel")]
 
+    # Holding an arrow key moves the highlight at once, but the theme only changes once you
+    # pause: restyling the whole app for every theme passed over makes the list lag.
+    PREVIEW_DELAY = 0.15
+
     def __init__(self) -> None:
         super().__init__()
         self._original = ""
         self._names: list[str] = []
+        self._preview_timer = None
 
     def compose(self) -> ComposeResult:
         with Vertical() as box:
@@ -147,10 +162,23 @@ class ThemeDialog(ModalScreen[None]):
 
     @on(OptionList.OptionHighlighted, "#themes")
     def _preview(self, event: OptionList.OptionHighlighted) -> None:
-        self.app.theme = self._names[event.option_index]
+        name = self._names[event.option_index]
+        if self._preview_timer is not None:
+            self._preview_timer.stop()
+        self._preview_timer = self.set_timer(self.PREVIEW_DELAY, lambda: self._apply(name))
+
+    def _apply(self, name: str) -> None:
+        if self.app.theme != name:
+            self.app.theme = name
+
+    def _stop_preview(self) -> None:
+        if self._preview_timer is not None:
+            self._preview_timer.stop()
+            self._preview_timer = None
 
     @on(OptionList.OptionSelected, "#themes")
     def _chosen(self, event: OptionList.OptionSelected) -> None:
+        self._stop_preview()
         name = self._names[event.option_index]
         self.app.theme = name
         settings.set_value("theme", name)
@@ -158,5 +186,6 @@ class ThemeDialog(ModalScreen[None]):
         self.dismiss(None)
 
     def action_cancel(self) -> None:
+        self._stop_preview()
         self.app.theme = self._original
         self.dismiss(None)

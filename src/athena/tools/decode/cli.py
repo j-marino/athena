@@ -25,10 +25,13 @@ def main() -> None:
 def auto(
     text: Annotated[str, typer.Argument(help="The text to decode, or - to read from stdin.")],
     as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+    flag_prefix: Annotated[
+        str, typer.Option("--flag-prefix", help="This competition's flag prefix, like MYCTF.")
+    ] = "",
 ) -> None:
-    """Work out how some text is encoded, and decode it."""
+    """Work out how some text is encoded, and decode it, through as many layers as it has."""
     text = sys.stdin.read() if text == "-" else text
-    results = suggest(text)
+    results = suggest(text, flag_prefix)
     if as_json:
         report = [{"title": s.title, "value": s.payload, "note": s.preview} for s in results]
         console.file.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
@@ -37,5 +40,7 @@ def auto(
     for result in [] if as_json else results:
         console.print(Text(result.title, style="bold"))
         console.print(Text(sanitize(result.payload or result.preview)))
+        if result.payload and result.preview and "\n" in result.preview:
+            console.print(Text(sanitize(result.preview), style="dim"))
     if not as_json:
         console.print(Text(DISCLAIMER, style="dim"))

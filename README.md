@@ -58,7 +58,16 @@ A folder is scanned without its subfolders unless you turn on **Recursive**, wit
 
 **Learning resources.** The Details panel lists free pages that teach what a finding is about, like stack canaries for a binary without one, or the PNG specification for a broken chunk. Press `o` to pick one and open it in your browser. With nothing selected, `o` offers beginner guides. The links are in `src/athena/data/learning.json`, and Athena never fetches them itself.
 
-**Athena never runs challenge files.** Its own checks only read them, without following links. Recipes run tools like `binwalk` and `exiftool` on them, but only in a sandbox (see [Recipes](#recipes)). If you run a suggested command yourself, check it first, and only run challenge binaries in a VM or container.
+**Athena never runs challenge files.** Its own checks only read them, without following links. Files inside ZIP, tar and gzip archives are read in memory, never extracted to disk, with limits so an archive bomb can't fill memory.
+
+Beyond flags and file types, the CTF checks:
+
+- **Call out files whose name lies**, like a ZIP archive named `.jpg`, and explain magic bytes.
+- **Peel layered encodings** (base64, base32, hex, binary, decimal, URL, ascii85, then ROT13, Caesar or reversed) and show every step, like `base64 -> base64 -> base32 -> hex -> ROT13`.
+- **Try the quick RSA breaks**: a prime shared between keys (gcd), a small `e`, close primes (Fermat), small factors. When one works, the maths is shown step by step with a script to do it yourself.
+- **Read a challenge's git history** in the sandbox, with git's hooks and config-driven programs switched off: the commits, lines a commit removed, and flags decoded from them.
+- **Try passphrases from the challenge itself**: its file name, its metadata and its README, in a few capitalisations, with steghide.
+- **Show how a program checks its input**: the length check, the comparison with a table in memory, XOR keys, and the read-only data. Recipes run tools like `binwalk` and `exiftool` on them, but only in a sandbox (see [Recipes](#recipes)). If you run a suggested command yourself, check it first, and only run challenge binaries in a VM or container.
 
 ## Recipes
 
@@ -78,6 +87,8 @@ A recipe looks like this. `{file}` is the challenge file:
 binwalk {file}
 ```
 
+- `{context}` is a file of likely passwords from the challenge: the file's name, phrases in its metadata, and its README. The built-in `steghide-guesses` recipe uses it.
+- `category` (like `pwn` or `rev`) says which kind of challenge its clues are about.
 - `when` limits it to some kinds of file: `image`, `audio`, `video`, `media`, `archive`, `text`, `binary`, `elf`, `pdf`, `capture`, a format like `png` or `zip`, or an extension like `.bin`. Without it, the recipe runs on every file.
 - `needs` skips it when a program isn't installed.
 - `clue` turns output lines matching a regex into clues. `show = clues` lists only the flags and clues, and keeps the rest of the output in the history. That suits noisy recipes like `strings`.

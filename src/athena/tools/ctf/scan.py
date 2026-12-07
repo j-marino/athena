@@ -4,12 +4,13 @@ import os
 import stat
 import threading
 from collections.abc import Iterator
-from pathlib import Path
+from pathlib import Path, PurePath
 
-from athena.core.findings import skipped_subfolders
+from athena.core.findings import skipped_subfolders_in
 from athena.core.flags import DELEGATE_MIN_BYTES, find_flags
 from athena.core.sanitize import sanitize
-from athena.tools.ctf.analyzers import ANALYZERS, FileContext, embedded_data
+from athena.tools.ctf import deeper, git_history, rsa
+from athena.tools.ctf.analyzers import ANALYZERS, RSA_VALUES, FileContext, embedded_data
 from athena.tools.ctf.findings import Finding, summarise
 from athena.tools.ctf.identify import identify, source_language
 
@@ -86,11 +87,13 @@ def _walk(
         for name in sorted(subfolders):
             if name == ".git":
                 yield _git_finding(current / name, root)
+                git_path = sanitize(str((current / name).relative_to(root)))
+                yield from git_history.read(current, git_path, prefix)
             elif name not in SKIPPED_FOLDERS and depth < MAX_DEPTH:
                 kept.append(name)
         if not recursive:
             if kept:
-                yield skipped_subfolders(len(kept))
+                yield skipped_subfolders_in(current, kept)
             kept = []
         subfolders[:] = kept
         for name in sorted(files):
@@ -157,6 +160,7 @@ def _analyze_data(
     size: int,
     prefix: str,
     delegate: frozenset[str] = frozenset(),
+    depth: int = 0,
 ) -> Iterator[Finding]:
     kind = identify(path.name, data)
     language = source_language(path.name)
@@ -186,3 +190,18 @@ def _analyze_data(
     if kind not in ("text",):
         yield from embedded_data(context)
     yield from ANALYZERS[kind](context)
+    yield from deeper.extension_mismatch(path, relative, kind, data)
+    if kind == "text":
+        yield from deeper.layered_text(relative, data, prefix)
+        text = data[: 1024 * 1024].decode("utf-8", "replace")
+        if RSA_VALUES.search(text):
+            for found_kind, title, detail in rsa.analyse(text, prefix):
+                yield Finding(relative, found_kind, "crypto", title, detail)
+
+    def inside(member: PurePath, inner: str, content: bytes, member_size: int):
+        return _analyze_data(
+            Path(member.name or "member"), inner, content, member_size, prefix, delegate, depth + 1
+        )
+
+    if kind in ("zip", "tar", "gzip", "bzip2", "xz"):
+        yield from deeper.archive_members(path, relative, kind, data, inside, depth + 1)

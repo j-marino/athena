@@ -6,6 +6,7 @@ import json
 import re
 from urllib.parse import unquote
 
+from athena.core import layers
 from athena.core.suggestion import COPY, Suggestion
 
 TOOL_NAME = "decode"
@@ -36,11 +37,13 @@ CRYPT_PREFIXES = {
 }
 
 
-def suggest(text: str) -> list[Suggestion]:
+def suggest(text: str, flag_prefix: str = "") -> list[Suggestion]:
     text = text.strip()
+    layered = _layers(text, flag_prefix)
     if not text or len(text.split()) > 1:
-        return _percent_encoded(text)
+        return [*layered, *_percent_encoded(text)]
     return [
+        *layered,
         *_jwt(text),
         *_crypt_hash(text),
         *_plain_hash(text),
@@ -48,6 +51,42 @@ def suggest(text: str) -> list[Suggestion]:
         *_base64(text),
         *_percent_encoded(text),
     ]
+
+
+_OTHER_LAYERS = {"base32", "binary", "decimal ASCII", "ascii85", "base64url"}
+
+
+def _layers(text: str, flag_prefix: str = "") -> list[Suggestion]:
+    """Several layers at once, or single encodings the other checks don't cover."""
+    if len(text) > layers.MAX_INPUT:
+        return []
+    steps = layers.peel(text, flag_prefix)
+    found = []
+    if len(steps) >= 2 or layers.flag_in(steps, flag_prefix):
+        route = " -> ".join(step.how for step in steps)
+        title = f"Decode all {len(steps)} layers ({route})" if len(steps) > 1 else f"Decode {route}"
+        found.append(Suggestion(TOOL_NAME, title, COPY, steps[-1].text, layers.describe(steps)))
+    elif steps and steps[0].how in _OTHER_LAYERS:
+        found.append(_decoded(f"Decode {steps[0].how}", steps[0].text))
+    last = steps[-1].text if steps else text
+    if not layers.flag_in(steps, flag_prefix) and (shifted := layers.shifted_flag(last)):
+        found.append(shifted_suggestion(last, shifted))
+    return found
+
+
+def shifted_suggestion(text: str, shifts: list[tuple[int, str]]) -> Suggestion:
+    rot13 = dict(shifts)[13]
+    listing = "\n".join(f"shift {amount:2}: {value}" for amount, value in shifts)
+    return Suggestion(
+        TOOL_NAME,
+        "It looks like a flag with its letters shifted. Try ROT13",
+        COPY,
+        rot13,
+        "The braces and digits are in place but the letters look scrambled, which is what a "
+        f"Caesar cipher or ROT13 does. Every shift of the first word:\n{listing}\n"
+        "Pick the one that reads as this competition's flag prefix. Use --flag-prefix to have "
+        "Athena pick it for you.",
+    )
 
 
 def _decoded(title: str, value: str) -> Suggestion:

@@ -68,16 +68,36 @@ def inside_path(file: Path) -> str:
     return f"{CHALLENGE_DIR}/{name}"
 
 
+CONTEXT_DIR = "/context"
+
+
 def run(
     script: str,
     file: Path,
     timeout: int = DEFAULT_TIMEOUT,
     stop: threading.Event | None = None,
+    extra: dict[str, bytes] | None = None,
 ) -> RunResult:
-    """Run a bash script in the sandbox, with the file read-only at inside_path(file)."""
+    """Run a bash script in the sandbox, with the file read-only at inside_path(file).
+
+    file can also be a folder, like a git repository. extra adds small files of Athena's own,
+    read-only in /context, such as words from the challenge to try as passwords.
+    """
     timeout = max(1, min(timeout, MAX_TIMEOUT))
     limits = f"ulimit -t {timeout} -v {MEMORY_KB} -f {MAX_FILE_KB} -c 0 2>/dev/null\n"
-    command = [*_bwrap_arguments(file), "bash", "--noprofile", "--norc", "-c", limits + script]
+    with tempfile.TemporaryDirectory(prefix="athena-context-") as context:
+        binds = []
+        for name, content in (extra or {}).items():
+            source = Path(context) / Path(name).name
+            source.write_bytes(content)
+            binds += ["--ro-bind", str(source), f"{CONTEXT_DIR}/{source.name}"]
+        if binds:
+            binds = ["--dir", CONTEXT_DIR, *binds]
+        command = [*_bwrap_arguments(file), *binds, "bash", "--noprofile", "--norc", "-c"]
+        return _run(command + [limits + script], timeout, stop)
+
+
+def _run(command: list[str], timeout: int, stop: threading.Event | None) -> RunResult:
     with tempfile.TemporaryFile() as output:
         # Output goes to a file, not a pipe, so a noisy tool can't fill memory. ulimit -f caps it.
         process = subprocess.Popen(
