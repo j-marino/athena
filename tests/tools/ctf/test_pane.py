@@ -17,7 +17,7 @@ TIP = Finding("c", "tip", "misc", "No commands")
 
 
 def make_app(*findings, analyzer=None, copier=lambda _text: None):
-    def fake(path, _prefix, _cancel):
+    def fake(path, _prefix, _cancel, **_options):
         yield from findings
 
     pane = lambda: CtfPane(analyzer=analyzer or fake, copier=copier)  # noqa: E731
@@ -51,7 +51,7 @@ async def test_findings_are_listed_with_flags_first_and_markup_is_literal():
 async def test_nothing_is_read_until_a_path_is_entered():
     calls = []
 
-    def analyzer(path, _prefix, _cancel):
+    def analyzer(path, _prefix, _cancel, **_options):
         calls.append(path)
         return iter(())
 
@@ -69,7 +69,7 @@ async def test_nothing_is_read_until_a_path_is_entered():
 async def test_path_with_spaces_and_prefix_reach_the_analyzer():
     calls = []
 
-    def analyzer(path, prefix, _cancel):
+    def analyzer(path, prefix, _cancel, **_options):
         calls.append((path, prefix))
         return iter(())
 
@@ -140,7 +140,7 @@ async def test_stop_key():
 
     started = threading.Event()
 
-    def analyzer(_path, _prefix, cancel):
+    def analyzer(_path, _prefix, cancel, **_options):
         yield FLAG
         started.set()
         cancel.wait(10)
@@ -352,7 +352,7 @@ async def test_loading_never_starts_an_analysis(tmp_path):
     save(Progress("ctf", "/evil/path", findings=[FLAG]), file)
     calls = []
 
-    def analyzer(path, _prefix, _cancel):
+    def analyzer(path, _prefix, _cancel, **_options):
         calls.append(path)
         return iter(())
 

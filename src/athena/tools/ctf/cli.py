@@ -1,6 +1,5 @@
 """Command-line interface for the CTF tool."""
 
-import json
 from pathlib import Path
 from typing import Annotated
 
@@ -8,10 +7,9 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from athena.core.disclaimer import DISCLAIMER
 from athena.core.progress import Progress, ProgressError, save
-from athena.core.sanitize import sanitize
-from athena.tools.ctf.findings import KIND_LABELS, Finding, command_is_available
+from athena.core.recipe_scan import RecipeScanError, collect
+from athena.core.report import print_findings, print_json
 from athena.tools.ctf.scan import ScanError, analyze_path
 
 app = typer.Typer(no_args_is_help=True)
@@ -20,6 +18,12 @@ err_console = Console(stderr=True)
 PathArgument = Annotated[str, typer.Argument(metavar="PATH", help="A challenge file or folder.")]
 PrefixOption = Annotated[
     str, typer.Option("--flag-prefix", help="This competition's flag prefix, like MYCTF.")
+]
+RecursiveOption = Annotated[
+    bool, typer.Option("--recursive", "-r", help="Scan inside subfolders too.")
+]
+NoRecipesOption = Annotated[
+    bool, typer.Option("--no-recipes", help="Only Athena's own checks, without the recipes.")
 ]
 
 
@@ -31,11 +35,18 @@ def analyze(
     save_to: Annotated[
         Path | None, typer.Option("--save", help="Also save progress to this Markdown file.")
     ] = None,
+    recursive: RecursiveOption = False,
+    no_recipes: NoRecipesOption = False,
 ) -> None:
-    """Read challenge files for flags, clues and what to try next. Nothing is run or extracted."""
+    """Read challenge files for flags, clues and what to try next.
+
+    The challenge files are never run. The CTF recipes run tools on them in a sandbox.
+    """
     try:
-        findings = sorted(analyze_path(path, flag_prefix), key=lambda finding: finding.order)
-    except ScanError as exc:
+        findings = collect(
+            "ctf", path, flag_prefix, analyze_path, recursive, with_recipes=not no_recipes
+        )
+    except (ScanError, RecipeScanError) as exc:
         err_console.print(Text(f"Error: {exc}", style="red"))
         raise typer.Exit(1) from exc
     if save_to is not None:
@@ -45,27 +56,9 @@ def analyze(
             err_console.print(Text(f"Error: {exc}", style="red"))
             raise typer.Exit(1) from exc
     if as_json:
-        console.file.write(
-            json.dumps([f.to_dict() for f in findings], ensure_ascii=False, indent=2) + "\n"
-        )
+        print_json(console, findings)
         return
-    if not findings:
-        console.print("Nothing stood out.", markup=False)
-    for finding in findings:
-        _print(finding)
-    console.print(Text(DISCLAIMER, style="dim"))
-
-
-def _print(finding: Finding) -> None:
-    where = f" {finding.path}" if finding.path else ""
-    console.print(
-        Text(f"[{KIND_LABELS[finding.kind]}]{where}: {sanitize(finding.title)}", style="bold")
-    )
-    if finding.detail:
-        console.print(Text(sanitize(finding.detail)))
-    for command in finding.commands:
-        missing = "" if command_is_available(command) else "  (not installed)"
-        console.print(Text(f"  $ {sanitize(command)}{missing}", style="dim"))
+    print_findings(console, findings)
 
 
 @app.command("open")

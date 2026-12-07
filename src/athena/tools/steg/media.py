@@ -3,13 +3,13 @@
 import io
 import shlex
 import struct
-from collections import Counter
+import warnings
 from dataclasses import dataclass
 
 from PIL import ExifTags, Image, UnidentifiedImageError
 
 from athena.core.findings import Finding
-from athena.core.flags import find_flags
+from athena.core.flags import DELEGATE_MIN_BYTES, find_flags
 from athena.core.media import walk_png
 from athena.core.sanitize import sanitize
 from athena.tools.steg.bits import bits_to_bytes, inspect, lsb_bytes
@@ -62,6 +62,8 @@ class Media:
     data: bytes
     size: int
     prefix: str = ""
+    # Checks the steg recipes are doing instead, like "flags".
+    delegate: frozenset[str] = frozenset()
 
     def finding(self, kind: str, title: str, detail: str = "", *commands: str) -> Finding:
         return Finding(self.relative, kind, CATEGORY, sanitize(title), sanitize(detail), commands)
@@ -103,9 +105,12 @@ def analyze(media: Media, kind: str) -> list[Finding]:
 
 
 def _common(media: Media) -> list[Finding]:
+    # The flags recipe searches large files far faster, outside Python.
+    recipe_does_it = "flags" in media.delegate and len(media.data) >= DELEGATE_MIN_BYTES
+    hits = [] if recipe_does_it else find_flags(media.data, media.prefix)
     results = [
         media.finding("flag", hit.value, f"Found as {hit.how}. Check it before submitting.")
-        for hit in find_flags(media.data, media.prefix)
+        for hit in hits
     ]
     for signature, label in EMBEDDED:
         offset = media.data.find(signature, 1)
@@ -164,11 +169,71 @@ def analyze_image(media: Media) -> list[Finding]:
     if problem:
         results.append(problem)
     if image is not None:
-        results.append(media.clue(f"{image.width} x {image.height}, {image.mode} ({image.format})"))
+        results.append(_about_image(media, image))
         results += _exif_findings(media, image)
         results += _pixel_findings(media, image)
     results.append(_image_tip(media))
     return results
+
+
+_MODES = {
+    "1": "black and white, 1 bit per pixel",
+    "L": "greyscale, one channel",
+    "LA": "greyscale with transparency. The alpha channel can hide a picture or data",
+    "P": "palette (indexed colours). Data can hide in the palette itself, or in two palette "
+    "entries that look the same",
+    "PA": "palette with transparency",
+    "RGB": "full colour, with red, green and blue channels",
+    "RGBA": "full colour with transparency. The alpha channel can hide a picture or data",
+    "CMYK": "print colours (CMYK), which is unusual for a challenge image",
+    "I;16": "16-bit greyscale, which has room for more hidden bits than usual",
+}
+_FORMATS = {
+    "JPEG": (
+        "JPEG is lossy, so data isn't hidden in pixel bits. Tools like steghide hide it in the "
+        "compression instead. Also check the comment and EXIF fields, and anything after the "
+        "end-of-image marker.",
+        ("steghide info {file}", "stegseek {file} rockyou.txt", "exiftool {file}"),
+    ),
+    "PNG": (
+        "PNG is lossless, so the lowest bits of each pixel can hold data. Also check the chunks "
+        "for text or a wrong CRC: a changed height in the IHDR chunk can hide the bottom of the "
+        "picture.",
+        ("zsteg -a {file}", "pngcheck -vt {file}", "exiftool {file}"),
+    ),
+    "BMP": (
+        "BMP stores pixels uncompressed, so the lowest bits are a classic hiding place. "
+        "steghide also supports BMP.",
+        ("zsteg -a {file}", "steghide info {file}"),
+    ),
+    "GIF": (
+        "GIF uses a palette and can have several frames. Look at each frame, and at the palette.",
+        ("exiftool {file}", "convert {file} frame_%d.png"),
+    ),
+}
+
+
+def _about_image(media: Media, image: Image.Image) -> Finding:
+    """What kind of image this is, and what that means for where data could hide."""
+    width, height = image.size
+    mode = _MODES.get(image.mode, f"colour mode {image.mode}")
+    lines = [f"{width} x {height} pixels, {mode}."]
+    advice, tools = _FORMATS.get(image.format or "", ("", ()))
+    if advice:
+        lines.append(advice)
+    frames = getattr(image, "n_frames", 1)
+    if frames > 1:
+        lines.append(f"It has {frames} frames. Each one can hold something different.")
+    if max(width, height) >= 5 * max(1, min(width, height)):
+        lines.append(
+            "It's very wide or very tall. If it looks cut off, its real height may have been "
+            "changed to hide part of it."
+        )
+    return media.tip(
+        f"About this image: {width} x {height} {image.format or 'image'}",
+        " ".join(lines),
+        *(media.command(tool) for tool in tools),
+    )
 
 
 def _structure_findings(media: Media) -> list[Finding]:
@@ -248,7 +313,10 @@ def _pixel_findings(media: Media, image: Image.Image) -> list[Finding]:
     if image.format not in ("PNG", "BMP", "GIF"):
         return []
     try:
-        converted = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+        with warnings.catch_warnings():
+            # PIL warns about some palette images. It's harmless, and would clutter the output.
+            warnings.simplefilter("ignore")
+            converted = image.convert("RGBA" if "A" in image.getbands() else "RGB")
         raw = converted.tobytes()
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return []
@@ -256,11 +324,8 @@ def _pixel_findings(media: Media, image: Image.Image) -> list[Finding]:
     count = len(bands)
     channels = {band: raw[index::count] for index, band in enumerate(bands)}
     results: list[Finding] = []
-    orders = {
-        "RGB": bytes(value for index, value in enumerate(raw) if index % count < 3)
-        if count == 4
-        else raw,
-    }
+    # PIL drops the alpha channel in C, far faster than filtering the bytes in Python.
+    orders = {"RGB": converted.convert("RGB").tobytes() if count == 4 else raw}
     orders.update({band: channels[band] for band in bands})
     for name, samples in orders.items():
         results += _hidden_findings(media, lsb_bytes(samples), f"the lowest bits of {name}")
@@ -270,7 +335,7 @@ def _pixel_findings(media: Media, image: Image.Image) -> list[Finding]:
                 "The alpha channel varies", "Transparency can hold hidden data or a hidden picture."
             )
         )
-    even = _even_channels(channels)
+    even = _even_channels(bands, converted.histogram())
     if even:
         results.append(
             media.clue(
@@ -282,23 +347,24 @@ def _pixel_findings(media: Media, image: Image.Image) -> list[Finding]:
     return results
 
 
-def _even_channels(channels: dict[str, bytes]) -> list[str]:
-    return [
-        band
-        for band, samples in channels.items()
-        if band != "A"
-        and _pair_score(samples) is not None
-        and _pair_score(samples) < EVENNESS_THRESHOLD
-    ]
+def _even_channels(bands: tuple[str, ...], histogram: list[int]) -> list[str]:
+    """histogram is PIL's: 256 counts for each band in turn, counted in C."""
+    even = []
+    for index, band in enumerate(bands):
+        if band == "A":
+            continue
+        score = _pair_score(histogram[index * 256 : (index + 1) * 256])
+        if score is not None and score < EVENNESS_THRESHOLD:
+            even.append(band)
+    return even
 
 
-def _pair_score(samples: bytes) -> float | None:
+def _pair_score(counts: list[int]) -> float | None:
     """Compare each pair of values that differ only in the lowest bit, as in a chi-square attack."""
-    counts = Counter(samples)
     total = 0.0
     pairs = 0
     for value in range(0, 256, 2):
-        first, second = counts.get(value, 0), counts.get(value + 1, 0)
+        first, second = counts[value], counts[value + 1]
         if first + second < 10:
             continue
         expected = (first + second) / 2
@@ -440,7 +506,16 @@ def _walk_mp3_frames(media: Media, start: int) -> list[Finding]:
         last_end = offset
     results: list[Finding] = []
     if frames:
-        results.append(media.clue(f"MP3 audio: {frames} frames, about {seconds:.0f} seconds"))
+        results.append(
+            media.tip(
+                f"About this audio: MP3, about {seconds:.0f} seconds",
+                f"{frames} frames. Data can hide in the tags, between frames, or in the sound "
+                "itself: look at a spectrogram for pictures or text, and listen for Morse or "
+                "SSTV tones.",
+                media.command("exiftool {file}"),
+                media.command("sox {file} -n spectrogram -o spectrogram.png"),
+            )
+        )
     if gaps:
         results.append(
             media.clue(
@@ -504,7 +579,16 @@ def analyze_wav(media: Media) -> list[Finding]:
         if name == b"fmt " and len(body) >= 16:
             channels, rate = struct.unpack_from("<HI", body, 2)
             bits = struct.unpack_from("<H", body, 14)[0]
-            results.append(media.clue(f"WAV audio: {channels} channels, {rate} Hz, {bits}-bit"))
+            results.append(
+                media.tip(
+                    f"About this audio: WAV, {channels} channels, {rate} Hz, {bits}-bit",
+                    "WAV is uncompressed, so the lowest bit of each sample can hold data. Also "
+                    "look at a spectrogram for pictures or text, and listen for Morse, DTMF or "
+                    "SSTV tones. steghide supports WAV too.",
+                    media.command("sox {file} -n spectrogram -o spectrogram.png"),
+                    media.command("steghide info {file}"),
+                )
+            )
         elif name == b"data":
             pcm = body
         elif name not in (b"LIST", b"fact", b"PEAK", b"JUNK"):
@@ -597,7 +681,15 @@ def _moov_findings(media: Media, moov: bytes) -> list[Finding]:
         except struct.error:
             scale, duration = 0, 0
         if scale:
-            results.append(media.clue(f"Duration about {duration / scale:.0f} seconds"))
+            results.append(
+                media.tip(
+                    f"About this video: about {duration / scale:.0f} seconds",
+                    "Check every stream, the tags, and data after the last box. Single frames can "
+                    "hide text: extract a few and look at them.",
+                    media.command("ffprobe -hide_banner {file}"),
+                    media.command("ffmpeg -i {file} -vf fps=1 frame_%04d.png"),
+                )
+            )
     tracks = moov.count(b"trak")
     if tracks:
         results.append(
@@ -618,7 +710,15 @@ def _moov_findings(media: Media, moov: bytes) -> list[Finding]:
 
 
 def analyze_matroska(media: Media) -> list[Finding]:
-    results = [media.clue("Matroska or WebM video")]
+    results = [
+        media.tip(
+            "About this video: Matroska or WebM",
+            "Matroska can hold extra streams, subtitles and attached files. List them all, and "
+            "extract any attachments.",
+            media.command("ffprobe -hide_banner {file}"),
+            media.command("mkvinfo {file}"),
+        )
+    ]
     if b"\x19\x41\xa4\x69" in media.data:
         results.append(
             media.clue(
@@ -639,7 +739,12 @@ def analyze_matroska(media: Media) -> list[Finding]:
 
 
 def analyze_avi(media: Media) -> list[Finding]:
-    return [media.clue("AVI video"), _video_tip(media)]
+    about = media.tip(
+        "About this video: AVI",
+        "AVI is a RIFF file, like WAV. Look for extra chunks and streams, and data after the end.",
+        media.command("ffprobe -hide_banner {file}"),
+    )
+    return [about, _video_tip(media)]
 
 
 def _video_tip(media: Media) -> Finding:

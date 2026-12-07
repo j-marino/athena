@@ -3,25 +3,43 @@
 import threading
 from collections import deque
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import DataTable, Input, Label, OptionList, Static
 
-from athena.core import clipboard, isolated, progress
-from athena.core.findings import KIND_LABELS, KIND_ORDER, Finding, command_is_available
+from athena.core import clipboard, history, isolated, learning, progress, recipe_scan, recipes
+from athena.core.findings import (
+    KIND_LABELS,
+    KIND_ORDER,
+    SKIPPED_FOLDERS,
+    Finding,
+    command_is_available,
+    is_skipped_subfolders,
+)
 from athena.core.paths import match_label
 from athena.core.progress import Progress, ProgressError
 from athena.core.sanitize import sanitize
-from athena.tui.pane import ToolPane
-from athena.tui.widgets import ConfirmDialog, Option, OptionsPanel, PathInput, PromptDialog
+from athena.core.suggestion import OPEN_URL, Suggestion
+from athena.tui.pane import RunSuggestion, ToolPane
+from athena.tui.widgets import (
+    ConfirmDialog,
+    Option,
+    OptionsPanel,
+    PathInput,
+    PromptDialog,
+    Toggle,
+)
 
 KIND_STYLES = {
     "flag": "bold green",
     "clue": "yellow",
+    "output": "blue",
     "tip": "cyan",
     "summary": "magenta",
     "warning": "dim",
@@ -57,7 +75,14 @@ class AnalysisPane(ToolPane):
         ("n", "add_note", "Note"),
         ("s", "save", "Save"),
         ("l", "load", "Load"),
-        ("x", "stop", "Stop"),
+        # These aren't in the footer, to leave room for Quit. The status line and details say them.
+        Binding("x", "stop", "Stop", show=False),
+        Binding("c", "copy_path", "Copy path", show=False),
+        Binding("R", "toggle_recursive", "Recursive", show=False),
+        Binding("o", "learn", "Learn", show=False),
+        Binding("f5,ctrl+r", "refresh", "Rescan", show=False),
+        ("r", "recipes", "Recipes"),
+        ("h", "history", "History"),
         ("escape", "leave_input", ""),
     ]
 
@@ -71,12 +96,20 @@ class AnalysisPane(ToolPane):
 
     def __init__(
         self,
-        analyzer: Callable[..., Iterator[Finding]],
+        analyzer: Callable[..., Iterator[Finding]] | None,
         copier: Callable[[str], None] = clipboard.copy,
+        run_recipes: bool = True,
     ) -> None:
         super().__init__()
+        # Athena's own checks, if the page has any. The section's recipes run alongside them.
         self._analyzer = analyzer
+        self._run_recipes = run_recipes
         self._copier = copier
+        self._keys: set[tuple[str, str, str]] = set()
+        self._scan_root: Path | None = None
+        # The cache: what the last scan covered, so toggling Recursive continues it instead.
+        self._scanned_prefix = ""
+        self._subfolders_done = False
         self._findings: list[Finding] = []
         self._done: set[tuple[str, str, str]] = set()
         self._notes = ""
@@ -112,6 +145,7 @@ class AnalysisPane(ToolPane):
                         classes="prefix-input",
                         compact=True,
                     )
+            yield Toggle("Recursive (R)", id=self._part_id("recursive"))
         matches = OptionList(id=self._part_id("matches"), classes="path-matches", markup=False)
         matches.border_title = "Matches: Tab moves through them"
         yield matches
@@ -137,7 +171,7 @@ class AnalysisPane(ToolPane):
         table.add_column("Finding", key="finding")
 
     def on_unmount(self) -> None:
-        # Ends a running analysis process when the page or app closes.
+        # Ends a running analysis and its recipes when the page or app closes.
         self._cancel_scan.set()
 
     def receive(self, action: str, payload: str) -> None:
@@ -200,41 +234,125 @@ class AnalysisPane(ToolPane):
         if not path.strip():
             self._status("Enter a file or folder first.")
             return
-        self._scan_active = True
-        self._cancel_scan = threading.Event()
         self._findings = []
+        self._keys = set()
         self._part("findings", DataTable).clear()
         self._part("detail", Static).update("")
         self._part("findings", DataTable).focus()
-        self._status("Reading files...")
+        self._begin("Reading files... Press x to stop. F5 rescans later.")
+        self._scan_root = Path(path.strip()).expanduser()
+        self._scanned_prefix = self._flag_prefix()
+        recursive = self._recursive()
+        self._subfolders_done = recursive
+        self._scan(path, self._flag_prefix(), self._cancel_scan, recursive)
+
+    def _begin(self, message: str) -> None:
+        self._scan_active = True
+        self._cancel_scan = threading.Event()
+        self._status(message)
         self._pending.clear()
         self._flush_timer = self.set_interval(FLUSH_SECONDS, self._flush)
-        self._scan(path, self._flag_prefix(), self._cancel_scan)
 
     @work(thread=True, group="analysis-scan")
-    def _scan(self, path: str, prefix: str, cancel: threading.Event) -> None:
-        call = self.app.call_from_thread
+    def _scan(self, path: str, prefix: str, cancel: threading.Event, recursive: bool) -> None:
+        self.app.call_from_thread(self._finish, self._scan_one(path, prefix, cancel, recursive))
+
+    @work(thread=True, group="analysis-scan")
+    def _scan_subfolders(self, root: Path, prefix: str, cancel: threading.Event) -> None:
+        """Continue a scan that left out subfolders, without reading the top folder again."""
+        message = None
+        for folder in _subfolders(root):
+            if cancel.is_set():
+                break
+            message = self._scan_one(str(folder), prefix, cancel, True, under=folder.name)
+        if not cancel.is_set():
+            self.app.call_from_thread(self._subfolders_finished)
+        self.app.call_from_thread(
+            self._finish, message or ("Stopped." if cancel.is_set() else None)
+        )
+
+    def _subfolders_finished(self) -> None:
+        self._subfolders_done = True
+        self._flush()
+        self._rebuild()  # Drops the "subfolders weren't scanned" tip, now they have been.
+
+    def _scan_one(
+        self, path: str, prefix: str, cancel: threading.Event, recursive: bool, under: str = ""
+    ) -> str | None:
+        """Run the checks and recipes on one path. Returns a message to show, if any.
+
+        under is a subfolder's name, added to the front of each finding's path, for findings
+        from a subfolder that belong to a scan of its parent.
+        """
+        queue = self._pending if not under else _Prefixed(self._pending, under)
+        recipe_errors: list[str] = []
+        recipe_thread = None
+        if self._run_recipes:
+            recipe_thread = threading.Thread(
+                target=self._scan_recipes,
+                args=(path, prefix, cancel, recursive, recipe_errors, queue),
+                name=f"{self.TOOL_NAME}-recipes",
+                daemon=True,
+            )
+            recipe_thread.start()
+        message = None
+        try:
+            if self._analyzer is not None:
+                for finding in self._analyzer_findings(path, prefix, cancel, recursive):
+                    queue.append(finding)
+        except (*self.ERRORS, isolated.IsolationError) as exc:
+            message = str(exc)
+        if recipe_thread is not None:
+            recipe_thread.join()
+        if message is None and recipe_errors and self._analyzer is None:
+            message = recipe_errors[0]
+        if message is None and cancel.is_set():
+            message = "Stopped."
+        return message
+
+    def _analyzer_findings(self, path: str, prefix: str, cancel: threading.Event, recursive: bool):
         # The real analyzers run in their own process so they can't freeze the screen.
         # Ones that can't be sent there, like test doubles, run in this thread.
+        options = {"recursive": recursive}
+        if self._run_recipes:
+            # Checks the section's recipes will do instead, faster, like the large-file flag search.
+            options["delegate"] = recipe_scan.delegated(self.TOOL_NAME)
         if isolated.can_isolate(self._analyzer):
-            findings = isolated.stream(self._analyzer, path, prefix, stop=cancel)
-        else:
-            findings = self._analyzer(path, prefix, cancel)
+            return isolated.stream(self._analyzer, path, prefix, stop=cancel, **options)
+        return self._analyzer(path, prefix, cancel, **options)
+
+    def _scan_recipes(
+        self,
+        path: str,
+        prefix: str,
+        cancel: threading.Event,
+        recursive: bool,
+        errors: list[str],
+        queue=None,
+    ) -> None:
+        queue = self._pending if queue is None else queue
         try:
-            for finding in findings:
-                self._pending.append(finding)
-        except (*self.ERRORS, isolated.IsolationError) as exc:
-            call(self._finish, str(exc))
-        else:
-            call(self._finish, "Stopped." if cancel.is_set() else None)
+            for finding in recipe_scan.scan(self.TOOL_NAME, path, prefix, cancel, recursive):
+                queue.append(finding)
+        except recipe_scan.RecipeScanError as exc:
+            errors.append(str(exc))
+        # Recipes are user files and outside tools, so any failure is reported, never fatal.
+        except Exception as exc:
+            errors.append(f"The recipes failed: {sanitize(str(exc))}")
+            queue.append(Finding("", "warning", "recipe", "The recipes failed", sanitize(str(exc))))
 
     def _flush(self) -> None:
         if not self._pending:
             return
         start = len(self._findings)
         while self._pending:
-            self._findings.append(self._pending.popleft())
-        self._show_rows(start)
+            finding = self._pending.popleft()
+            # Athena's checks and a recipe can find the same thing. It's shown once.
+            if finding.key not in self._keys:
+                self._keys.add(finding.key)
+                self._findings.append(finding)
+        if len(self._findings) > start:
+            self._show_rows(start)
 
     def _rebuild(self) -> None:
         self._show_rows(0)
@@ -252,6 +370,8 @@ class AnalysisPane(ToolPane):
             table.clear()
         for index in range(start, len(self._findings)):
             finding = self._findings[index]
+            if not self._visible(finding):
+                continue
             table.add_row(
                 self._type_cell(finding),
                 Text(sanitize(finding.path)),
@@ -262,6 +382,12 @@ class AnalysisPane(ToolPane):
         if selected is not None and selected in table.rows:
             table.move_cursor(row=table.get_row_index(selected), animate=False)
         self._show_selected()
+
+    def _visible(self, finding: Finding) -> bool:
+        """With Recursive off, findings from subfolders stay cached but aren't shown."""
+        if self._recursive():
+            return not (is_skipped_subfolders(finding) and self._subfolders_done)
+        return "/" not in finding.path
 
     def _type_cell(self, finding: Finding) -> Text:
         mark = DONE_MARK if finding.key in self._done else ""
@@ -312,10 +438,135 @@ class AnalysisPane(ToolPane):
             is_flag = finding.kind == "flag"
             self._status("Flag copied." if is_flag else "Commands copied. Check them first.")
 
+    def action_learn(self) -> None:
+        from athena.tui.learning_ui import LearnDialog
+
+        finding = self._selected()
+        resources = learning.resources_for(finding) if finding else []
+        title = "Potential learning resources"
+        if not resources:
+            resources, title = learning.getting_started(), "Getting started with CTFs"
+        if not resources:
+            self._status("There are no learning resources to show.")
+            return
+        self.app.push_screen(LearnDialog(title, resources), self._open_resource)
+
+    def _open_resource(self, url: str | None) -> None:
+        if url:
+            self.post_message(RunSuggestion(Suggestion(self.TOOL_NAME, "", OPEN_URL, url)))
+            self._status(f"Opened {sanitize(url)} in your browser.")
+
+    def action_copy_path(self) -> None:
+        finding = self._selected()
+        file = self._file_of(finding) if finding else None
+        if file is None:
+            self._status("This finding isn't about one file.")
+            return
+        try:
+            self._copier(str(file))
+        except clipboard.ClipboardError as exc:
+            self._status(str(exc))
+        else:
+            self._status(f"Copied {sanitize(str(file))}")
+
+    def _file_of(self, finding: Finding) -> Path | None:
+        """The full path of the file a finding is about. Findings store it relative to the scan."""
+        if not finding.path or self._scan_root is None:
+            return None
+        root = self._scan_root
+        if not root.is_dir():
+            root = root.parent
+        return (root / finding.path).absolute()
+
+    def _recursive(self) -> bool:
+        return self._part("recursive", Toggle).value
+
+    def action_toggle_recursive(self) -> None:
+        toggle = self._part("recursive", Toggle)
+        toggle.value = not toggle.value
+
+    @on(Toggle.Changed)
+    def _recursive_changed(self, event: Toggle.Changed) -> None:
+        if event.checkbox.id != self._part_id("recursive"):
+            return
+        event.stop()
+        root = self._scan_root
+        has_results = bool(self._findings) and root is not None and root.is_dir()
+        if not event.value:
+            self._rebuild()
+            self._status("Recursive is off: subfolders are hidden, and kept for when it's back on.")
+            return
+        if not has_results or self._subfolders_done:
+            self._rebuild()
+            self._status("Recursive is on: folders are scanned with their subfolders.")
+            return
+        if self._scan_active:
+            self._status("Recursive is on. It applies once this scan finishes. Press F5 then.")
+            return
+        if self._flag_prefix() != self._scanned_prefix:
+            self._status("The flag prefix changed, so press F5 to rescan everything with it.")
+            self._rebuild()
+            return
+        self._rebuild()
+        self._begin("Scanning the subfolders too, without reading the rest again...")
+        self._scan_subfolders(root, self._flag_prefix(), self._cancel_scan)
+
+    def action_refresh(self) -> None:
+        """Forget the cached results and scan the current path again, with the current options."""
+        path = self._part("path", PathInput).value
+        if self._scan_active:
+            self._status("Wait for the analysis to finish, or press x, first.")
+            return
+        self._start(path)
+
     def action_stop(self) -> None:
         if self._scan_active:
             self._cancel_scan.set()
             self._status("Stopping...")
+
+    # ---- recipes and history
+
+    def action_recipes(self) -> None:
+        from athena.tui.recipes_ui import RecipesDialog
+
+        self.app.push_screen(RecipesDialog(self.TOOL_NAME))
+
+    def action_history(self) -> None:
+        from athena.tui.recipes_ui import HistoryDialog
+
+        self.app.push_screen(HistoryDialog(self.TOOL_NAME), self._run_again)
+
+    def _run_again(self, entry: history.Entry | None) -> None:
+        if entry is None:
+            return
+        if self._scan_active:
+            self._status("Wait for the analysis to finish, or press x, first.")
+            return
+        recipe = recipes.load_section(self.TOOL_NAME).get(entry.recipe)
+        if recipe is None or not recipe.enabled:
+            self._status(f"The recipe '{sanitize(entry.recipe)}' isn't available any more.")
+            return
+        file = Path(entry.file)
+        if not file.is_file() or file.is_symlink():
+            self._status(f"{sanitize(entry.file)} isn't there any more.")
+            return
+        self._begin(f"Running {sanitize(recipe.title)} again... Press x to stop.")
+        self._rerun(recipe, file, self._flag_prefix(), self._cancel_scan)
+
+    @work(thread=True, group="analysis-scan")
+    def _rerun(self, recipe, file: Path, prefix: str, cancel: threading.Event) -> None:
+        relative = None
+        root = self._scan_root
+        if root is not None:
+            folder = root if root.is_dir() else root.parent
+            if file.is_relative_to(folder):
+                relative = str(file.relative_to(folder))
+        if relative is None:
+            # Not part of the current scan, so it's shown by its full path.
+            self._scan_root, relative = file.parent, file.name
+        for finding in recipe_scan.run_one(self.TOOL_NAME, recipe, file, prefix, cancel, relative):
+            self._pending.append(finding)
+        self.app.call_from_thread(self._finish, "Stopped." if cancel.is_set() else None)
 
     # ---- progress
 
@@ -404,10 +655,15 @@ class AnalysisPane(ToolPane):
             self._status(str(exc))
             return
         self._findings = loaded.findings
+        self._keys = {finding.key for finding in loaded.findings}
         self._done = loaded.done
         self._notes = loaded.notes
         self._progress_file = file
         self._part("path", PathInput).value = loaded.path
+        self._scan_root = Path(loaded.path.strip()).expanduser() if loaded.path.strip() else None
+        self._scanned_prefix = loaded.flag_prefix
+        # Saved progress may or may not include subfolders. Turning Recursive on fills in any gaps.
+        self._subfolders_done = any("/" in finding.path for finding in loaded.findings)
         if self.HAS_FLAG_PREFIX:
             self._part("prefix", Input).value = loaded.flag_prefix
         self._part("findings", DataTable).clear()
@@ -419,6 +675,37 @@ class AnalysisPane(ToolPane):
 
     def _status(self, message: str) -> None:
         self._part("status", Static).update(message)
+
+
+class _Prefixed:
+    """Adds findings to a queue with a subfolder's name in front of their paths."""
+
+    def __init__(self, queue: deque[Finding], folder: str) -> None:
+        self._queue = queue
+        self._folder = folder
+
+    def append(self, finding: Finding) -> None:
+        if is_skipped_subfolders(finding):
+            return  # Nothing is skipped inside a subfolder scanned recursively.
+        path = f"{self._folder}/{finding.path}" if finding.path else ""
+        self._queue.append(replace(finding, path=path))
+
+
+def _subfolders(root: Path) -> list[Path]:
+    """The subfolders a non-recursive scan of root left out."""
+    try:
+        entries = sorted(root.iterdir())
+    except OSError:
+        return []
+    return [
+        entry
+        for entry in entries
+        if entry.is_dir()
+        and not entry.is_symlink()
+        and entry.name not in SKIPPED_FOLDERS
+        # The top-level scan already reported a .git folder as a repository.
+        and entry.name != ".git"
+    ]
 
 
 def _row_order(cells: tuple[Text, Text]) -> tuple[int, str]:
@@ -434,14 +721,25 @@ def _describe(finding: Finding | None, done: set, notes: str) -> str:
         if finding.key in done:
             lines.append("Marked as done.")
         if finding.path:
-            lines.append(f"File: {finding.path}")
+            lines.append(f"File: {finding.path}  (c copies its full path)")
         if finding.detail:
             lines.append(finding.detail)
         if finding.commands:
-            lines += ["", "Commands to try yourself:"]
+            heading = (
+                "Commands it ran, in the sandbox:"
+                if finding.kind == "output"
+                else ("Commands to try yourself:")
+            )
+            lines += ["", heading]
             for command in finding.commands:
                 missing = "" if command_is_available(command) else "  (not installed)"
                 lines.append(f"  $ {command}{missing}")
+    resources = learning.resources_for(finding) if finding is not None else []
+    if resources:
+        lines += ["", "Potential learning resources (o opens one):"]
+        lines += [f"  - {item.title}, {item.site}: {item.url}" for item in resources]
     if notes:
         lines += ["", "Your notes:", notes]
+    if finding is None and not notes:
+        lines += ["New to CTFs? Press o for beginner guides, or p to enter a path."]
     return sanitize("\n".join(lines))

@@ -77,7 +77,12 @@ def _report(progress: Progress) -> str:
         "Only the notes below are loaded back. To change findings, run the analysis again.",
         "These are suggestions, and can include false positives or errors.",
     ]
-    sections = (("flag", "Possible flags"), ("clue", "Clues"), ("tip", "Things to try"))
+    sections = (
+        ("flag", "Possible flags"),
+        ("clue", "Clues"),
+        ("output", "Recipes run"),
+        ("tip", "Things to try"),
+    )
     ordered = sorted(progress.findings, key=lambda item: item.order)
     for kind, heading in sections:
         items = [finding for finding in ordered if finding.kind == kind]
