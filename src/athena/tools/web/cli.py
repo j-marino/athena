@@ -15,7 +15,7 @@ from athena.tools.web.inspect import InspectError, inspect_url
 EXAMPLES = """\
 Examples:
 athena web scope add challenge.ctf                     say you're allowed to test a host
-athena web inspect http://challenge.ctf:8080/          headers, cookies, comments, robots.txt...
+athena web inspect http://challenge.ctf:8080/          headers, cookies, robots.txt and more
 athena web discover http://challenge.ctf:8080/ -x php  look for pages nothing links to
 athena web discover URL -w raft-medium-directories     with another wordlist
 
