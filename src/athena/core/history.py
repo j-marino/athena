@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
+from athena.core import settings
 from athena.core.sanitize import sanitize
 
 MAX_OUTPUT_CHARS = 64 * 1024
@@ -40,8 +41,7 @@ class Entry:
 
 
 def log_file(section: str) -> Path:
-    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "athena" / "history" / f"{section}.jsonl"
+    return settings.data_dir() / "history" / f"{section}.jsonl"
 
 
 def new_entry(

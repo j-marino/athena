@@ -11,6 +11,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from athena.core.layers import FLAG_SHAPE
 from athena.core.media import walk_png
 from athena.core.sanitize import sanitize
 from athena.tools.ctf.findings import Finding
@@ -733,7 +734,6 @@ COMMON_WORDS = frozenset(
 RSA_VALUES = re.compile(r"(?im)^\s*(n|e|c|p|q)\s*[=:]\s*(?:0x[0-9a-f]+|\d+)\s*$")
 REMOTE_SERVICE = re.compile(r"\bnc\s+[\w.-]+\s+\d{2,5}\b")
 HEX_OR_BASE64 = re.compile(r"[A-Za-z0-9+/=]{40,}")
-FLAG_SHAPE = re.compile(r"\b[A-Za-z][A-Za-z0-9_]{1,15}\{[^\s{}]{2,120}\}")
 
 
 def analyze_text(ctx: FileContext) -> list[Finding]:

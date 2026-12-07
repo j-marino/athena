@@ -12,7 +12,15 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 
-from athena.core import context_words, filetypes, history, next_steps, sandbox, wordlists
+from athena.core import (
+    context_words,
+    filetypes,
+    history,
+    next_steps,
+    sandbox,
+    settings,
+    wordlists,
+)
 from athena.core.findings import Finding, only_child, scanned_inside, skipped_subfolders_in
 from athena.core.flags import find_flags, is_known_flag
 from athena.core.recipes import Recipe, Section, load_section
@@ -269,8 +277,7 @@ def wordlist_tip(recipe: Recipe) -> Finding:
 
 
 def artifacts_root() -> Path:
-    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "athena" / "artifacts"
+    return settings.data_dir() / "artifacts"
 
 
 def artifacts_dir(section: str, job: "Job") -> Path:

@@ -33,14 +33,13 @@ Recipes always run in the sandbox in `athena.core.sandbox`. They can never run t
 itself: a recipe that tries is refused.
 """
 
-import os
 import re
 import shlex
 import shutil
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from athena.core import filetypes, sandbox, wordlists
+from athena.core import filetypes, sandbox, settings, wordlists
 
 BUILTIN_DIR = Path(__file__).resolve().parent.parent / "recipes"
 SUFFIX = ".sh"
@@ -185,8 +184,7 @@ class Section:
 
 
 def user_dir() -> Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "athena" / "recipes"
+    return settings.config_dir() / "recipes"
 
 
 def valid_section_name(name: str) -> bool:

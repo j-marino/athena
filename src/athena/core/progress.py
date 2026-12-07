@@ -13,6 +13,7 @@ from pathlib import Path
 
 import yaml
 
+from athena.core import settings
 from athena.core.findings import KIND_ORDER, Finding
 from athena.core.sanitize import sanitize
 
@@ -37,10 +38,9 @@ class Progress:
 
 
 def default_progress_file(tool: str, path: str) -> Path:
-    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
     name = Path(path.strip().rstrip("/")).name or "challenge"
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-.") or "challenge"
-    return Path(base) / "athena" / tool / f"{slug}.md"
+    return settings.data_dir() / tool / f"{slug}.md"
 
 
 def render(progress: Progress) -> str:

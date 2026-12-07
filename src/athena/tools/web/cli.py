@@ -9,6 +9,7 @@ from rich.text import Text
 
 from athena.core.report import print_findings, print_json
 from athena.tools.web import scope
+from athena.tools.web.client import DEFAULT_RATE
 from athena.tools.web.discover import DiscoverError, discover
 from athena.tools.web.inspect import InspectError, inspect_url
 
@@ -93,7 +94,7 @@ def discover_paths(
     extensions: Annotated[
         str, typer.Option("--ext", "-x", help="Extensions to try too, like php,txt,bak.")
     ] = "",
-    rate: RateOption = 10.0,
+    rate: RateOption = DEFAULT_RATE,
     threads: Annotated[int, typer.Option("--threads", help="Requests at once.")] = 8,
     insecure: InsecureOption = False,
     as_json: JsonOption = False,

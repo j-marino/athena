@@ -36,12 +36,7 @@ def _fail(message: str) -> None:
     raise typer.Exit(1)
 
 
-def size(count: int) -> str:
-    for unit in ("bytes", "KB", "MB", "GB"):
-        if count < 1024 or unit == "GB":
-            return f"{count:.0f} {unit}" if unit == "bytes" else f"{count:.1f} {unit}"
-        count /= 1024
-    return str(count)
+size = wordlists.human_size
 
 
 @app.command("list")

@@ -10,6 +10,12 @@ def config_dir() -> Path:
     return Path(base) / "athena"
 
 
+def data_dir() -> Path:
+    """Where Athena keeps what it makes for you: wordlists, history, progress, saved files."""
+    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base) / "athena"
+
+
 def settings_file() -> Path:
     return config_dir() / "settings.json"
 
