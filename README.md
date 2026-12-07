@@ -39,6 +39,8 @@ athena explain                  # short lessons on CTF techniques
 athena --help                   # every command. Each one has its own --help too
 ```
 
+Every command and option is listed in the [Command reference](#command-reference) below.
+
 Results start with **Next steps**: the flags Athena found and how it reached each one, then what's most worth looking at next, with a command for each. For example:
 
 ```
@@ -221,6 +223,974 @@ Then, while the assistant is on in the TUI, each command you run in any terminal
 To use it without the TUI, run `athena assist` in a spare terminal or split pane, and it prints ideas as you work in the others. Suggestions are only ever shown, never run.
 
 **What the hook sends, and when.** Only the command you ran, its exit code and its folder, after it finishes. Never what you type before pressing Enter, and never output. It only sends anything while an assistant is running, to a file in your private runtime folder (`$XDG_RUNTIME_DIR`, kept in memory and cleared when you log out), which Athena deletes when the last assistant stops. A command that starts with a space isn't sent, the same as for shell history. Passwords, tokens and keys in commands are hidden before Athena looks at them. `athena assist status` shows whether it's installed and watching, and `athena assist uninstall` removes it.
+
+## Command reference
+
+<!-- cli-reference:start -->
+This reference is made from Athena's own --help, so it lists every command and option.
+Run `athena COMMAND --help` for the same in your terminal.
+
+| Command | What it does |
+|---|---|
+| `athena` | A toolkit for learning CTFs and basic OSINT. It reads challenge files for flags and clues, shows how it found them, and suggests what to try next. Challenge files are never run. |
+| [`athena update`](#athena-update) | Pull the latest Athena and reinstall it. Your recipes and wordlists are kept. |
+| [`athena explain`](#athena-explain) | A short lesson on a CTF technique, like magic bytes, RSA or steghide. Works offline. |
+| [`athena writeup`](#athena-writeup) | Turn saved progress into a Markdown write-up: the flag, how, the steps and notes. |
+| [`athena assist`](#athena-assist) | Suggest commands for what you run in your other terminals. |
+| [`athena assist install`](#athena-assist-install) | Add the hook to your shell's startup file, so the assistant can see your commands. |
+| [`athena assist uninstall`](#athena-assist-uninstall) | Remove the hook from your shell's startup file. |
+| [`athena assist hook`](#athena-assist-hook) | Print the hook's code, to read it or add it yourself. |
+| [`athena assist status`](#athena-assist-status) | Show whether the hook is installed, and whether an assistant is watching. |
+| [`athena ctf`](#athena-ctf) | Analyse challenge files for flags, clues and what to try next. |
+| [`athena ctf analyze`](#athena-ctf-analyze) | Read challenge files for flags, clues and what to try next. |
+| [`athena ctf open`](#athena-ctf-open) | Open the TUI in CTF mode, with the assistant on. Analyses a path, or loads saved progress. |
+| [`athena decode`](#athena-decode) | Decode base64, hex, URL encoding and JWTs, and identify hashes. |
+| [`athena decode auto`](#athena-decode-auto) | Work out how some text is encoded, and decode it, through as many layers as it has. |
+| [`athena indicators`](#athena-indicators) | Find links, IPs, domains and CVE numbers in text, and clean them up. |
+| [`athena indicators scan`](#athena-indicators-scan) | Recognise URLs, IPs, domains and CVE IDs. This contacts no sites. |
+| [`athena osint`](#athena-osint) | Look up usernames and real names, and keep people profiles. |
+| [`athena osint username`](#athena-osint-username) | Find where a username exists, guided by optional clues. |
+| [`athena osint name`](#athena-osint-name) | Build searches for a real name. This contacts no sites. |
+| [`athena osint socials`](#athena-osint-socials) | Open the major social sites, each in its own browser tab. |
+| [`athena osint update-sites`](#athena-osint-update-sites) | Download the latest site list. |
+| [`athena osint person`](#athena-osint-person) | Manage saved people profiles. |
+| [`athena osint person add`](#athena-osint-person-add) | Create a profile. |
+| [`athena osint person list`](#athena-osint-person-list) | List all profiles. |
+| [`athena osint person search`](#athena-osint-person-search) | Find profiles containing every word of a search. |
+| [`athena osint person show`](#athena-osint-person-show) | Show one profile. |
+| [`athena osint person link`](#athena-osint-person-link) | Add a link to a profile. It starts as unverified unless you say otherwise. |
+| [`athena osint person edit`](#athena-osint-person-edit) | Open a profile in your editor. |
+| [`athena osint person delete`](#athena-osint-person-delete) | Permanently delete a profile. |
+| [`athena recipes`](#athena-recipes) | List, add, turn on or off, and run recipes, and see what they ran. |
+| [`athena recipes list`](#athena-recipes-list) | List each section's recipes, and whether they're on. |
+| [`athena recipes show`](#athena-recipes-show) | Print a recipe. |
+| [`athena recipes copy`](#athena-recipes-copy) | Copy one of Athena's recipes to your folder to change it, and print where it is. |
+| [`athena recipes diff`](#athena-recipes-diff) | Show how your copy of a recipe differs from Athena's current version. |
+| [`athena recipes run`](#athena-recipes-run) | Run only a section's recipes on a file or folder. The files themselves are never run. |
+| [`athena recipes history`](#athena-recipes-history) | What a section's recipes ran, newest first. |
+| [`athena recipes new`](#athena-recipes-new) | Make a new recipe from a template, and print where it is. A new section is made too. |
+| [`athena recipes enable`](#athena-recipes-enable) | Turn a recipe on. |
+| [`athena recipes disable`](#athena-recipes-disable) | Turn a recipe off. Athena's own recipes stay where they are. |
+| [`athena recipes where`](#athena-recipes-where) | Print the folder your recipes go in. |
+| [`athena screen`](#athena-screen) | Capture the screen or a region, then read QR codes and text. |
+| [`athena screen capture`](#athena-screen-capture) | Capture the whole screen once and analyze it. |
+| [`athena screen snip`](#athena-screen-snip) | Select a region of the screen and analyze it. |
+| [`athena screen scan`](#athena-screen-scan) | Analyze an existing image file. |
+| [`athena steg`](#athena-steg) | Look for hidden data in images, audio and video. |
+| [`athena steg analyze`](#athena-steg-analyze) | Read media for hidden data. |
+| [`athena web`](#athena-web) | Look at web challenges for hidden clues and unlinked pages, in scope only. |
+| [`athena web inspect`](#athena-web-inspect) | Read a page, its headers and cookies, robots.txt and a few more files, for clues. |
+| [`athena web discover`](#athena-web-discover) | Look for pages that aren't linked anywhere, using a wordlist. |
+| [`athena web scope`](#athena-web-scope) | The hosts you're allowed to test. |
+| [`athena web scope list`](#athena-web-scope-list) | List the hosts in your scope. |
+| [`athena web scope add`](#athena-web-scope-add) | Add a host you're allowed to test, like a CTF's challenge server. |
+| [`athena web scope remove`](#athena-web-scope-remove) | Remove a host from your scope. |
+| [`athena wordlists`](#athena-wordlists) | Download and choose wordlists for passwords, usernames, web paths and fuzzing. |
+| [`athena wordlists list`](#athena-wordlists-list) | List the wordlists Athena can download, and the ones you have. |
+| [`athena wordlists get`](#athena-wordlists-get) | Download wordlists from Athena's list. Each is checked against its SHA-256. |
+| [`athena wordlists remove`](#athena-wordlists-remove) | Remove a wordlist Athena downloaded. Your own files are never removed. |
+| [`athena wordlists default`](#athena-wordlists-default) | Choose the list recipes use for a kind. |
+| [`athena wordlists path`](#athena-wordlists-path) | Print the path of the list recipes use for a kind, for your own commands. |
+| [`athena wordlists where`](#athena-wordlists-where) | Print the folder wordlists are kept in. |
+
+### `athena`
+
+A toolkit for learning CTFs and basic OSINT. It reads challenge files for flags and clues, shows how it found them, and suggests what to try next. Challenge files are never run.
+
+**Start here**
+
+```
+athena                       open the TUI: arrow keys and Enter to choose a tool, q quits
+athena ctf analyze FOLDER    scan a challenge, then read 'Next steps' at the top
+athena ctf open FOLDER       the same, in the TUI with the assistant on
+athena explain               short lessons on CTF techniques, like magic bytes or RSA
+```
+
+**More**
+
+```
+athena steg analyze FILE      hidden data in images, audio and video
+athena decode auto TEXT       decode base64, hex and more, through every layer
+athena web inspect URL        clues on a website you're allowed to test
+athena wordlists get rockyou  download a wordlist
+athena assist install         let the assistant suggest commands for your terminal
+athena writeup PROGRESS.md    turn saved progress into a write-up
+```
+
+```
+athena [OPTIONS] [COMMAND] [ARGS]...
+```
+
+| Option | Description |
+|---|---|
+| `--assist` | Start the TUI with the clipboard assistant on. |
+| `--theme TEXT` | A colour scheme for this time, like nord. T changes it. |
+
+In the TUI: p sets the path, R scans subfolders, y copies, c copies a file's path, o shows a lesson, w writes a write-up, h shows what recipes ran, T changes colours, A opens the assistant. Every command has its own --help, like: athena ctf analyze --help
+
+### `athena update`
+
+Pull the latest Athena and reinstall it. Your recipes and wordlists are kept.
+
+```
+athena update [OPTIONS]
+```
+
+| Option | Description |
+|---|---|
+| `-y`, `--yes` | Don't ask first. |
+
+### `athena explain`
+
+A short lesson on a CTF technique, like magic bytes, RSA or steghide. Works offline.
+
+```
+athena explain [TOPIC]
+```
+
+| Argument | Description |
+|---|---|
+| `TOPIC` | A topic, like rsa. Leave out to list. (optional) |
+
+### `athena writeup`
+
+Turn saved progress into a Markdown write-up: the flag, how, the steps and notes.
+
+```
+athena writeup [OPTIONS] PROGRESS_FILE
+```
+
+| Argument | Description |
+|---|---|
+| `PROGRESS_FILE` | A progress file you saved. |
+
+| Option | Description |
+|---|---|
+| `-o`, `--output PATH` | Save it here instead of printing. |
+
+### `athena assist`
+
+Suggest commands for what you run in your other terminals.
+
+```
+athena assist [COMMAND] [ARGS]...
+```
+
+**Examples**
+
+```
+athena assist install   add the hook to your shell, once (it asks first)
+athena assist           ideas for what you run in your other terminals
+athena assist status    whether the hook is installed and watching
+```
+
+Only commands are seen, after you run them, never their output. A command starting with a space is skipped.
+
+#### `athena assist install`
+
+Add the hook to your shell's startup file, so the assistant can see your commands.
+
+```
+athena assist install [OPTIONS] [SHELL]
+```
+
+| Argument | Description |
+|---|---|
+| `SHELL` | zsh, bash or fish. Default: your login shell. (optional) |
+
+| Option | Description |
+|---|---|
+| `-y`, `--yes` | Don't ask first. |
+
+#### `athena assist uninstall`
+
+Remove the hook from your shell's startup file.
+
+```
+athena assist uninstall [SHELL]
+```
+
+| Argument | Description |
+|---|---|
+| `SHELL` | zsh, bash or fish. Default: your login shell. (optional) |
+
+#### `athena assist hook`
+
+Print the hook's code, to read it or add it yourself.
+
+```
+athena assist hook [SHELL]
+```
+
+| Argument | Description |
+|---|---|
+| `SHELL` | zsh, bash or fish. Default: your login shell. (optional) |
+
+#### `athena assist status`
+
+Show whether the hook is installed, and whether an assistant is watching.
+
+```
+athena assist status
+```
+
+### `athena ctf`
+
+Analyse challenge files for flags, clues and what to try next.
+
+```
+athena ctf COMMAND [ARGS]...
+```
+
+**Examples**
+
+```
+athena ctf analyze ~/ctf/chal                scan a challenge folder or file
+athena ctf analyze . -r --flag-prefix MYCTF  include subfolders, and look for MYCTF{...}
+athena ctf analyze chal --save chal.md       also save progress, for 'athena writeup chal.md'
+athena ctf open ~/ctf/chal                   the same, in the TUI with the assistant on
+```
+
+Results start with 'Next steps': the flags found, how Athena reached them, and what to look at next. Challenge files are never run. Recipes run tools like binwalk in a sandbox.
+
+#### `athena ctf analyze`
+
+Read challenge files for flags, clues and what to try next.
+
+The challenge files are never run. The CTF recipes run tools on them in a sandbox.
+
+```
+athena ctf analyze [OPTIONS] PATH
+```
+
+| Argument | Description |
+|---|---|
+| `PATH` | A challenge file or folder. |
+
+| Option | Description |
+|---|---|
+| `--flag-prefix TEXT` | This competition's flag prefix, like MYCTF. |
+| `--json` | Print the result as JSON. |
+| `--save PATH` | Also save progress to this Markdown file. |
+| `-r`, `--recursive` | Scan inside subfolders too. |
+| `--no-recipes` | Only Athena's own checks, without the recipes. |
+
+#### `athena ctf open`
+
+Open the TUI in CTF mode, with the assistant on. Analyses a path, or loads saved progress.
+
+```
+athena ctf open [OPTIONS] [PATH]
+```
+
+| Argument | Description |
+|---|---|
+| `PATH` | A challenge file or folder. (optional) |
+
+| Option | Description |
+|---|---|
+| `--load PATH` | Load saved progress from this Markdown file. |
+
+### `athena decode`
+
+Decode base64, hex, URL encoding and JWTs, and identify hashes.
+
+```
+athena decode COMMAND [ARGS]...
+```
+
+**Examples**
+
+```
+athena decode auto 'ZmxhZ3tleGFtcGxlfQ=='        base64, hex, base32, binary and more
+athena decode auto "$(cat message.txt)"          peels every layer and shows each step
+athena decode auto TEXT --flag-prefix MYCTF      also undoes ROT13 when it reveals MYCTF{...}
+echo TEXT | athena decode auto -                 read from stdin
+```
+
+#### `athena decode auto`
+
+Work out how some text is encoded, and decode it, through as many layers as it has.
+
+```
+athena decode auto [OPTIONS] TEXT
+```
+
+| Argument | Description |
+|---|---|
+| `TEXT` | The text to decode, or - to read from stdin. |
+
+| Option | Description |
+|---|---|
+| `--json` | Print the result as JSON. |
+| `--flag-prefix TEXT` | This competition's flag prefix, like MYCTF. |
+
+### `athena indicators`
+
+Find links, IPs, domains and CVE numbers in text, and clean them up.
+
+```
+athena indicators COMMAND [ARGS]...
+```
+
+**Examples**
+
+```
+athena indicators scan 'see hxxps://evil[.]com and 10.0.0.5'  find and refang indicators
+athena indicators scan "$(cat notes.txt)"                     everything in a file's text
+```
+
+#### `athena indicators scan`
+
+Recognise URLs, IPs, domains and CVE IDs. This contacts no sites.
+
+```
+athena indicators scan [OPTIONS] TEXT
+```
+
+| Argument | Description |
+|---|---|
+| `TEXT` | The text to scan, or - to read from stdin. |
+
+| Option | Description |
+|---|---|
+| `--json` | Print the result as JSON. |
+
+### `athena osint`
+
+Look up usernames and real names, and keep people profiles.
+
+```
+athena osint COMMAND [ARGS]...
+```
+
+**Examples**
+
+```
+athena osint username janedoe   where the username exists, across hundreds of sites
+athena osint name "Jane Doe"    searches to try for a real name (contacts no sites)
+athena osint socials janedoe    open the big social sites in your browser
+athena osint person list        your saved people profiles
+```
+
+Only look up people you have a good reason to. A matching name isn't proof of who it is.
+
+#### `athena osint username`
+
+Find where a username exists, guided by optional clues.
+
+```
+athena osint username [OPTIONS] USERNAME
+```
+
+| Argument | Description |
+|---|---|
+| `USERNAME` | The username to look up. |
+
+| Option | Description |
+|---|---|
+| `--clues TEXT` | What you know, like "works at microsoft, has a binance account". |
+| `--category TEXT` | Only check this site category. |
+| `--no-sherlock` | Only use sites with stricter checks. |
+| `--json` | Print the result as JSON. |
+
+#### `athena osint name`
+
+Build searches for a real name. This contacts no sites.
+
+```
+athena osint name [OPTIONS] NAME
+```
+
+| Argument | Description |
+|---|---|
+| `NAME` | A name, like "Jane Doe". |
+
+| Option | Description |
+|---|---|
+| `--clues TEXT` | What you know, separated by commas. |
+| `--json` | Print the result as JSON. |
+
+#### `athena osint socials`
+
+Open the major social sites, each in its own browser tab.
+
+```
+athena osint socials NAME_OR_USERNAME
+```
+
+| Argument | Description |
+|---|---|
+| `NAME_OR_USERNAME` | A username, or a real name. |
+
+#### `athena osint update-sites`
+
+Download the latest site list.
+
+```
+athena osint update-sites
+```
+
+#### `athena osint person`
+
+Manage saved people profiles.
+
+```
+athena osint person COMMAND [ARGS]...
+```
+
+#### `athena osint person add`
+
+Create a profile.
+
+```
+athena osint person add [OPTIONS] NAME
+```
+
+| Argument | Description |
+|---|---|
+| `NAME` | The person's name. |
+
+| Option | Description |
+|---|---|
+| `--username LIST[STR]` | A username. |
+| `--clues TEXT` | What you know, separated by commas. |
+| `--notes TEXT` | Free-form notes. |
+
+#### `athena osint person list`
+
+List all profiles.
+
+```
+athena osint person list [OPTIONS]
+```
+
+| Option | Description |
+|---|---|
+| `--json` | Print the result as JSON. |
+
+#### `athena osint person search`
+
+Find profiles containing every word of a search.
+
+```
+athena osint person search [OPTIONS] QUERY
+```
+
+| Argument | Description |
+|---|---|
+| `QUERY` | Words to find in any field. |
+
+| Option | Description |
+|---|---|
+| `--json` | Print the result as JSON. |
+
+#### `athena osint person show`
+
+Show one profile.
+
+```
+athena osint person show [OPTIONS] REFERENCE
+```
+
+| Argument | Description |
+|---|---|
+| `REFERENCE` | The profile's reference. |
+
+| Option | Description |
+|---|---|
+| `--json` | Print the result as JSON. |
+
+#### `athena osint person link`
+
+Add a link to a profile. It starts as unverified unless you say otherwise.
+
+```
+athena osint person link [OPTIONS] REFERENCE URL
+```
+
+| Argument | Description |
+|---|---|
+| `REFERENCE` | The profile's reference. |
+| `URL` | The link to add. |
+
+| Option | Description |
+|---|---|
+| `--confirmed` | You've verified it. |
+
+#### `athena osint person edit`
+
+Open a profile in your editor.
+
+```
+athena osint person edit REFERENCE
+```
+
+| Argument | Description |
+|---|---|
+| `REFERENCE` | The profile's reference. |
+
+#### `athena osint person delete`
+
+Permanently delete a profile.
+
+```
+athena osint person delete [OPTIONS] REFERENCE
+```
+
+| Argument | Description |
+|---|---|
+| `REFERENCE` | The profile's reference. |
+
+| Option | Description |
+|---|---|
+| `--yes` | Don't ask for confirmation. |
+
+### `athena recipes`
+
+List, add, turn on or off, and run recipes, and see what they ran.
+
+```
+athena recipes COMMAND [ARGS]...
+```
+
+**Examples**
+
+```
+athena recipes list                    every section's recipes, and which are on
+athena recipes new forensics my-check  a recipe from a template, in a new section
+athena recipes copy ctf binwalk        your own copy of one of Athena's, to change
+athena recipes run ctf ~/ctf/chal      run only one section's recipes
+athena recipes history ctf --output    what ran, and what it printed
+```
+
+#### `athena recipes list`
+
+List each section's recipes, and whether they're on.
+
+```
+athena recipes list [SECTION]
+```
+
+| Argument | Description |
+|---|---|
+| `SECTION` | Only this section. (optional) |
+
+#### `athena recipes show`
+
+Print a recipe.
+
+```
+athena recipes show SECTION NAME
+```
+
+| Argument | Description |
+|---|---|
+| `SECTION` | A section, like ctf or steg. |
+| `NAME` | The recipe's name, without .sh. |
+
+#### `athena recipes copy`
+
+Copy one of Athena's recipes to your folder to change it, and print where it is.
+
+```
+athena recipes copy SECTION NAME
+```
+
+| Argument | Description |
+|---|---|
+| `SECTION` | A section, like ctf or steg. |
+| `NAME` | The recipe's name, without .sh. |
+
+#### `athena recipes diff`
+
+Show how your copy of a recipe differs from Athena's current version.
+
+```
+athena recipes diff SECTION NAME
+```
+
+| Argument | Description |
+|---|---|
+| `SECTION` | A section, like ctf or steg. |
+| `NAME` | The recipe's name, without .sh. |
+
+#### `athena recipes run`
+
+Run only a section's recipes on a file or folder. The files themselves are never run.
+
+```
+athena recipes run [OPTIONS] SECTION PATH
+```
+
+| Argument | Description |
+|---|---|
+| `SECTION` | A section, like ctf or steg. |
+| `PATH` | A file or folder. |
+
+| Option | Description |
+|---|---|
+| `--flag-prefix TEXT` | This competition's flag prefix. |
+| `-r`, `--recursive` | Scan inside subfolders too. |
+| `--json` | Print the result as JSON. |
+
+#### `athena recipes history`
+
+What a section's recipes ran, newest first.
+
+```
+athena recipes history [OPTIONS] SECTION
+```
+
+| Argument | Description |
+|---|---|
+| `SECTION` | A section, like ctf or steg. |
+
+| Option | Description |
+|---|---|
+| `-n`, `--limit INT` | How many runs to show. (default: `20`) |
+| `--output` | Include what each one printed. |
+
+#### `athena recipes new`
+
+Make a new recipe from a template, and print where it is. A new section is made too.
+
+```
+athena recipes new SECTION NAME
+```
+
+| Argument | Description |
+|---|---|
+| `SECTION` | A section, like ctf or steg. |
+| `NAME` | The recipe's name, without .sh. |
+
+#### `athena recipes enable`
+
+Turn a recipe on.
+
+```
+athena recipes enable SECTION NAME
+```
+
+| Argument | Description |
+|---|---|
+| `SECTION` | A section, like ctf or steg. |
+| `NAME` | The recipe's name, without .sh. |
+
+#### `athena recipes disable`
+
+Turn a recipe off. Athena's own recipes stay where they are.
+
+```
+athena recipes disable SECTION NAME
+```
+
+| Argument | Description |
+|---|---|
+| `SECTION` | A section, like ctf or steg. |
+| `NAME` | The recipe's name, without .sh. |
+
+#### `athena recipes where`
+
+Print the folder your recipes go in.
+
+```
+athena recipes where
+```
+
+### `athena screen`
+
+Capture the screen or a region, then read QR codes and text.
+
+```
+athena screen COMMAND [ARGS]...
+```
+
+**Examples**
+
+```
+athena screen snip          choose a region, then read any QR code in it
+athena screen snip --ocr    and its text too
+athena screen capture       the whole screen
+athena screen scan qr.png   an image file you already have
+```
+
+#### `athena screen capture`
+
+Capture the whole screen once and analyze it.
+
+```
+athena screen capture [OPTIONS]
+```
+
+| Option | Description |
+|---|---|
+| `--delay INT RANGE` | Seconds to wait before capturing. (default: `0`) |
+| `--json` | Print the result as JSON. |
+| `--save PATH` | Also save the image as a PNG here. |
+| `--ocr` | Also extract text with OCR. |
+
+#### `athena screen snip`
+
+Select a region of the screen and analyze it.
+
+```
+athena screen snip [OPTIONS]
+```
+
+| Option | Description |
+|---|---|
+| `--delay INT RANGE` | Seconds to wait before capturing. (default: `0`) |
+| `--json` | Print the result as JSON. |
+| `--save PATH` | Also save the image as a PNG here. |
+| `--ocr` | Also extract text with OCR. |
+
+#### `athena screen scan`
+
+Analyze an existing image file.
+
+```
+athena screen scan [OPTIONS] IMAGE
+```
+
+| Argument | Description |
+|---|---|
+| `IMAGE` | Image file to analyze. |
+
+| Option | Description |
+|---|---|
+| `--json` | Print the result as JSON. |
+| `--ocr` | Also extract text with OCR. |
+
+### `athena steg`
+
+Look for hidden data in images, audio and video.
+
+```
+athena steg COMMAND [ARGS]...
+```
+
+**Examples**
+
+```
+athena steg analyze photo.jpg       metadata, hidden data, steghide with likely passwords
+athena steg analyze song.wav        tags, samples' lowest bits, and a spectrogram image
+athena steg analyze ~/ctf/stego -r  every media file in a folder and its subfolders
+```
+
+Images it makes, like bit planes and spectrograms, are saved under ~/.local/share/athena/artifacts/ and listed with each finding.
+
+#### `athena steg analyze`
+
+Read media for hidden data.
+
+Files are never played or run. The steg recipes run tools on them in a sandbox.
+
+```
+athena steg analyze [OPTIONS] PATH
+```
+
+| Argument | Description |
+|---|---|
+| `PATH` | A media file or folder. |
+
+| Option | Description |
+|---|---|
+| `--flag-prefix TEXT` | This competition's flag prefix. |
+| `--json` | Print the result as JSON. |
+| `-r`, `--recursive` | Scan inside subfolders too. |
+| `--no-recipes` | Only Athena's own checks, without the recipes. |
+
+### `athena web`
+
+Look at web challenges for hidden clues and unlinked pages, in scope only.
+
+```
+athena web COMMAND [ARGS]...
+```
+
+**Examples**
+
+```
+athena web scope add challenge.ctf                     say you're allowed to test a host
+athena web inspect http://challenge.ctf:8080/          headers, cookies, comments, robots.txt...
+athena web discover http://challenge.ctf:8080/ -x php  look for pages nothing links to
+athena web discover URL -w raft-medium-directories     with another wordlist
+```
+
+Only test sites you're allowed to, like a CTF's challenge servers.
+
+#### `athena web inspect`
+
+Read a page, its headers and cookies, robots.txt and a few more files, for clues.
+
+```
+athena web inspect [OPTIONS] URL
+```
+
+| Argument | Description |
+|---|---|
+| `URL` | A page, like http://host:8080/. |
+
+| Option | Description |
+|---|---|
+| `--flag-prefix TEXT` | The flag prefix. |
+| `--insecure` | Accept any TLS certificate, as CTFs often self-sign. |
+| `--json` | Print the result as JSON. |
+
+#### `athena web discover`
+
+Look for pages that aren't linked anywhere, using a wordlist.
+
+```
+athena web discover [OPTIONS] URL
+```
+
+| Argument | Description |
+|---|---|
+| `URL` | A page, like http://host:8080/. |
+
+| Option | Description |
+|---|---|
+| `-w`, `--wordlist TEXT` | A wordlist name or file. Default: web-content. |
+| `-x`, `--ext TEXT` | Extensions to try too, like php,txt,bak. |
+| `--rate FLOAT` | Requests a second, at most. (default: `10.0`) |
+| `--threads INT` | Requests at once. (default: `8`) |
+| `--insecure` | Accept any TLS certificate, as CTFs often self-sign. |
+| `--json` | Print the result as JSON. |
+
+#### `athena web scope`
+
+The hosts you're allowed to test.
+
+```
+athena web scope COMMAND [ARGS]...
+```
+
+#### `athena web scope list`
+
+List the hosts in your scope.
+
+```
+athena web scope list
+```
+
+#### `athena web scope add`
+
+Add a host you're allowed to test, like a CTF's challenge server.
+
+```
+athena web scope add HOST
+```
+
+| Argument | Description |
+|---|---|
+| `HOST` | A host or URL. |
+
+#### `athena web scope remove`
+
+Remove a host from your scope.
+
+```
+athena web scope remove HOST
+```
+
+| Argument | Description |
+|---|---|
+| `HOST` | A host or URL. |
+
+### `athena wordlists`
+
+Download and choose wordlists for passwords, usernames, web paths and fuzzing.
+
+```
+athena wordlists COMMAND [ARGS]...
+```
+
+**Examples**
+
+```
+athena wordlists list                    what's available, and what you have
+athena wordlists get rockyou             download one, checked against its SHA-256
+athena wordlists get --kind web-content  the default list of a kind
+john --wordlist="$(athena wordlists path passwords)" hash.txt
+```
+
+Your own lists go in ~/.local/share/athena/wordlists/<kind>/ and are never changed.
+
+#### `athena wordlists list`
+
+List the wordlists Athena can download, and the ones you have.
+
+```
+athena wordlists list [KIND]
+```
+
+| Argument | Description |
+|---|---|
+| `KIND` | Only this kind, like passwords. (optional) |
+
+#### `athena wordlists get`
+
+Download wordlists from Athena's list. Each is checked against its SHA-256.
+
+```
+athena wordlists get [OPTIONS] [NAMES...]
+```
+
+| Argument | Description |
+|---|---|
+| `NAMES` | Wordlist names, like rockyou. (optional) |
+
+| Option | Description |
+|---|---|
+| `--kind TEXT` | Get the default list of this kind. |
+
+#### `athena wordlists remove`
+
+Remove a wordlist Athena downloaded. Your own files are never removed.
+
+```
+athena wordlists remove NAME
+```
+
+| Argument | Description |
+|---|---|
+| `NAME` | A wordlist Athena downloaded. |
+
+#### `athena wordlists default`
+
+Choose the list recipes use for a kind.
+
+```
+athena wordlists default KIND FILE
+```
+
+| Argument | Description |
+|---|---|
+| `KIND` | A kind, like passwords. |
+| `FILE` | A file in that kind's folder, yours or Athena's. |
+
+#### `athena wordlists path`
+
+Print the path of the list recipes use for a kind, for your own commands.
+
+```
+athena wordlists path KIND
+```
+
+| Argument | Description |
+|---|---|
+| `KIND` | A kind, like passwords. |
+
+#### `athena wordlists where`
+
+Print the folder wordlists are kept in.
+
+```
+athena wordlists where
+```
+<!-- cli-reference:end -->
 
 ## Privacy
 
