@@ -9,13 +9,17 @@ _athena_last=""
 _athena_prompt() {
   local code=$?
   local line number command dir="${XDG_RUNTIME_DIR:-}/athena-assist"
+  # Checked first, so a prompt starts no process at all while no assistant is watching.
+  if [[ -z "$XDG_RUNTIME_DIR" || ! -e "$dir/on" ]]; then
+    _athena_last=""
+    return $code
+  fi
   line=$(HISTTIMEFORMAT='' builtin history 1 2>/dev/null)
   if [[ $line =~ ^[[:space:]]*([0-9]+)[*]?[[:space:]]+(.*)$ ]]; then
     number=${BASH_REMATCH[1]}
     command=${BASH_REMATCH[2]}
     # The first prompt only records where history starts, so old commands aren't sent.
-    if [[ -n "$XDG_RUNTIME_DIR" && -n "$_athena_last" && "$number" != "$_athena_last" \
-          && -e "$dir/on" ]]; then
+    if [[ -n "$_athena_last" && "$number" != "$_athena_last" ]]; then
       printf '%s\x1f%s\x1f%s\x1f%s\x1e' "$$" "$code" "$PWD" "$command" \
         >> "$dir/commands" 2>/dev/null
     fi
