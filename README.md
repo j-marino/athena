@@ -61,6 +61,13 @@ Flags ────────────────────────�
 | **Links & IPs** | Finds links, IPs, domains and CVE numbers in text, and cleans them up | `athena indicators scan TEXT` |
 | **OSINT** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
 | **Screen** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
+| **System** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
+
+## System
+
+`athena system boot` shows what took the time on your last boot, and what each stage is. It only blames services your boot really waited for, not every slow job. It only reads your system, and any command it suggests is yours to run.
+
+Add `--json` for output a script or an AI can read. It gives the evidence for each finding, and the same problem keeps the same ID between runs. `--save-snapshot FILE` keeps what was read, and `--from-snapshot FILE` gives the answer from it again.
 
 ## Keys in the TUI
 

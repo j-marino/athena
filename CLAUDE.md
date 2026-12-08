@@ -1,6 +1,6 @@
 # Athena
 
-A terminal toolkit (Textual TUI + Typer CLI) for people learning CTFs and basic OSINT. It finds flags and clues in challenge files, suggests what to try next, and explains how it got there. Python 3.13+, managed with uv. Developed on Fedora with KDE on Wayland.
+A terminal toolkit (Textual TUI + Typer CLI) for people learning CTFs and basic OSINT, growing into a general Linux power-user tool (`docs/plan.md`). It finds flags and clues in challenge files, suggests what to try next, and explains how it got there. Python 3.13+, managed with uv. Developed on Fedora with KDE on Wayland.
 
 ## Commands
 
@@ -22,6 +22,7 @@ UV_PROJECT_ENVIRONMENT=/tmp/venv313 uv run --python 3.13 --extra snip pytest -q
 ## Layout
 
 - `src/athena/tools/<name>/` holds one tool per folder, each defining `TOOL = Tool(...)` in `__init__.py` (see `core/tool.py`). They're found automatically by `core/registry.py`. `decode/` is the simplest example.
+- `src/athena/contract/` is the JSON output format, standard library only. `src/athena/safety/probe.py` runs the fixed list of read-only commands that system checks use. `src/athena/domains/<name>/` holds knowledge for one area, like `system`: collect a snapshot, then judge it with pure functions.
 - `src/athena/core/` holds everything shared: findings, flags, the sandbox, recipes, wordlists, the terminal assistant's engine, settings.
 - `src/athena/tui/` holds the TUI shell and shared pages. `tui/analysis.py` is the page CTF, Steg and recipe-only sections use.
 - `src/athena/recipes/<section>/*.sh` holds Athena's own recipes. Users' recipes go in `~/.config/athena/recipes/<section>/`, and a new folder there becomes a new section.
@@ -42,6 +43,7 @@ These are tested (`tests/test_architecture.py`) or are promises in the README. D
 - **The UI must never freeze.** Slow work runs in a worker thread. CPU-heavy Python analysis runs in a separate process (`core/isolated.py`), since it holds the GIL. Findings reach the table in batches (`FLUSH_SECONDS`).
 - **Files a recipe saves (in `/work/out`) are copied out as plain data:** regular files only, mode 0644, size-capped, into `~/.local/share/athena/artifacts/`. Only images are opened, and only after checking their first bytes (`core/browser.open_image`).
 - **Every finding explains itself.** A title alone isn't enough: say what it means and what to try, with commands. `tests/test_no_empty_findings.py` checks this. When Athena finds a flag, show how, such as each decoding layer or the RSA steps.
+- **System checks only read, through `safety/probe.py`.** No shell, no root, no prompts, only commands on its list. Text read from the system never goes into a command unless it's validated. `tests/test_architecture.py` stops domains using `subprocess` or the network, and stops AI libraries anywhere.
 - **Never overwrite a user's files.** Their recipes, wordlists, themes and history live outside the package, so updates can't touch them. Athena's manifest lists only what it downloaded.
 
 ## Style
