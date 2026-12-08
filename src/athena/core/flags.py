@@ -5,6 +5,7 @@ import binascii
 import codecs
 import re
 from dataclasses import dataclass
+from itertools import islice
 
 KNOWN_PREFIXES = (
     "flag",
@@ -22,8 +23,15 @@ KNOWN_PREFIXES = (
 )
 _BODY = r"\{[^\s{}%\x00-\x1f\x7f-\xff]{2,120}\}"
 _KNOWN = re.compile(("(?i)(?:" + "|".join(KNOWN_PREFIXES) + ")" + _BODY).encode())
+# Searching for a flag's braces and then looking just behind them is far faster than a pattern
+# with many prefixes, which has to try each one at every byte. It finds exactly the same flags.
+_BRACES = re.compile(_BODY.encode())
+_KNOWN_BY_LENGTH = sorted({name.encode() for name in KNOWN_PREFIXES}, key=len, reverse=True)
+_LONGEST_KNOWN = len(_KNOWN_BY_LENGTH[0])
 # Prefixes for competitions Athena doesn't know, which are usually in capitals.
-_GENERIC = re.compile(("[A-Z][A-Z0-9_]{1,15}" + _BODY).encode())
+_GENERIC_LENGTH = 16
+_UPPER = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+_GENERIC_CHARACTERS = _UPPER | frozenset(b"0123456789_")
 _BASE64_TOKEN = re.compile(rb"[A-Za-z0-9+/]{16,}={0,2}")
 _HEX_TOKEN = re.compile(rb"\b(?:[0-9a-fA-F]{2}){8,}\b")
 MAX_TOKENS = 500
@@ -45,12 +53,41 @@ def compile_pattern(prefix: str) -> re.Pattern[bytes] | None:
     return re.compile(re.escape(prefix).encode() + _BODY.encode(), re.IGNORECASE)
 
 
+def _known_flags(data: bytes) -> list[bytes]:
+    found = []
+    for match in _BRACES.finditer(data):
+        start = match.start()
+        before = data[max(0, start - _LONGEST_KNOWN) : start].lower()
+        # The longest fits first, so picoctf{ isn't read as ctf{ with some text before it.
+        for name in _KNOWN_BY_LENGTH:
+            if before.endswith(name):
+                found.append(data[start - len(name) : match.end()])
+                break
+    return found
+
+
+def _generic_flags(data: bytes) -> list[bytes]:
+    found = []
+    for match in _BRACES.finditer(data):
+        start = match.start()
+        first = start
+        # Walk back over the prefix, keeping the furthest capital letter within reach.
+        for index in range(start - 1, max(-1, start - _GENERIC_LENGTH - 1), -1):
+            if data[index] not in _GENERIC_CHARACTERS:
+                break
+            if data[index] in _UPPER:
+                first = index
+        if start - first >= 2:
+            found.append(data[first : match.end()])
+    return found
+
+
 def _matches(data: bytes, custom: re.Pattern[bytes] | None, generic: bool = True) -> list[bytes]:
-    found = _KNOWN.findall(data)
+    found = _known_flags(data)
     if custom:
         found += custom.findall(data)
     if generic:
-        found += _GENERIC.findall(data)
+        found += _generic_flags(data)
     return found
 
 
@@ -74,13 +111,13 @@ def find_flags(
         record(_matches(data.replace(b"\x00", b""), custom), "wide (UTF-16) text")
     record(_matches(data[::-1], custom, False), "reversed")
     rot = codecs.encode(data[:MAX_XOR_BYTES].decode("latin-1"), "rot13").encode("latin-1")
-    record(_KNOWN.findall(rot), "ROT13")
-    for token in _BASE64_TOKEN.findall(data)[:MAX_TOKENS]:
-        decoded = _decode_base64(token)
+    record(_known_flags(rot), "ROT13")
+    for match in islice(_BASE64_TOKEN.finditer(data), MAX_TOKENS):
+        decoded = _decode_base64(match.group())
         if decoded:
             record(_matches(decoded, custom, False), "base64")
-    for token in _HEX_TOKEN.findall(data)[:MAX_TOKENS]:
-        record(_matches(bytes.fromhex(token.decode()), custom, False), "hex")
+    for match in islice(_HEX_TOKEN.finditer(data), MAX_TOKENS):
+        record(_matches(bytes.fromhex(match.group().decode()), custom, False), "hex")
     if try_xor and len(data) <= MAX_XOR_BYTES:
         for key, value in _single_byte_xor(data, custom, prefix):
             hits.setdefault(value, f"XOR with key 0x{key:02x}")
