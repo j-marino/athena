@@ -142,3 +142,19 @@ def _xor_cribs(prefix: str) -> set[bytes]:
         for variant in (prefix, prefix.lower(), prefix.upper(), prefix.capitalize()):
             cribs.add(variant.encode("latin-1") + b"{")
     return cribs
+
+
+_PLACEHOLDER_INSIDE = re.compile(
+    r"(?i)(\.{2,}|…+|x{3,}|_{3,}|example|sample|placeholder|fake|dummy|test|"
+    r"your[_-]?flag([_-]?here)?|flag[_-]?here|flag|something|text|secret[_-]?here)"
+)
+
+
+def is_placeholder_flag(value: str) -> bool:
+    """Whether a flag-shaped string is only an example, like CTF{...} or flag{example}.
+
+    READMEs and source code are full of these, and they shouldn't crowd out a real flag. They're
+    still shown, labelled as examples, in case a challenge really uses one.
+    """
+    inside = value.partition("{")[2].removesuffix("}")
+    return not inside or bool(_PLACEHOLDER_INSIDE.fullmatch(inside))

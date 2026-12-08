@@ -1,4 +1,9 @@
-from athena.core import cli_assist, recipes
+from pathlib import Path
+
+import pytest
+
+from athena.core import cli_assist, history, recipes, sandbox
+from athena.core.suggestion import Suggestion
 from athena.core.terminal import Command
 
 
@@ -103,3 +108,86 @@ def test_viewing_commands_and_athena_are_left_out_of_recipes(tmp_path):
     items = run("strings a.bin", folder=str(tmp_path), session=session)
     [save] = [item for item in items if item.action == cli_assist.SAVE_RECIPE]
     assert save.payload.splitlines()[2:] == ["xxd {file}", "strings {file}"]
+
+
+def suggest_for(text, folder, code=0):
+    return run(text, code, folder)
+
+
+def _runnable(items):
+    return [item for item in items if item.runs]
+
+
+def test_strings_can_be_run_on_a_real_file(tmp_path):
+    (tmp_path / "a.bin").write_bytes(b"\x00flag{in_the_sandbox}\x00")
+    [search, *_] = _runnable(suggest_for("strings a.bin", str(tmp_path)))
+    assert search.run_file == str(tmp_path / "a.bin")
+
+
+def test_commands_needing_more_than_the_sandbox_stay_copy_only(tmp_path):
+    for text in ("nc host 1337", "curl http://example.test/", "nmap example.test", "not-a-tool"):
+        code = 127 if text == "not-a-tool" else 0
+        assert _runnable(suggest_for(text, str(tmp_path), code)) == []
+
+
+def test_a_named_file_that_is_missing_or_a_link_is_not_runnable(tmp_path):
+    assert _runnable(suggest_for("strings gone.bin", str(tmp_path))) == []
+    (tmp_path / "real").write_text("x")
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    assert all(
+        i.run_file != str(tmp_path / "link") for i in suggest_for("strings link", str(tmp_path))
+    )
+
+
+@pytest.mark.skipif(not sandbox.available(), reason="needs bubblewrap")
+def test_running_a_suggestion_finds_flags_in_the_sandbox(tmp_path):
+    (tmp_path / "a.bin").write_bytes(b"\x00flag{in_the_sandbox}\x00")
+    [search, *_] = _runnable(suggest_for("strings a.bin", str(tmp_path)))
+    found = list(cli_assist.run_suggestion(search))
+    assert any(f.kind == "flag" and f.title == "flag{in_the_sandbox}" for f in found)
+    assert history.load("ctf")[0].recipe == "suggested-strings"
+
+
+@pytest.mark.skipif(not sandbox.available(), reason="needs bubblewrap")
+def test_a_file_name_cannot_add_commands_to_a_run(tmp_path):
+    name = "a; touch pwned; b.bin"
+    (tmp_path / name).write_bytes(b"\x00plain text here\x00")
+    [search, *_] = _runnable(suggest_for(f"strings '{name}'", str(tmp_path)))
+    assert "; touch" not in search.runs[0].script_for(tmp_path / name)
+
+
+@pytest.mark.skipif(not sandbox.available(), reason="needs bubblewrap")
+def test_a_run_has_no_network_or_home(tmp_path):
+    file = tmp_path / "a.txt"
+    file.write_text("x")
+    script = (
+        "# athena: title = Look around\n"
+        "ls /home 2>&1; (exec 3<>/dev/tcp/1.1.1.1/53) 2>&1 && echo connected\n"
+    )
+    recipe = recipes.parse(script, Path("look.sh"), "ctf", builtin=False)
+    item = Suggestion("assist", "Look", "copy", "x", runs=(recipe,), run_file=str(file))
+    output = " ".join(f.detail for f in cli_assist.run_suggestion(item))
+    assert "connected" not in output and "cannot access '/home'" in output
+
+
+def test_a_run_refuses_a_file_that_has_gone(tmp_path):
+    file = tmp_path / "a.txt"
+    file.write_text("x")
+    [search, *_] = _runnable(suggest_for("strings a.txt", str(tmp_path)))
+    file.unlink()
+    [only] = cli_assist.run_suggestion(search)
+    assert only.kind == "warning"
+
+
+def test_without_bubblewrap_nothing_runs(tmp_path, monkeypatch):
+    (tmp_path / "a.txt").write_text("x")
+    [search, *_] = _runnable(suggest_for("strings a.txt", str(tmp_path)))
+    monkeypatch.setattr(sandbox, "available", lambda: False)
+    monkeypatch.setattr(sandbox, "run", lambda *a, **k: pytest.fail("It ran."))
+    [only] = cli_assist.run_suggestion(search)
+    assert only.kind == "warning" and "bubblewrap" in only.detail
+
+
+def test_a_script_that_runs_the_file_is_refused():
+    with pytest.raises(recipes.RecipeError):
+        cli_assist._script("bad", "Bad", "bash {file}")

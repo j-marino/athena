@@ -8,7 +8,7 @@ from rich.text import Text
 
 from athena.core import history, recipes, sandbox
 from athena.core.recipe_scan import RecipeScanError, collect
-from athena.core.report import print_findings, print_json
+from athena.core.report import DetailsOption, print_findings, print_json
 from athena.core.sanitize import sanitize
 
 EXAMPLES = """\
@@ -123,6 +123,7 @@ def run(
         bool, typer.Option("--recursive", "-r", help="Scan inside subfolders too.")
     ] = False,
     as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+    details: DetailsOption = False,
 ) -> None:
     """Run only a section's recipes on a file or folder. The files themselves are never run."""
     _section(section)
@@ -133,7 +134,7 @@ def run(
     if as_json:
         print_json(console, findings)
     else:
-        print_findings(console, findings, "No recipe found anything.")
+        print_findings(console, findings, "No recipe found anything.", details=details)
 
 
 @app.command("history")
