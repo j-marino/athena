@@ -2,6 +2,7 @@
 
 import ast
 import pkgutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -43,3 +44,39 @@ def test_core_and_shell_do_not_import_specific_tools():
 
 def test_all_shipped_tools_load():
     assert discover().failures == {}
+
+
+AI_LIBRARIES = ("openai", "anthropic", "ollama", "llama_cpp", "transformers", "langchain", "torch")
+
+
+def test_no_ai_libraries_anywhere():
+    """Athena's answers come from written rules, so anyone can check how it got them."""
+    for path in SRC.rglob("*.py"):
+        for module in imported_modules(path):
+            assert module.split(".")[0] not in AI_LIBRARIES, f"{path}: {module}"
+
+
+def test_the_contract_only_uses_the_standard_library():
+    for path in (SRC / "contract").rglob("*.py"):
+        for module in imported_modules(path):
+            assert module.split(".")[0] in sys.stdlib_module_names, f"{path}: {module}"
+
+
+def test_system_checks_cannot_reach_the_network_or_start_programs_themselves():
+    """Everything they run goes through safety.probe, which has a fixed list of commands."""
+    for path in (SRC / "domains").rglob("*.py"):
+        for module in imported_modules(path):
+            name = module.split(".")[0]
+            assert name not in ("subprocess", "socket", "httpx", "requests"), f"{path}: {module}"
+            assert not module.startswith(("athena.tools", "athena.tui")), f"{path}: {module}"
+
+
+def test_domains_do_not_import_each_other():
+    domains = [entry for entry in (SRC / "domains").iterdir() if entry.is_dir()]
+    for domain in domains:
+        if domain.name == "__pycache__":
+            continue
+        for path in domain.rglob("*.py"):
+            for module in imported_modules(path):
+                if module.startswith("athena.domains."):
+                    assert module.split(".")[2] == domain.name, f"{path}: {module}"
