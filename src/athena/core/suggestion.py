@@ -1,7 +1,10 @@
 """What a tool can offer to do with a piece of text."""
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from athena.core.recipes import Recipe
 
 # Actions the TUI shell runs itself, without leaving the current page.
 OPEN_URL = "open_url"
@@ -22,3 +25,7 @@ class Suggestion:
     payload: str = ""
     preview: str = ""
     confidence: Literal["high", "low"] = "high"
+    # What a person can choose to run in the sandbox, on this file, instead of copying it.
+    # Empty means it's only for copying. See cli_assist.run_suggestion.
+    runs: tuple["Recipe", ...] = ()
+    run_file: str = ""

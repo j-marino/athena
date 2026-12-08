@@ -61,8 +61,8 @@ def skipped_subfolders(count: int, names: list[str] | None = None, alone: bool =
         "tip",
         "misc",
         f"{count} {noun}{_SKIPPED_TITLE}",
-        f"{lead}Only the files directly in this folder were scanned. Turn on Recursive (R) in "
-        "the TUI, or add --recursive on the command line, to scan inside subfolders too.",
+        "To scan inside them, add --recursive on the command line, or turn on Recursive (R) in "
+        f"the TUI. {lead}Only the files directly in this folder were scanned.",
     )
 
 

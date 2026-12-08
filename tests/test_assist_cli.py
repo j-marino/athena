@@ -1,0 +1,58 @@
+import io
+
+import pytest
+from rich.console import Console
+
+from athena import assist_cli
+from athena.core.suggestion import COPY, Suggestion
+from athena.core.terminal import Command
+
+
+@pytest.fixture
+def out(monkeypatch):
+    buffer = io.StringIO()
+    monkeypatch.setattr(assist_cli, "console", Console(file=buffer, width=100))
+    return buffer
+
+
+def idea(**options):
+    return Suggestion("assist", "An idea", COPY, "strings a.bin", "Why it helps.", **options)
+
+
+def test_each_command_starts_under_a_heavy_line(out):
+    assist_cli._print(Command("1", 0, "/tmp", "file a.bin"), [idea()])
+    assist_cli._print(Command("1", 2, "/tmp", "file b.bin"), [])
+    text = out.getvalue()
+    assert sum("=" * 30 in line for line in text.splitlines()) == 2
+    assert text.index("=" * 30) < text.index("$ file a.bin")
+    assert "$ file b.bin   exit 2" in text
+
+
+def test_ideas_are_separated_and_marked_when_they_can_run(out):
+    runnable = idea(runs=("a recipe",), run_file="/tmp/a.bin")
+    assist_cli._print(Command("1", 0, "/tmp", "file a.bin"), [idea(), runnable], True)
+    text = out.getvalue()
+    assert "-" * 30 in text
+    assert "[can run]" in text and "type its number" in text
+
+
+def test_only_a_typed_number_of_a_runnable_idea_runs(out, monkeypatch):
+    ran = []
+    monkeypatch.setattr(assist_cli, "_run", ran.append)
+    copy_only, runnable = idea(), idea(runs=("a recipe",), run_file="/tmp/a.bin")
+    for line in ("\n", "hello\n", "9\n", "0\n", "1\n"):
+        assist_cli._choose(line, [copy_only, runnable])
+    assert ran == []
+    assert "won't run that one" in out.getvalue()
+    assist_cli._choose("2\n", [copy_only, runnable])
+    assert ran == [runnable]
+
+
+def test_a_run_prints_what_was_found(out, monkeypatch):
+    from athena.core import cli_assist
+    from athena.core.findings import Finding
+
+    found = Finding("a", "output", "misc", "Strings", "Output:\nthe output")
+    monkeypatch.setattr(cli_assist, "run_suggestion", lambda item, stop: iter([found]))
+    assist_cli._run(idea(runs=("a recipe",), run_file="/tmp/a.bin"))
+    assert "the output" in out.getvalue()

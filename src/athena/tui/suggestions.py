@@ -4,13 +4,21 @@ from collections.abc import Callable
 
 from textual import on, work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
-from textual.widgets import Input, OptionList, Static
+from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option as ListOption
 
+from athena.core.cli_assist import TOOL as TERMINAL_ASSIST
 from athena.core.sanitize import sanitize
-from athena.core.suggestion import MAX_PREVIEW_LENGTH, Suggestion
-from athena.tui.pane import RunSuggestion, ToolPane
+from athena.core.suggestion import COPY, MAX_PREVIEW_LENGTH, Suggestion
+from athena.tui.pane import RunInSandbox, RunSuggestion, ToolPane
+
+RUN_NOTE = "Press Run, or x, to run it in the sandbox. Enter copies it."
+COPY_ONLY_NOTE = (
+    "Enter copies it. Athena won't run this one for you, because it needs more than the sandbox "
+    "allows, like the network, your own files or root."
+)
 
 
 def clean_preview(text: str) -> str:
@@ -25,19 +33,25 @@ class SuggestionList(Vertical):
     SuggestionList { height: 1fr; }
     SuggestionList OptionList { height: 1fr; border: none; padding: 0; }
     SuggestionList .suggestion-preview-box { height: 1fr; border-top: solid $primary; }
+    SuggestionList #suggestion-run { width: 100%; display: none; }
     """
+    BINDINGS = [Binding("x", "run", "Run", show=False)]
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self._suggestions: list[Suggestion] = []
+        self._current: Suggestion | None = None
 
     def compose(self) -> ComposeResult:
         yield OptionList(markup=False)
+        yield Button("Run in sandbox", id="suggestion-run", variant="success", compact=True)
         with VerticalScroll(classes="suggestion-preview-box"):
             yield Static("", classes="suggestion-preview", markup=False)
 
     def show(self, suggestions: list[Suggestion]) -> None:
         self._suggestions = suggestions
+        self._current = None
+        self.query_one("#suggestion-run", Button).display = False
         options = self.query_one(OptionList)
         options.clear_options()
         options.add_options(
@@ -53,7 +67,18 @@ class SuggestionList(Vertical):
         self.query_one(OptionList).focus()
 
     def _preview(self, suggestion: Suggestion) -> None:
-        self.query_one(".suggestion-preview", Static).update(clean_preview(suggestion.preview))
+        self._current = suggestion
+        self.query_one("#suggestion-run", Button).display = bool(suggestion.runs)
+        self.query_one(".suggestion-preview", Static).update(clean_preview(_described(suggestion)))
+
+    def action_run(self) -> None:
+        if self._current is not None and self._current.runs:
+            self.post_message(RunInSandbox(self._current))
+
+    @on(Button.Pressed, "#suggestion-run")
+    def _run_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.action_run()
 
     @on(OptionList.OptionHighlighted)
     def _highlighted(self, event: OptionList.OptionHighlighted) -> None:
@@ -70,7 +95,16 @@ class SuggestionList(Vertical):
 
 
 def _label(suggestion: Suggestion) -> str:
-    return f"Maybe: {suggestion.title}" if suggestion.confidence == "low" else suggestion.title
+    marked = f"{suggestion.title} [can run]" if suggestion.runs else suggestion.title
+    return f"Maybe: {marked}" if suggestion.confidence == "low" else marked
+
+
+def _described(suggestion: Suggestion) -> str:
+    """The preview. For a command from the assistant, you also see exactly what it is first."""
+    if suggestion.tool != TERMINAL_ASSIST or suggestion.action != COPY:
+        return suggestion.preview
+    note = RUN_NOTE if suggestion.runs else COPY_ONLY_NOTE
+    return f"{suggestion.preview}\n\n{note}\n\n{suggestion.payload}"
 
 
 class TextAnalysisPane(ToolPane):

@@ -7,7 +7,7 @@ from rich.console import Console
 from rich.text import Text
 
 from athena.core.recipe_scan import RecipeScanError, collect
-from athena.core.report import print_findings, print_json
+from athena.core.report import DetailsOption, print_findings, print_json
 from athena.tools.steg.scan import StegError, analyze_path
 
 EXAMPLES = """\
@@ -41,6 +41,7 @@ def analyze(
     no_recipes: Annotated[
         bool, typer.Option("--no-recipes", help="Only Athena's own checks, without the recipes.")
     ] = False,
+    details: DetailsOption = False,
 ) -> None:
     """Read media for hidden data.
 
@@ -56,4 +57,4 @@ def analyze(
     if as_json:
         print_json(console, findings)
         return
-    print_findings(console, findings, "No media files found.")
+    print_findings(console, findings, "No media files found.", details=details)

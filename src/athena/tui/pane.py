@@ -14,6 +14,14 @@ class RunSuggestion(Message):
         self.suggestion = suggestion
 
 
+class RunInSandbox(Message):
+    """A person pressed Run on a suggestion, to run it in the sandbox."""
+
+    def __init__(self, suggestion: Suggestion) -> None:
+        super().__init__()
+        self.suggestion = suggestion
+
+
 class ShareText(Message):
     """Offers text to the assistant, as if it had been copied."""
 

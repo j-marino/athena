@@ -17,8 +17,8 @@ from athena.core.clipboard import ClipboardChange, ClipboardError, watch_clipboa
 from athena.core.disclaimer import DISCLAIMER
 from athena.core.registry import Discovery, discover
 from athena.core.suggestion import COPY, OPEN_URL, Suggestion
-from athena.tui.assistant import WAITING_MESSAGE, AssistantPanel
-from athena.tui.pane import RunSuggestion, ShareText, ToolPane
+from athena.tui.assistant import WAITING_MESSAGE, AssistantPanel, RunDialog
+from athena.tui.pane import RunInSandbox, RunSuggestion, ShareText, ToolPane
 from athena.tui.themes import ThemeDialog, apply_saved_theme
 from athena.tui.welcome import WelcomePane
 from athena.tui.widgets import PromptDialog
@@ -321,6 +321,10 @@ class AthenaApp(App[None]):
                 await self._send_to_tool(suggestion)
         except (browser.BrowserError, ClipboardError) as exc:
             panel.show_status(str(exc))
+
+    @on(RunInSandbox)
+    def _run_in_sandbox(self, event: RunInSandbox) -> None:
+        self.push_screen(RunDialog(event.suggestion))
 
     async def _send_to_tool(self, suggestion: Suggestion) -> None:
         names = list(self._panes)

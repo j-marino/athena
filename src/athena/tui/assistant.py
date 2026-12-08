@@ -1,9 +1,16 @@
 """The assistant: a panel beside the current tool that reacts to what you copy."""
 
-from textual.app import ComposeResult
-from textual.containers import Vertical
-from textual.widgets import Static
+import threading
 
+from textual import work
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Label, Static
+
+from athena.core import cli_assist
+from athena.core.findings import KIND_LABELS, Finding
 from athena.core.sanitize import sanitize
 from athena.core.suggestion import Suggestion
 from athena.tui.suggestions import SuggestionList
@@ -48,3 +55,60 @@ class AssistantPanel(Vertical):
 
     def focus_list(self) -> None:
         self.query_one("#assistant-suggestions", SuggestionList).focus_list()
+
+
+class RunDialog(ModalScreen[None]):
+    """Runs a suggestion in the sandbox and shows what it printed. Esc stops it and closes."""
+
+    DEFAULT_CSS = """
+    RunDialog { align: center middle; }
+    RunDialog > Vertical {
+        width: 90%; height: 85%; padding: 0 1; border: round $accent; background: $surface;
+    }
+    RunDialog #run-box { height: 1fr; border: round $primary; padding: 0 1; }
+    RunDialog #run-status { height: auto; color: $text-muted; }
+    """
+    BINDINGS = [Binding("escape", "close", "Close")]
+
+    def __init__(self, suggestion: Suggestion) -> None:
+        super().__init__()
+        self._suggestion = suggestion
+        self._stop = threading.Event()
+        self._lines: list[str] = []
+
+    def compose(self) -> ComposeResult:
+        with Vertical() as box:
+            box.border_title = sanitize(self._suggestion.title)
+            with VerticalScroll(id="run-box"):
+                yield Static("", id="run-output", markup=False)
+            yield Label(
+                "Running in the sandbox: no network, no access to your files. Esc stops it.",
+                id="run-status",
+                markup=False,
+            )
+
+    def on_mount(self) -> None:
+        self._run()
+
+    def on_unmount(self) -> None:
+        self._stop.set()
+
+    @work(thread=True, exclusive=True)
+    def _run(self) -> None:
+        for finding in cli_assist.run_suggestion(self._suggestion, self._stop):
+            self.app.call_from_thread(self._add, finding)
+        if not self._stop.is_set():
+            self.app.call_from_thread(self._finished)
+
+    def _add(self, finding: Finding) -> None:
+        label = f"[{KIND_LABELS[finding.kind]}]"
+        self._lines += [f"{label} {sanitize(finding.title)}", sanitize(finding.detail), ""]
+        self._lines += [f"Saved: {sanitize(path)}" for path in finding.files[:10]]
+        self.query_one("#run-output", Static).update("\n".join(self._lines))
+
+    def _finished(self) -> None:
+        self.query_one("#run-status", Label).update("Finished. Esc closes.")
+
+    def action_close(self) -> None:
+        self._stop.set()
+        self.dismiss(None)

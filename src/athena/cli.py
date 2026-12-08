@@ -15,7 +15,7 @@ shows how it found them, and suggests what to try next. Challenge files are neve
 
 Start here:
 athena                       open the TUI: arrow keys and Enter to choose a tool, q quits
-athena ctf analyze FOLDER    scan a challenge, then read 'Next steps' at the top
+athena ctf analyze FOLDER    scan a challenge and get a short summary
 athena ctf open FOLDER       the same, in the TUI with the assistant on
 athena explain               short lessons on CTF techniques, like magic bytes or RSA
 
