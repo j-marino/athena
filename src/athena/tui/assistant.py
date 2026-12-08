@@ -48,7 +48,7 @@ class AssistantPanel(Vertical):
             cleaned = cleaned[:MAX_SHOWN] + "..."
         self.query_one("#assistant-text", Static).update(f"{source}: {cleaned}")
         self.query_one("#assistant-suggestions", SuggestionList).show(suggestions)
-        self.show_status("" if suggestions else "No suggestions for this.")
+        self.show_status("" if suggestions else "No new suggestions for this.")
 
     def show_status(self, message: str) -> None:
         self.query_one("#assistant-status", Static).update(message)

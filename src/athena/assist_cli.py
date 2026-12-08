@@ -13,6 +13,7 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.padding import Padding
 from rich.text import Text
 
 from athena.core import cli_assist, terminal
@@ -25,6 +26,7 @@ from athena.core.suggestion import COPY, Suggestion
 console = Console()
 err_console = Console(stderr=True)
 POLL_SECONDS = 0.3
+MAX_SCRIPT_LINES = 6
 ShellArgument = Annotated[
     str | None, typer.Argument(help="zsh, bash or fish. Default: your login shell.")
 ]
@@ -188,7 +190,7 @@ def _print(
         line.append(f"   exit {command.exit_code}", style="bold red")
     console.print(line)
     if not suggestions:
-        console.print(Text("  No ideas for this one.", style="dim"))
+        console.print(Text("  No new ideas.", style="dim"))
     for number, item in enumerate(suggestions, 1):
         if number > 1:
             console.rule(style="dim", characters="-")
@@ -198,25 +200,47 @@ def _print(
             title.append("  [can run]", style="green")
         console.print(title)
         if item.preview:
-            console.print(Text(f"     {sanitize(item.preview)}", style="dim"))
-        if item.action == cli_assist.SAVE_RECIPE:
-            console.print(Text("     Save it with 'athena recipes new', or from the TUI:", "dim"))
-        for script_line in sanitize(item.payload).splitlines():
-            console.print(Text(f"     {script_line}", style="cyan"), soft_wrap=True)
+            console.print(Padding(Text(sanitize(item.preview), style="dim"), (0, 0, 0, 5)))
+        _print_payload(item, number, can_choose)
+    hints = []
     if can_choose and any(item.runs for item in suggestions):
+        hints.append("Type a number to run an idea marked [can run] in the sandbox.")
+    if can_choose and any(_is_long(item) for item in suggestions):
+        hints.append("Type s and a number, like s1, to read a whole script.")
+    if hints:
         console.print()
-        console.print(
-            Text(
-                "To run an idea marked [can run] in the sandbox, type its number and press Enter.",
-                style="green",
-            )
-        )
+        console.print(Text(" ".join(hints), style="green"))
+
+
+def _is_long(item: Suggestion) -> bool:
+    return len(item.payload.splitlines()) > MAX_SCRIPT_LINES
+
+
+def _print_payload(item: Suggestion, number: int, can_choose: bool) -> None:
+    """The command. A long script becomes what it does, since it would bury the next command.
+
+    When the output isn't being read by a person who can ask for more, all of it is printed.
+    """
+    lines = sanitize(item.payload).splitlines()
+    if can_choose and _is_long(item):
+        steps = ", ".join(sanitize(recipe.title) for recipe in item.runs)
+        if steps:
+            console.print(Padding(Text(f"Runs: {steps}", style="cyan"), (0, 0, 0, 5)))
+        console.print(Text(f"     {len(lines)} lines. Type s{number} to read it.", style="dim"))
+        return
+    for script_line in lines:
+        console.print(Text(f"     {script_line}", style="cyan"), soft_wrap=True)
 
 
 def _choose(line: str, suggestions: list[Suggestion]) -> None:
     """Run the idea whose number was typed. This is the only thing here that runs anything."""
     choice = line.strip()
     if not choice:
+        return
+    show = choice[:1].casefold() == "s" and choice[1:].isdecimal()
+    if show and 1 <= int(choice[1:]) <= len(suggestions):
+        for script_line in sanitize(suggestions[int(choice[1:]) - 1].payload).splitlines():
+            console.print(Text(script_line, style="cyan"), soft_wrap=True)
         return
     if not choice.isdecimal() or not 1 <= int(choice) <= len(suggestions):
         console.print(Text(f"There's no idea numbered {sanitize(choice)}.", style="yellow"))

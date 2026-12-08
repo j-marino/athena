@@ -26,36 +26,14 @@ from athena.core.suggestion import COPY, Suggestion
 from athena.core.terminal import Command
 
 TOOL = "assist"
-SAVE_RECIPE = "save_recipe"
 MAX_FILES = 3
-MAX_SUGGESTIONS = 8
+# Few enough to read while you work. The most specific ideas are added first.
+MAX_SUGGESTIONS = 3
+# An idea isn't offered again until this many other ideas have been shown in that terminal.
+REMEMBERED_IDEAS = 30
 MAX_LISTED = 200
 RECIPE_SECTIONS = ("ctf", "steg")
 _GLOB = re.compile(r"[*?\[]")
-# Commands that only look at things, or are Athena, which don't belong in a recipe of your steps.
-_NOT_STEPS = {
-    "athena",
-    "cat",
-    "less",
-    "more",
-    "head",
-    "tail",
-    "ls",
-    "cd",
-    "vim",
-    "vi",
-    "nano",
-    "echo",
-    "rm",
-    "cp",
-    "mv",
-    "clear",
-    "man",
-    "open",
-    "xdg-open",
-    "code",
-    "history",
-}
 _EXTRACTORS = {"unzip", "7z", "7za", "tar", "binwalk", "foremost", "gunzip", "bunzip2", "unxz"}
 _WRAPPERS = {"sudo", "doas", "time", "nice", "nohup", "command", "builtin", "exec", "env"}
 # Where to get common CTF tools on Fedora, for when a command isn't found.
@@ -90,21 +68,37 @@ PACKAGES = {
 
 @dataclass
 class Session:
-    """What the assistant remembers between commands: your recent commands, per terminal."""
+    """What the assistant remembers, per terminal, so it doesn't keep saying the same thing."""
 
-    recent: dict[str, deque[Command]] = field(default_factory=dict)
+    ran: dict[str, dict[Path, set[str]]] = field(default_factory=dict)
+    shown: dict[str, deque[tuple[str, str]]] = field(default_factory=dict)
 
-    def add(self, command: Command) -> list[Command]:
-        history = self.recent.setdefault(command.shell, deque(maxlen=20))
-        history.append(command)
-        return list(history)
+    def note_run(self, command: Command, program: str, files: list[Path]) -> set[str]:
+        """Record what ran on these files, and return every program used on them so far."""
+        by_file = self.ran.setdefault(command.shell, {})
+        used: set[str] = set()
+        for file in files:
+            by_file.setdefault(file, set()).add(program)
+            used |= by_file[file]
+        return used
+
+    def only_new(self, command: Command, ideas: list[Suggestion]) -> list[Suggestion]:
+        shown = self.shown.setdefault(command.shell, deque(maxlen=REMEMBERED_IDEAS))
+        fresh = [idea for idea in ideas if _idea_key(idea) not in shown]
+        fresh = fresh[:MAX_SUGGESTIONS]
+        shown.extend(_idea_key(idea) for idea in fresh)
+        return fresh
+
+
+def _idea_key(idea: Suggestion) -> tuple[str, str]:
+    """Its title and first line. A script changes as you work, but it's still the same idea."""
+    return idea.title, (idea.payload.splitlines() or [""])[0]
 
 
 def suggest(command: Command, session: Session | None = None) -> list[Suggestion]:
     words = _words(command.text)
     if not words:
         return []
-    history = session.add(command) if session else [command]
     program = Path(words[0]).name
     found: list[Suggestion] = []
     if command.exit_code == 127 or (command.failed and shutil.which(program) is None):
@@ -113,17 +107,34 @@ def suggest(command: Command, session: Session | None = None) -> list[Suggestion
     if handler:
         found += handler(command, words)
     files = _files(command, words)
+    used = session.note_run(command, program, files) if session else {program}
     found += _mismatches(files if program not in ("ls", "cd") else _folder_files(command), command)
-    if program in _EXTRACTORS and not command.failed:
+    if _extracts(program, words) and not command.failed:
         found += _extracted(command, words)
     worth = [file for file in files if not file.name.casefold().startswith("readme")]
     for file in worth[:MAX_FILES]:
-        found += _about_file(file, program, command.folder)
-    found += _from_history(history, command)
+        found += _about_file(file, used, command.folder)
     unique: dict[str, Suggestion] = {}
     for item in found:
         unique.setdefault(item.payload or item.title, item)
-    return list(unique.values())[:MAX_SUGGESTIONS]
+    ideas = sorted(unique.values(), key=lambda item: item.confidence == "low")
+    return session.only_new(command, ideas) if session else ideas[:MAX_SUGGESTIONS]
+
+
+def _extracts(program: str, words: list[str]) -> bool:
+    """Whether it wrote files out, rather than only listing or looking for them."""
+    if program not in _EXTRACTORS:
+        return False
+    options = words[1:]
+    if program == "binwalk":
+        return any(w in ("-e", "--extract", "-eM", "-Me") for w in options)
+    if program == "unzip":
+        return "-l" not in options and "-t" not in options
+    if program == "tar":
+        return bool(options) and "x" in options[0] or "--extract" in options
+    if program in ("7z", "7za"):
+        return bool(options) and options[0] in ("x", "e")
+    return True
 
 
 def _offer(
@@ -622,7 +633,7 @@ def _extracted(command: Command, words: list[str]) -> list[Suggestion]:
     ]
 
 
-def _about_file(file: Path, program: str, folder: str = "") -> list[Suggestion]:
+def _about_file(file: Path, used: set[str], folder: str = "") -> list[Suggestion]:
     kinds = _kinds(file)
     if not kinds:
         return []
@@ -630,7 +641,9 @@ def _about_file(file: Path, program: str, folder: str = "") -> list[Suggestion]:
     usable: dict[str, recipes.Recipe] = {}
     for name in RECIPE_SECTIONS:
         for recipe in recipes.load_section(name).enabled():
-            if recipe.applies_to(kinds) and not recipe.missing_programs():
+            # Tools you've already used on this file have nothing new to tell you.
+            fresh = not set(recipe.needs) & used
+            if fresh and recipe.applies_to(kinds) and not recipe.missing_programs():
                 if recipe.when and not recipe.missing_wordlists() and recipe.name != "flags":
                     # The same recipe in both sections is only added once.
                     script = recipe.script_for_you(file)
@@ -653,7 +666,7 @@ def _about_file(file: Path, program: str, folder: str = "") -> list[Suggestion]:
                 file=file,
             )
         )
-    if program != "athena":
+    if "athena" not in used:
         found.append(
             _offer(
                 f"Analyse {file.name} with Athena",
@@ -664,55 +677,6 @@ def _about_file(file: Path, program: str, folder: str = "") -> list[Suggestion]:
             )
         )
     return found
-
-
-# ---- from your recent commands
-
-
-def _from_history(history: list[Command], latest: Command) -> list[Suggestion]:
-    """Offer to turn the last few successful commands on one file into a recipe."""
-    latest_words = _words(latest.text)
-    files = _files(latest, latest_words)
-    if not files or latest.failed or not latest_words or Path(latest_words[0]).name in _NOT_STEPS:
-        return []
-    target = files[0]
-    steps = []
-    for command in history:
-        if command.failed:
-            continue
-        words = _words(command.text)
-        if not words or Path(words[0]).name in _NOT_STEPS:
-            continue
-        if target in _files(command, words):
-            line = command.text
-            for form in {str(target), target.name, _q(str(target)), _q(target.name)}:
-                line = line.replace(form, "{file}")
-            if "{file}" in line and line not in steps:
-                steps.append(line)
-    if len(steps) < 2:
-        return []
-    kinds = sorted(_kinds(target) & _MAIN_KINDS)
-    recipe = "\n".join(
-        [
-            f"# athena: title = My steps for {', '.join(kinds) or 'files like this'}",
-            "# athena: about = Made from commands you ran. Edit it to suit.",
-            *steps,
-        ]
-    )
-    try:
-        recipes.parse(recipe, Path("mine.sh"), "ctf", builtin=False)
-    except recipes.RecipeError:
-        return []
-    return [
-        Suggestion(
-            TOOL,
-            f"Save your last {len(steps)} steps as a recipe",
-            SAVE_RECIPE,
-            recipe,
-            "Athena will run them on every matching file in future scans, in its sandbox.",
-            "low",
-        )
-    ]
 
 
 _MAIN_KINDS = {"jpeg", "png", "gif", "bmp", "wav", "mp3", "mp4", "zip", "elf", "pdf", "pcap"}

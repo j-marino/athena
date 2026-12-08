@@ -4,14 +4,32 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from typer.testing import CliRunner
 
+import athena
 from athena.cli import build_app
-from athena.core import browser, learning, next_steps, progress, sandbox, writeup
+from athena.core import (
+    browser,
+    learning,
+    next_steps,
+    progress,
+    recipe_scan,
+    recipes,
+    sandbox,
+    writeup,
+)
 from athena.core.findings import Finding
 from athena.core.registry import discover
 from athena.tools.ctf import brief, reversing
 from athena.tools.ctf.scan import analyze_path
+
+
+def _shipped_recipe(section, name):
+    """Tests start with no recipes, so this reads the real one that ships with Athena."""
+    file = Path(athena.__file__).parent / "recipes" / section / f"{name}.sh"
+    return recipes.parse(file.read_text(), file, section)
+
 
 needs_sandbox = pytest.mark.skipif(not sandbox.available(), reason="needs bubblewrap")
 
@@ -188,3 +206,34 @@ def test_only_images_athena_saved_are_opened(tmp_path, monkeypatch):
         with pytest.raises(browser.BrowserError):
             browser.open_image(bad, root)
     assert opened == [["xdg-open", str((root / "a.png").resolve())]]
+
+
+@pytest.mark.skipif(
+    not sandbox.available() or shutil.which("magick") is None, reason="needs magick and bubblewrap"
+)
+@pytest.mark.parametrize("section", ["ctf", "steg"])
+def test_a_pattern_in_every_channel_is_noticed(tmp_path, section):
+    """All three planes hold the same picture, so comparing them with each other can't find it."""
+    target = tmp_path / "hidden.png"
+    image = Image.effect_noise((400, 400), 90).convert("RGB")
+    pixels = image.load()
+    for y in range(400):
+        for x in range(400):
+            bit = (x // 8 + y // 8) % 2
+            pixels[x, y] = tuple((value & ~1) | bit for value in pixels[x, y])
+    image.save(target)
+    recipe = _shipped_recipe(section, "bitplanes")
+    found = list(recipe_scan.run_one(section, recipe, target))
+    assert any(f.title == "One bit plane holds a picture or text, not noise" for f in found)
+
+
+@pytest.mark.skipif(
+    not sandbox.available() or shutil.which("magick") is None, reason="needs magick and bubblewrap"
+)
+def test_a_plain_noisy_photo_has_no_pattern(tmp_path):
+    target = tmp_path / "noise.png"
+    width, height = 300, 300
+    Image.frombytes("RGB", (width, height), os.urandom(width * height * 3)).save(target)
+    recipe = _shipped_recipe("steg", "bitplanes")
+    found = list(recipe_scan.run_one("steg", recipe, target))
+    assert not any("One bit plane" in f.title for f in found)
