@@ -59,21 +59,6 @@ def test_files_get_a_script_from_your_recipes(tmp_path, monkeypatch):
     assert analyse.payload == "athena ctf analyze pic.png"
 
 
-def test_your_steps_on_a_file_can_become_a_recipe(tmp_path):
-    (tmp_path / "a.bin").write_bytes(b"\x00binary")
-    session = cli_assist.Session()
-    run("file a.bin", folder=str(tmp_path), session=session)
-    run("xxd a.bin | head", folder=str(tmp_path), session=session)
-    items = run("strings -n 8 a.bin", folder=str(tmp_path), session=session)
-    [save] = [item for item in items if item.action == cli_assist.SAVE_RECIPE]
-    assert save.payload.splitlines()[2:] == [
-        "file {file}",
-        "xxd {file} | head",
-        "strings -n 8 {file}",
-    ]
-    recipes.parse(save.payload, tmp_path / "mine.sh", "ctf", builtin=False)
-
-
 def test_globs_and_mismatched_names_are_noticed(tmp_path):
     (tmp_path / "photo.jpg").write_bytes(b"PK\x03\x04" + b"\x00" * 40)
     (tmp_path / "README.txt").write_text("hi")
@@ -97,17 +82,6 @@ def test_a_failed_steghide_offers_words_from_the_challenge(tmp_path):
     items = run("steghide extract -sf pebble.jpg", 1, folder=str(tmp_path))
     guesses = next(i for i in items if i.title.startswith("Try words from the challenge"))
     assert "pebble" in guesses.payload and "Whiskers" in guesses.payload
-
-
-def test_viewing_commands_and_athena_are_left_out_of_recipes(tmp_path):
-    (tmp_path / "a.bin").write_bytes(b"\x00binary")
-    session = cli_assist.Session()
-    run("cat a.bin", folder=str(tmp_path), session=session)
-    run("athena ctf analyze a.bin", folder=str(tmp_path), session=session)
-    run("xxd a.bin", folder=str(tmp_path), session=session)
-    items = run("strings a.bin", folder=str(tmp_path), session=session)
-    [save] = [item for item in items if item.action == cli_assist.SAVE_RECIPE]
-    assert save.payload.splitlines()[2:] == ["xxd {file}", "strings {file}"]
 
 
 def suggest_for(text, folder, code=0):
@@ -191,3 +165,46 @@ def test_without_bubblewrap_nothing_runs(tmp_path, monkeypatch):
 def test_a_script_that_runs_the_file_is_refused():
     with pytest.raises(recipes.RecipeError):
         cli_assist._script("bad", "Bad", "bash {file}")
+
+
+def test_an_idea_is_not_repeated_in_the_same_terminal(tmp_path):
+    (tmp_path / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+    session = cli_assist.Session()
+    first = run("file a.png", folder=str(tmp_path), session=session)
+    assert first
+    again = run("file a.png", folder=str(tmp_path), session=session)
+    assert not set(titles(first)) & set(titles(again))
+
+
+def test_no_more_than_a_few_ideas_for_one_command(tmp_path):
+    (tmp_path / "a.bin").write_bytes(b"\x00binary")
+    items = run("strings a.bin", folder=str(tmp_path), session=cli_assist.Session())
+    assert len(items) <= cli_assist.MAX_SUGGESTIONS
+
+
+def test_tools_you_already_used_leave_the_script(tmp_path):
+    (tmp_path / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+    session = cli_assist.Session()
+    run("binwalk a.png", folder="/nowhere", session=session)
+    [script] = [
+        item
+        for item in run("binwalk a.png", folder=str(tmp_path), session=session)
+        if item.title.startswith("A script")
+    ] or [None]
+    assert script is None or "binwalk" not in script.payload
+
+
+def test_only_looking_inside_is_not_extracting(tmp_path):
+    (tmp_path / "a.zip").write_bytes(b"PK\x03\x04" + b"0" * 64)
+    for text in ("binwalk a.zip", "unzip -l a.zip", "tar -tf a.zip", "7z l a.zip"):
+        assert "Analyse what came out" not in titles(run(text, folder=str(tmp_path)))
+    assert "Analyse what came out" in titles(run("binwalk -e a.zip", folder=str(tmp_path)))
+
+
+def test_your_steps_are_no_longer_offered_as_a_recipe(tmp_path):
+    (tmp_path / "a.bin").write_bytes(b"\x00binary")
+    session = cli_assist.Session()
+    for text in ("file a.bin", "xxd a.bin", "strings a.bin"):
+        assert not [
+            i for i in run(text, folder=str(tmp_path), session=session) if "recipe" in i.title
+        ]

@@ -101,7 +101,8 @@ def findings(brief: Brief, prefix_given: str) -> list[Finding]:
                 "misc",
                 f"Using the flag format {brief.prefix}{{...}} from {source}",
                 f"The description gives the flag format ({how}), so Athena looks for flags that "
-                f"start with {brief.prefix}{{. Set a flag prefix yourself to change it.",
+                f"start with {brief.prefix}{{. If that's wrong, change it: add --flag-prefix "
+                "PREFIX on the command line, or set the flag prefix on this page in the TUI.",
             )
         )
     for hint in hint_topics(brief.text):

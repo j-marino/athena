@@ -11,9 +11,9 @@ from athena.core.flags import is_placeholder_flag
 TITLE = "Next steps"
 HINT_PREFIX = "The description hints"
 MAX_STEPS = 5
-# One cause can produce many similar clues, like every line a commit removed. Showing a few of
+# One cause can produce many similar clues, like every line a commit removed. Showing one of
 # each kind leaves room for the other things worth trying.
-MAX_STEPS_PER_FAMILY = 2
+MAX_STEPS_PER_FAMILY = 1
 # The flag format a challenge states, as the CTF tool reports it.
 _FORMAT_TITLE = re.compile(r"^Using the flag format (\S+?)\{\.\.\.\} from (.+)$")
 # Clues worth doing first, with how much. Anything else counts by its kind.
@@ -55,6 +55,11 @@ def plan(findings: list[Finding]) -> Plan:
         match = _FORMAT_TITLE.match(finding.title)
         if match:
             wanted, source = match[1], match[2]
+            # The format was worked out from an example flag, so that same flag is the example.
+            if "example flag" in finding.detail:
+                shown = [f for f in real if f.path == source and f.title.startswith(f"{wanted}{{")]
+                examples += shown
+                real = [f for f in real if f not in shown]
             break
     flags = sorted(real, key=lambda f: not f.title.startswith(f"{wanted}{{")) if wanted else real
     ranked = sorted(
@@ -64,9 +69,12 @@ def plan(findings: list[Finding]) -> Plan:
     )
     steps: list[Finding] = []
     seen: dict[str, int] = {}
+    titles: set[str] = set()
     for finding in ranked:
-        if _covered(finding, flags):
+        # The same clue on several files, like copies of one file, is one thing to try.
+        if _covered(finding, flags) or finding.title in titles:
             continue
+        titles.add(finding.title)
         family_name = family(finding.title)
         if seen.get(family_name, 0) < MAX_STEPS_PER_FAMILY and len(steps) < MAX_STEPS:
             seen[family_name] = seen.get(family_name, 0) + 1

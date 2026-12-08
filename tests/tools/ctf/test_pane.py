@@ -223,7 +223,7 @@ def test_cli_text_marks_tools_that_are_not_installed(tmp_path):
     from PIL import Image
 
     Image.new("RGB", (2, 2)).save(tmp_path / "a.png")
-    result = runner.invoke(APP, ["ctf", "analyze", str(tmp_path / "a.png")])
+    result = runner.invoke(APP, ["ctf", "analyze", str(tmp_path / "a.png"), "--details"])
     assert "exiftool" in result.stdout
 
 

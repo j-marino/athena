@@ -21,7 +21,6 @@ from athena.tui.assistant import WAITING_MESSAGE, AssistantPanel, RunDialog
 from athena.tui.pane import RunInSandbox, RunSuggestion, ShareText, ToolPane
 from athena.tui.themes import ThemeDialog, apply_saved_theme
 from athena.tui.welcome import WelcomePane
-from athena.tui.widgets import PromptDialog
 
 SIDEBAR_WIDTH = 24
 SPACE_KEYS = ("space", "shift+space")
@@ -257,31 +256,6 @@ class AthenaApp(App[None]):
         if panel.display:
             panel.show_status(message)
 
-    def _save_recipe(self, text: str) -> None:
-        def answered(name: str | None) -> None:
-            if not name:
-                return
-            section, _, recipe = name.strip().rpartition("/")
-            section = section or "ctf"
-            panel = self.query_one("#assistant", AssistantPanel)
-            if not recipes.valid_section_name(section) or not recipes.valid_recipe_name(recipe):
-                panel.show_status("Use section/name, like ctf/my-steps.")
-                return
-            file = recipes.user_dir() / section / f"{recipe}{recipes.SUFFIX}"
-            if file.exists():
-                panel.show_status(f"{file} already exists, so it wasn't changed.")
-                return
-            try:
-                recipes.parse(text, file, section, builtin=False)
-                file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_text(text + "\n", encoding="utf-8")
-            except (recipes.RecipeError, OSError) as exc:
-                panel.show_status(f"Couldn't save it: {exc}")
-                return
-            panel.show_status(f"Saved {file}. Press r on its page to edit it.")
-
-        self.push_screen(PromptDialog("Save the recipe as section/name:", "ctf/my-steps"), answered)
-
     async def _analyze(self, text: str, source: str) -> None:
         suggestions = await asyncio.to_thread(self._collect_suggestions, text)
         panel = self.query_one("#assistant", AssistantPanel)
@@ -312,8 +286,6 @@ class AthenaApp(App[None]):
             if suggestion.action == OPEN_URL:
                 self._opener(suggestion.payload)
                 panel.show_status("Opened in your browser.")
-            elif suggestion.action == cli_assist.SAVE_RECIPE:
-                self._save_recipe(suggestion.payload)
             elif suggestion.action == COPY:
                 self._copier(suggestion.payload)
                 panel.show_status("Copied.")

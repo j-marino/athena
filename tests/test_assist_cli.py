@@ -33,7 +33,7 @@ def test_ideas_are_separated_and_marked_when_they_can_run(out):
     assist_cli._print(Command("1", 0, "/tmp", "file a.bin"), [idea(), runnable], True)
     text = out.getvalue()
     assert "-" * 30 in text
-    assert "[can run]" in text and "type its number" in text
+    assert "[can run]" in text and "Type a number" in text
 
 
 def test_only_a_typed_number_of_a_runnable_idea_runs(out, monkeypatch):
@@ -56,3 +56,17 @@ def test_a_run_prints_what_was_found(out, monkeypatch):
     monkeypatch.setattr(cli_assist, "run_suggestion", lambda item, stop: iter([found]))
     assist_cli._run(idea(runs=("a recipe",), run_file="/tmp/a.bin"))
     assert "the output" in out.getvalue()
+
+
+def test_a_long_script_is_shortened_until_you_ask_for_it(out):
+    long = Suggestion("assist", "A script", COPY, "\n".join(f"line{n}" for n in range(40)), "Why.")
+    assist_cli._print(Command("1", 0, "/tmp", "file a.bin"), [long], True)
+    assert "line30" not in out.getvalue() and "Type s1" in out.getvalue()
+    assist_cli._choose("s1\n", [long])
+    assert "line30" in out.getvalue()
+
+
+def test_piped_output_keeps_the_whole_script(out):
+    long = Suggestion("assist", "A script", COPY, "\n".join(f"line{n}" for n in range(40)), "Why.")
+    assist_cli._print(Command("1", 0, "/tmp", "file a.bin"), [long], False)
+    assert "line30" in out.getvalue()

@@ -21,10 +21,11 @@ from athena.core.findings import Finding, command_is_available
 from athena.core.learning import resources_for
 from athena.core.sanitize import sanitize
 
-MAX_FLAGS = 8
+MAX_FLAGS = 5
+MAX_EXAMPLES = 4
 MAX_LINES = 6
 MAX_COMMAND = 160
-MAX_LEARN = 3
+MAX_LEARN = 2
 DetailsOption = Annotated[
     bool,
     typer.Option("--details", help="Show every explanation, command and link, not the summary."),
@@ -113,18 +114,28 @@ def _print_flags(console: Console, plan: next_steps.Plan, findings: list[Finding
     if plan.flag_format:
         source = sanitize(plan.format_source)
         _note(console, f"The flag format is {sanitize(plan.flag_format)}{{...}}, from {source}.")
-    for flag in plan.flags[:MAX_FLAGS]:
-        fits = not plan.flag_format or flag.title.startswith(f"{plan.flag_format}{{")
-        _exact(console, sanitize(flag.title), 2, _FLAG if fits else _MAYBE_FLAG)
+        _note(console, "Wrong format? Change it with --flag-prefix PREFIX.")
+    wanted = f"{plan.flag_format}{{"
+    fitting = [f for f in plan.flags if not plan.flag_format or f.title.startswith(wanted)]
+    for flag in fitting[:MAX_FLAGS]:
+        _exact(console, sanitize(flag.title), 2, _FLAG)
         where = f"{flag.path}: " if flag.path else ""
         _note(console, f"{where}{next_steps.route(flag, findings)}", 4)
-    if len(plan.flags) > MAX_FLAGS:
-        _note(console, f"And {len(plan.flags) - MAX_FLAGS} more.")
-    if plan.examples:
-        shown = "  ".join(sanitize(f.title) for f in plan.examples[:MAX_FLAGS])
-        _note(console, f"Probably just examples, not real flags: {shown}")
+    if len(fitting) > MAX_FLAGS:
+        _note(console, f"And {len(fitting) - MAX_FLAGS} more. Add --details to see them.")
+    _print_flag_list(console, "Not in that format", [f for f in plan.flags if f not in fitting])
+    _print_flag_list(console, "Probably just examples, not real flags", plan.examples)
     if plan.flags:
         _note(console, "Check a flag before you submit it.")
+
+
+def _print_flag_list(console: Console, label: str, flags: list[Finding]) -> None:
+    """Weaker candidates on one line, each once, however many files they turned up in."""
+    names = list(dict.fromkeys(sanitize(flag.title) for flag in flags))
+    if names:
+        more = len(names) - MAX_EXAMPLES
+        extra = f"  and {more} more" if more > 0 else ""
+        _note(console, f"{label}: {'  '.join(names[:MAX_EXAMPLES])}{extra}")
 
 
 def _print_steps(console: Console, steps: list[Finding]) -> None:
@@ -142,8 +153,6 @@ def _print_steps(console: Console, steps: list[Finding]) -> None:
         command = sanitize(finding.commands[0]) if finding.commands else ""
         if command and "\n" not in command and len(command) <= MAX_COMMAND:
             _exact(console, f"$ {command}", 5, _COMMAND)
-        elif command:
-            _note(console, "It has a longer script to try: add --details to see it.", 5)
 
 
 def _print_others(console: Console, findings: list[Finding], plan: next_steps.Plan) -> None:
@@ -155,7 +164,7 @@ def _print_others(console: Console, findings: list[Finding], plan: next_steps.Pl
         for f in findings
         if f.kind == "tip" and f not in plan.steps and "Using the flag format" not in f.title
     ]
-    _bullets(console, "Ideas", "blue", [_one_line(f) for f in tips])
+    _bullets(console, "Ideas", "blue", _same_title_once(tips))
     warnings = [f for f in findings if f.kind == "warning"]
     _bullets(console, "Limits", "yellow", [_one_line(f) for f in warnings], _WARNING)
     ran = sorted({sanitize(f.title) for f in findings if f.kind == "output"})
@@ -164,8 +173,23 @@ def _print_others(console: Console, findings: list[Finding], plan: next_steps.Pl
         _heading(console, "Tools Athena ran", "blue")
         if ran:
             _note(console, f"{', '.join(ran)}. Add --details to read their output.")
-        for path in saved[:10]:
-            _exact(console, f"Saved: {sanitize(path)}", 2, "green")
+        for line in _saved_lines(saved):
+            _exact(console, line, 2, "green")
+
+
+def _saved_lines(saved: list[str]) -> list[str]:
+    """One line per folder, since a recipe can save many files that are looked at together."""
+    folders: dict[str, list[str]] = {}
+    for path in saved:
+        folder, _, _name = path.rpartition("/")
+        folders.setdefault(folder, []).append(path)
+    lines = []
+    for folder, paths in folders.items():
+        if len(paths) == 1:
+            lines.append(f"Saved: {sanitize(paths[0])}")
+        else:
+            lines.append(f"Saved {len(paths)} files in {sanitize(folder)}")
+    return lines
 
 
 def _merged(clues: list[Finding]) -> list[str]:
@@ -183,6 +207,20 @@ def _merged(clues: list[Finding]) -> list[str]:
             lines.append(f"The description also hints at: {topics}")
         else:
             lines.append(f"{sanitize(name)}: {len(group)} more")
+    return lines
+
+
+def _same_title_once(findings: list[Finding]) -> list[str]:
+    """The same advice on several files is one line, naming the files."""
+    groups: dict[str, list[Finding]] = {}
+    for finding in findings:
+        groups.setdefault(finding.title, []).append(finding)
+    lines = []
+    for title, group in groups.items():
+        paths = ", ".join(dict.fromkeys(f.path for f in group if f.path))
+        where = f" ({paths})" if paths else ""
+        gist = _gist(group[0])
+        lines.append(f"{title}{where}" + (f": {gist}" if gist else ""))
     return lines
 
 
@@ -261,6 +299,7 @@ def _gist(finding: Finding) -> str:
             and line[-1] in ".!?:"
             and " " in line
             and not line.startswith("From ")
+            and line[:30] not in finding.title
         ):
             return _SENTENCE_END.split(line, maxsplit=1)[0]
     return ""

@@ -12,14 +12,18 @@ for channel in Red Green Blue Alpha; do
 done
 magick {file} -colorspace Gray -evaluate And 2 -evaluate Multiply 32768 /work/out/gray-bit1.png \
     2>/dev/null && echo "Saved the second-lowest bit, in grey."
-# Noise doesn't compress, but a hidden picture or text does, so a much smaller plane stands out.
+# Noise doesn't compress, but a hidden picture or text does. A plane is compared with the size of
+# pure noise, not only the other planes, because a hidden picture can be in all of them at once.
+read -r width height < <(magick identify -format '%w %h\n' {file}'[0]' 2>/dev/null)
+noise=$((${width:-0} * ${height:-0} / 8))
 largest=$(stat -c %s /work/out/*-bit0.png 2>/dev/null | sort -n | tail -1)
 for plane in /work/out/*-bit0.png; do
     [ -f "$plane" ] || continue
     size=$(stat -c %s "$plane")
     colours=$(magick "$plane" -format %k info: 2>/dev/null)
     [ "$colours" = "1" ] && continue  # All one colour, like the alpha of a picture without one.
-    if [ -n "$largest" ] && [ "$size" -lt $((largest * 2 / 5)) ]; then
-        echo "Structured: $(basename "$plane" .png) is much smaller than the others, so it has a pattern. Open it."
+    if { [ -n "$largest" ] && [ "$size" -lt $((largest * 2 / 5)) ]; } ||
+        [ "$size" -lt $((noise * 2 / 5)) ]; then
+        echo "Structured: open $(basename "$plane") and zoom in, because it has a pattern that noise wouldn't. Small repeating blocks can be QR codes."
     fi
 done

@@ -41,7 +41,7 @@ athena --help                   # every command. Each one has its own --help too
 
 `athena --help` is the full manual: every command and option, the TUI's keys, and where Athena keeps your files.
 
-Results are a short summary. **Flags** come first, with how Athena reached each one. Flags in the format the challenge states lead, and placeholders like `CTF{...}` are set aside as examples. **Start here** then lists what's most worth trying, with a command for each, and everything else gets one line. Add `--details` to see every explanation, command and learning link. For example:
+Results are a short summary. **Flags** come first, with how Athena reached each one. Flags in the format the challenge gives lead, and placeholders like `CTF{...}` are set aside as examples. If Athena picks the wrong format, change it with `--flag-prefix PREFIX`, or set the flag prefix on the page in the TUI. **Start here** then lists what's most worth trying, with a command for each, and everything else gets one line. Add `--details` to see every explanation, command and learning link. For example:
 
 ```
 Flags ───────────────────────────────────────────────
@@ -219,9 +219,8 @@ Then, while the assistant is on in the TUI, each command you run in any terminal
 | `./chall` | `checksec` first, and running it in a VM |
 | `curl http://...` | `athena web inspect`, and `curl -i` for the headers |
 | A tool that isn't installed | The command to install it |
-| Several commands on the same file | Saving those steps as a recipe, so every scan runs them |
 
-To use it without the TUI, run `athena assist` in a spare terminal or split pane, and it prints ideas as you work in the others. A line of `=` signs and the time mark the start of each command, so it's easy to look back through them.
+To use it without the TUI, run `athena assist` in a spare terminal or split pane, and it prints ideas as you work in the others. A line of `=` signs and the time mark the start of each command, so it's easy to look back through them. You get at most three new ideas per command, and an idea isn't repeated. Long scripts are shortened to what they run: type `s1` to read the first idea's whole script.
 
 **Running an idea.** Nothing runs until you choose it. Ideas that work on one file, like the scripts built from your recipes, can be run for you: press **Run in sandbox** or `x` in the TUI, or type the idea's number and press Enter in `athena assist`. They run in the same sandbox as recipes: no network, no home folder, and the file is read-only. Files they save are copied to `~/.local/share/athena/artifacts/`, and the run is kept in the CTF history. Without bubblewrap, nothing runs.
 
