@@ -1,0 +1,72 @@
+{
+  "strings": {"flags": {
+    "-a": "scan the whole file",
+    "-n": "only text at least this long",
+    "-el": "read UTF-16 text, as Windows stores it"
+  }},
+  "grep": {"clusters": true, "flags": {
+    "-i": "ignore upper and lower case",
+    "-E": "extended patterns, where | means or",
+    "-v": "show lines that don't match"
+  }},
+  "binwalk": {"flags": {
+    "-e": "extract the file types it knows",
+    "-C": "the folder to extract into",
+    "-E": "plot how random the data looks"
+  }},
+  "steghide extract": {"flags": {
+    "-sf": "the file hiding the data",
+    "-xf": "where to write the hidden data",
+    "-p": "the passphrase to try",
+    "-f": "overwrite an existing file",
+    "-q": "hide information messages"
+  }},
+  "stegseek": {"flags": {
+    "--crack": "try every word in a wordlist",
+    "-q": "hide the progress figures"
+  }},
+  "john": {"flags": {
+    "--wordlist": "the list of passwords to try",
+    "--show": "print passwords already cracked"
+  }},
+  "hashcat": {"flags": {
+    "--show": "print passwords already cracked"
+  }},
+  "curl": {"flags": {
+    "-i": "show the response headers too",
+    "-I": "fetch only the headers"
+  }},
+  "nmap": {"flags": {
+    "-sC": "run the default scripts",
+    "-sV": "work out service versions"
+  }},
+  "unzip": {"flags": {
+    "-l": "list the contents, without extracting"
+  }},
+  "tar": {"clusters": true, "flags": {
+    "-t": "list the contents",
+    "-x": "extract the contents",
+    "-v": "name each file as it goes",
+    "-f": "the archive file to use",
+    "-z": "the archive is gzip compressed"
+  }},
+  "checksec": {"flags": {
+    "--file": "the program to check"
+  }},
+  "find": {"flags": {
+    "-type": "only this kind of thing: f is a file, d a folder"
+  }},
+  "athena ctf": {"flags": {
+    "-r": "also scan inside subfolders"
+  }},
+  "git": {"flags": {
+    "-C": "run as if started in this folder"
+  }},
+  "git log": {"flags": {
+    "--all": "include every branch",
+    "--oneline": "one short line per commit",
+    "--stat": "list the files each commit changed",
+    "-p": "show each commit's changes",
+    "-S": "find commits that add or remove this text"
+  }}
+}

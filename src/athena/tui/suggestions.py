@@ -9,6 +9,7 @@ from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option as ListOption
 
+from athena.core import flag_notes
 from athena.core.cli_assist import TOOL as TERMINAL_ASSIST
 from athena.core.sanitize import sanitize
 from athena.core.suggestion import COPY, MAX_PREVIEW_LENGTH, Suggestion
@@ -104,7 +105,11 @@ def _described(suggestion: Suggestion) -> str:
     if suggestion.tool != TERMINAL_ASSIST or suggestion.action != COPY:
         return suggestion.preview
     note = RUN_NOTE if suggestion.runs else COPY_ONLY_NOTE
-    return f"{suggestion.preview}\n\n{note}\n\n{suggestion.payload}"
+    text = f"{suggestion.preview}\n\n{note}\n\n{suggestion.payload}"
+    flags = flag_notes.script_notes(suggestion.payload) if flag_notes.enabled() else []
+    if flags:
+        text += "\n\n" + "\n".join(str(flag) for flag in flags)
+    return text
 
 
 class TextAnalysisPane(ToolPane):
