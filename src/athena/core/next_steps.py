@@ -3,11 +3,19 @@ and what to do next. It's built only from the findings, so it never guesses beyo
 """
 
 import re
+from dataclasses import dataclass
 
 from athena.core.findings import Finding
+from athena.core.flags import is_placeholder_flag
 
 TITLE = "Next steps"
+HINT_PREFIX = "The description hints"
 MAX_STEPS = 5
+# One cause can produce many similar clues, like every line a commit removed. Showing a few of
+# each kind leaves room for the other things worth trying.
+MAX_STEPS_PER_FAMILY = 2
+# The flag format a challenge states, as the CTF tool reports it.
+_FORMAT_TITLE = re.compile(r"^Using the flag format (\S+?)\{\.\.\.\} from (.+)$")
 # Clues worth doing first, with how much. Anything else counts by its kind.
 _PRIORITIES = (
     (r"^It's really|first bytes aren't", 10),
@@ -26,35 +34,77 @@ _COMPILED = tuple((re.compile(pattern, re.IGNORECASE), weight) for pattern, weig
 _KIND_WEIGHT = {"clue": 4, "output": 2, "tip": 1, "warning": 0}
 
 
-def build(findings: list[Finding]) -> Finding | None:
-    """One summary finding, or None when there's nothing specific to say."""
+@dataclass(frozen=True)
+class Plan:
+    """What a scan comes down to, most useful first, for the TUI's guide and the command line."""
+
+    flags: list[Finding]  # Most likely first: those in the challenge's stated format lead.
+    examples: list[Finding]  # Flag-shaped placeholders, like CTF{...}, from docs or source code.
+    steps: list[Finding]
+    flag_format: str = ""  # Like TRIAL, when the challenge states one.
+    format_source: str = ""
+
+
+def plan(findings: list[Finding]) -> Plan:
     useful = [f for f in findings if f.kind != "summary" and f.title != TITLE]
-    flags = [f for f in useful if f.kind == "flag"]
+    found_flags = [f for f in useful if f.kind == "flag"]
+    examples = [f for f in found_flags if is_placeholder_flag(f.title)]
+    real = [f for f in found_flags if f not in examples]
+    wanted, source = "", ""
+    for finding in useful:
+        match = _FORMAT_TITLE.match(finding.title)
+        if match:
+            wanted, source = match[1], match[2]
+            break
+    flags = sorted(real, key=lambda f: not f.title.startswith(f"{wanted}{{")) if wanted else real
     ranked = sorted(
         (f for f in useful if f.kind != "flag" and _weight(f) >= 4),
         key=_weight,
         reverse=True,
     )
-    if not flags and not ranked:
+    steps: list[Finding] = []
+    seen: dict[str, int] = {}
+    for finding in ranked:
+        if _covered(finding, flags):
+            continue
+        family_name = family(finding.title)
+        if seen.get(family_name, 0) < MAX_STEPS_PER_FAMILY and len(steps) < MAX_STEPS:
+            seen[family_name] = seen.get(family_name, 0) + 1
+            steps.append(finding)
+    return Plan(flags, examples, steps, wanted, source)
+
+
+def build(findings: list[Finding]) -> Finding | None:
+    """One summary finding, or None when there's nothing specific to say."""
+    useful = [f for f in findings if f.kind != "summary" and f.title != TITLE]
+    found = plan(findings)
+    flags = [*found.flags, *found.examples]
+    if not flags and not found.steps:
         return None
     lines: list[str] = []
     if flags:
         lines.append("Possible flags, and how Athena reached them:")
         for flag in flags[:5]:
             lines.append(f"- {flag.title}")
-            lines.append(f"  {_route(flag, useful)}")
+            lines.append(f"  {route(flag, useful)}")
         lines.append("Check each one before submitting. The steps below show where to look.")
         lines.append("")
-    steps = [f for f in ranked if not _covered(f, flags)][:MAX_STEPS]
-    if steps:
+    if found.steps:
         lines.append("What to look at next:" if flags else "What to look at first:")
-        for number, finding in enumerate(steps, 1):
+        for number, finding in enumerate(found.steps, 1):
             where = f" ({finding.path})" if finding.path else ""
             lines.append(f"{number}. {finding.title}{where}")
             command = finding.commands[0] if finding.commands else ""
             if command and "\n" not in command and len(command) <= 160:
                 lines.append(f"   $ {command}")
     return Finding("", "summary", "misc", TITLE, "\n".join(lines).strip())
+
+
+def family(title: str) -> str:
+    """Which group of similar clues a title belongs to, like 'A commit removed this'."""
+    if title.startswith(HINT_PREFIX):
+        return HINT_PREFIX
+    return title.split(":", 1)[0]
 
 
 def _weight(finding: Finding) -> int:
@@ -74,7 +124,7 @@ def _covered(finding: Finding, flags: list[Finding]) -> bool:
     )
 
 
-def _route(flag: Finding, findings: list[Finding]) -> str:
+def route(flag: Finding, findings: list[Finding]) -> str:
     """How the flag was reached, as one line a learner can follow."""
     parts: list[str] = []
     outer, _, inner = flag.path.partition("!")

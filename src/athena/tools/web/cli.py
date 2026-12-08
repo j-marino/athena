@@ -7,7 +7,7 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from athena.core.report import print_findings, print_json
+from athena.core.report import DetailsOption, print_findings, print_json
 from athena.tools.web import scope
 from athena.tools.web.client import DEFAULT_RATE
 from athena.tools.web.discover import DiscoverError, discover
@@ -72,6 +72,7 @@ def inspect(
     flag_prefix: Annotated[str, typer.Option("--flag-prefix", help="The flag prefix.")] = "",
     insecure: InsecureOption = False,
     as_json: JsonOption = False,
+    details: DetailsOption = False,
 ) -> None:
     """Read a page, its headers and cookies, robots.txt and a few more files, for clues."""
     _ensure_in_scope(url)
@@ -81,7 +82,10 @@ def inspect(
         )
     except (InspectError, scope.ScopeError) as exc:
         _fail(str(exc))
-    print_json(console, findings) if as_json else print_findings(console, findings)
+    if as_json:
+        print_json(console, findings)
+    else:
+        print_findings(console, findings, details=details)
 
 
 @app.command("discover")
@@ -98,6 +102,7 @@ def discover_paths(
     threads: Annotated[int, typer.Option("--threads", help="Requests at once.")] = 8,
     insecure: InsecureOption = False,
     as_json: JsonOption = False,
+    details: DetailsOption = False,
 ) -> None:
     """Look for pages that aren't linked anywhere, using a wordlist."""
     _ensure_in_scope(url)
@@ -123,7 +128,10 @@ def discover_paths(
     except KeyboardInterrupt:
         err_console.print("Stopped.")
     found.sort(key=lambda item: item.order)
-    print_json(console, found) if as_json else print_findings(console, found, "Nothing found.")
+    if as_json:
+        print_json(console, found)
+    else:
+        print_findings(console, found, "Nothing found.", details=details)
 
 
 @scope_app.command("list")
