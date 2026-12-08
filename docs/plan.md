@@ -250,16 +250,16 @@ A domain is a shared library plus a manifest. A tool stays the user-facing comma
 class Domain:
     name: str
     title: str
-    kinds: Mapping[str, KindInfo] = {}        # label, order, contract class
-    categories: Mapping[str, str] = {}        # category -> display name, learning topic
-    rules: Callable[[], Sequence[Rule]] | None = None      # the catalogue
-    plan: Callable[[list[Finding]], Plan] | None = None    # ranking and "start here"
+    kinds: Mapping[str, KindInfo] = {}  # label, order, contract class
+    categories: Mapping[str, str] = {}  # category -> display name, learning topic
+    rules: Callable[[], Sequence[Rule]] | None = None  # the catalogue
+    plan: Callable[[list[Finding]], Plan] | None = None  # ranking and "start here"
     inspect_output: Callable[..., Iterator[Finding]] | None = None  # recipe output hook
     on_command: Callable[[Command, Session], list[Suggestion]] | None = None
-    placeholders: Mapping[str, Callable] = {} # {wordlist:x}, {context}
-    flag_notes: Path | None = None            # curated flag explanations
+    placeholders: Mapping[str, Callable] = {}  # {wordlist:x}, {context}
+    flag_notes: Path | None = None  # curated flag explanations
     background: Callable[[TickContext], None] | None = None  # work allowed in the tick
-    data_dir: Path | None = None              # learning.json, lessons.json
+    data_dir: Path | None = None  # learning.json, lessons.json
     recipes_dir: Path | None = None
 ```
 
@@ -556,14 +556,15 @@ Checks sample twice over a window (default 5 s, `--window`) to get rates.
 ```python
 class PackageBackend(Protocol):
     id: str
+
     def detect(self) -> bool: ...
     def installed(self) -> Snapshot: ...
     def broken(self) -> Snapshot: ...
     def orphans(self) -> Snapshot: ...
-    def foreign(self) -> Snapshot: ...      # not from any enabled repo
+    def foreign(self) -> Snapshot: ...  # not from any enabled repo
     def verify(self, name: str) -> Snapshot: ...
     def history(self) -> Snapshot: ...
-    def preview(self, op: str, names: Sequence[str]) -> list[str]: ...   # argv only
+    def preview(self, op: str, names: Sequence[str]) -> list[str]: ...  # argv only
     def install_hint(self, program: str) -> Action: ...
 ```
 

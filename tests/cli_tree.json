@@ -1,0 +1,225 @@
+{
+ "": [
+  "--assist",
+  "--help",
+  "--theme",
+  "-h"
+ ],
+ "assist": [],
+ "assist hook": [
+  "shell"
+ ],
+ "assist install": [
+  "--yes",
+  "-y",
+  "shell"
+ ],
+ "assist status": [],
+ "assist uninstall": [
+  "shell"
+ ],
+ "ctf": [],
+ "ctf analyze": [
+  "--details",
+  "--flag-prefix",
+  "--json",
+  "--no-recipes",
+  "--recursive",
+  "--save",
+  "-r",
+  "path"
+ ],
+ "ctf open": [
+  "--load",
+  "path"
+ ],
+ "decode": [],
+ "decode auto": [
+  "--flag-prefix",
+  "--json",
+  "text"
+ ],
+ "explain": [
+  "topic"
+ ],
+ "indicators": [],
+ "indicators scan": [
+  "--json",
+  "text"
+ ],
+ "osint": [],
+ "osint name": [
+  "--clues",
+  "--json",
+  "full_name"
+ ],
+ "osint person": [],
+ "osint person add": [
+  "--clues",
+  "--notes",
+  "--username",
+  "name"
+ ],
+ "osint person delete": [
+  "--yes",
+  "reference"
+ ],
+ "osint person edit": [
+  "reference"
+ ],
+ "osint person link": [
+  "--confirmed",
+  "reference",
+  "url"
+ ],
+ "osint person list": [
+  "--json"
+ ],
+ "osint person search": [
+  "--json",
+  "query"
+ ],
+ "osint person show": [
+  "--json",
+  "reference"
+ ],
+ "osint socials": [
+  "name"
+ ],
+ "osint update-sites": [],
+ "osint username": [
+  "--category",
+  "--clues",
+  "--json",
+  "--no-sherlock",
+  "name"
+ ],
+ "recipes": [],
+ "recipes copy": [
+  "name",
+  "section"
+ ],
+ "recipes diff": [
+  "name",
+  "section"
+ ],
+ "recipes disable": [
+  "name",
+  "section"
+ ],
+ "recipes enable": [
+  "name",
+  "section"
+ ],
+ "recipes history": [
+  "--limit",
+  "--output",
+  "-n",
+  "section"
+ ],
+ "recipes list": [
+  "section"
+ ],
+ "recipes new": [
+  "name",
+  "section"
+ ],
+ "recipes run": [
+  "--details",
+  "--flag-prefix",
+  "--json",
+  "--recursive",
+  "-r",
+  "path",
+  "section"
+ ],
+ "recipes show": [
+  "name",
+  "section"
+ ],
+ "recipes where": [],
+ "screen": [],
+ "screen capture": [
+  "--delay",
+  "--json",
+  "--ocr",
+  "--save"
+ ],
+ "screen scan": [
+  "--json",
+  "--ocr",
+  "image_path"
+ ],
+ "screen snip": [
+  "--delay",
+  "--json",
+  "--ocr",
+  "--save"
+ ],
+ "steg": [],
+ "steg analyze": [
+  "--details",
+  "--flag-prefix",
+  "--json",
+  "--no-recipes",
+  "--recursive",
+  "-r",
+  "path"
+ ],
+ "update": [
+  "--yes",
+  "-y"
+ ],
+ "web": [],
+ "web discover": [
+  "--details",
+  "--ext",
+  "--insecure",
+  "--json",
+  "--rate",
+  "--threads",
+  "--wordlist",
+  "-w",
+  "-x",
+  "url"
+ ],
+ "web inspect": [
+  "--details",
+  "--flag-prefix",
+  "--insecure",
+  "--json",
+  "url"
+ ],
+ "web scope": [],
+ "web scope add": [
+  "host"
+ ],
+ "web scope list": [],
+ "web scope remove": [
+  "host"
+ ],
+ "wordlists": [],
+ "wordlists default": [
+  "file",
+  "kind"
+ ],
+ "wordlists get": [
+  "--kind",
+  "names"
+ ],
+ "wordlists list": [
+  "kind"
+ ],
+ "wordlists path": [
+  "kind"
+ ],
+ "wordlists remove": [
+  "name"
+ ],
+ "wordlists where": [],
+ "writeup": [
+  "--output",
+  "-o",
+  "progress_file"
+ ]
+}
