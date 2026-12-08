@@ -16,7 +16,7 @@ from rich.console import Console
 from rich.padding import Padding
 from rich.text import Text
 
-from athena.core import cli_assist, terminal
+from athena.core import cli_assist, flag_notes, terminal
 from athena.core.findings import Finding
 from athena.core.registry import Discovery
 from athena.core.report import print_findings
@@ -56,7 +56,12 @@ def build(discovery: Discovery) -> typer.Typer:
     )
 
     @app.callback(invoke_without_command=True)
-    def watch(ctx: typer.Context) -> None:
+    def watch(
+        ctx: typer.Context,
+        no_flags: Annotated[
+            bool, typer.Option("--no-flags", help="Don't explain the flags in suggested commands.")
+        ] = False,
+    ) -> None:
         """Suggest commands for what you run in your other terminals. Ctrl+C stops.
 
         It needs the shell hook: run 'athena assist install' once. Only commands are seen, after
@@ -71,6 +76,8 @@ def build(discovery: Discovery) -> typer.Typer:
         session = cli_assist.Session()
         interactive = sys.stdin.isatty()
         latest: list[Suggestion] = []
+        # Each flag is explained once per run, so the same notes don't pile up.
+        explained = set() if flag_notes.enabled() and not no_flags else None
         try:
             with terminal.Watcher() as watcher:
                 console.print(
@@ -83,7 +90,7 @@ def build(discovery: Discovery) -> typer.Typer:
                 while True:
                     for command in watcher.read():
                         latest = _suggestions(discovery, command, session)
-                        _print(command, latest, interactive)
+                        _print(command, latest, interactive, explained)
                     if not interactive:
                         time.sleep(POLL_SECONDS)
                     elif select.select([sys.stdin], [], [], POLL_SECONDS)[0]:
@@ -175,7 +182,10 @@ def _suggestions(
 
 
 def _print(
-    command: terminal.Command, suggestions: list[Suggestion], can_choose: bool = False
+    command: terminal.Command,
+    suggestions: list[Suggestion],
+    can_choose: bool = False,
+    explained: set | None = None,
 ) -> None:
     """One command and its ideas, under a heavy line so each command is easy to find again."""
     console.print()
@@ -201,7 +211,7 @@ def _print(
         console.print(title)
         if item.preview:
             console.print(Padding(Text(sanitize(item.preview), style="dim"), (0, 0, 0, 5)))
-        _print_payload(item, number, can_choose)
+        _print_payload(item, number, can_choose, explained)
     hints = []
     if can_choose and any(item.runs for item in suggestions):
         hints.append("Type a number to run an idea marked [can run] in the sandbox.")
@@ -216,7 +226,9 @@ def _is_long(item: Suggestion) -> bool:
     return len(item.payload.splitlines()) > MAX_SCRIPT_LINES
 
 
-def _print_payload(item: Suggestion, number: int, can_choose: bool) -> None:
+def _print_payload(
+    item: Suggestion, number: int, can_choose: bool, explained: set | None = None
+) -> None:
     """The command. A long script becomes what it does, since it would bury the next command.
 
     When the output isn't being read by a person who can ask for more, all of it is printed.
@@ -230,6 +242,10 @@ def _print_payload(item: Suggestion, number: int, can_choose: bool) -> None:
         return
     for script_line in lines:
         console.print(Text(f"     {script_line}", style="cyan"), soft_wrap=True)
+    if explained is not None and len(lines) == 1:
+        notes = flag_notes.short_line(item.payload, explained)
+        if notes:
+            console.print(Padding(Text(sanitize(notes), style="dim"), (0, 0, 0, 5)))
 
 
 def _choose(line: str, suggestions: list[Suggestion]) -> None:
@@ -239,8 +255,12 @@ def _choose(line: str, suggestions: list[Suggestion]) -> None:
         return
     show = choice[:1].casefold() == "s" and choice[1:].isdecimal()
     if show and 1 <= int(choice[1:]) <= len(suggestions):
-        for script_line in sanitize(suggestions[int(choice[1:]) - 1].payload).splitlines():
+        payload = suggestions[int(choice[1:]) - 1].payload
+        for script_line in sanitize(payload).splitlines():
             console.print(Text(script_line, style="cyan"), soft_wrap=True)
+        if flag_notes.enabled():
+            for note in flag_notes.script_notes(payload):
+                console.print(Text(f"{note.program} {note}", style="dim"))
         return
     if not choice.isdecimal() or not 1 <= int(choice) <= len(suggestions):
         console.print(Text(f"There's no idea numbered {sanitize(choice)}.", style="yellow"))

@@ -15,7 +15,7 @@ from rich.padding import Padding
 from rich.table import Table
 from rich.text import Text
 
-from athena.core import next_steps
+from athena.core import flag_notes, next_steps
 from athena.core.disclaimer import DISCLAIMER
 from athena.core.findings import Finding, command_is_available
 from athena.core.learning import resources_for
@@ -142,6 +142,7 @@ def _print_steps(console: Console, steps: list[Finding]) -> None:
     if not steps:
         return
     _heading(console, "Start here", "cyan")
+    explained: set = set()
     for number, finding in enumerate(steps, 1):
         title = Text(sanitize(finding.title), style="bold")
         if finding.path:
@@ -153,6 +154,9 @@ def _print_steps(console: Console, steps: list[Finding]) -> None:
         command = sanitize(finding.commands[0]) if finding.commands else ""
         if command and "\n" not in command and len(command) <= MAX_COMMAND:
             _exact(console, f"$ {command}", 5, _COMMAND)
+            flags = flag_notes.short_line(command, explained) if flag_notes.enabled() else ""
+            if flags:
+                _note(console, flags, 7)
 
 
 def _print_others(console: Console, findings: list[Finding], plan: next_steps.Plan) -> None:
@@ -253,16 +257,19 @@ def _print_learn(console: Console, findings: list[Finding]) -> None:
 
 def _print_details(console: Console, findings: list[Finding]) -> None:
     learned: set[str] = set()
+    explained: set = set()
     for kind, title, colour in _SECTIONS:
         group = [f for f in findings if f.kind == kind]
         if not group:
             continue
         _heading(console, title, colour)
         for finding in group:
-            _print_finding(console, finding, colour, learned)
+            _print_finding(console, finding, colour, learned, explained)
 
 
-def _print_finding(console: Console, finding: Finding, colour: str, learned: set[str]) -> None:
+def _print_finding(
+    console: Console, finding: Finding, colour: str, learned: set[str], explained: set
+) -> None:
     line = Text(sanitize(finding.title), style=f"bold {colour}")
     if finding.path:
         line.append(f"  {sanitize(finding.path)}", style=f"not bold {_NOTE}")
@@ -275,6 +282,9 @@ def _print_finding(console: Console, finding: Finding, colour: str, learned: set
         _exact(console, f"$ {first}{missing}", 4, _COMMAND)
         for extra in others:
             _exact(console, f"  {extra}", 4, _COMMAND)
+        flags = flag_notes.short_line(command, explained) if flag_notes.enabled() else ""
+        if flags:
+            _note(console, flags, 6)
     for path in finding.files[:10]:
         _exact(console, f"Saved: {sanitize(path)}", 4, "green")
     # The same few links apply to many findings, so each is only shown the first time.

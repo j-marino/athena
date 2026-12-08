@@ -70,3 +70,18 @@ def test_piped_output_keeps_the_whole_script(out):
     long = Suggestion("assist", "A script", COPY, "\n".join(f"line{n}" for n in range(40)), "Why.")
     assist_cli._print(Command("1", 0, "/tmp", "file a.bin"), [long], False)
     assert "line30" in out.getvalue()
+
+
+def test_flags_are_explained_under_a_command_and_only_once(out):
+    item = Suggestion("assist", "Extract", COPY, "binwalk -e a.png", "Why.")
+    explained = set()
+    assist_cli._print(Command("1", 0, "/tmp", "binwalk a.png"), [item], True, explained)
+    assert out.getvalue().count("-e extract the file types it knows") == 1
+    assist_cli._print(Command("1", 0, "/tmp", "binwalk b.png"), [item], True, explained)
+    assert out.getvalue().count("-e extract the file types it knows") == 1
+
+
+def test_flag_notes_can_be_left_out(out):
+    item = Suggestion("assist", "Extract", COPY, "binwalk -e a.png", "Why.")
+    assist_cli._print(Command("1", 0, "/tmp", "binwalk a.png"), [item], True, None)
+    assert "extract the file types" not in out.getvalue()
