@@ -1,17 +1,27 @@
-"""Suggests commands and short scripts from what you run in your terminal. Nothing is run.
+"""Suggests commands and short scripts from what you run in your terminal.
 
 It looks at the command, whether it failed, and any files it mentions, which it identifies by
 reading their first bytes. Suggestions are commands to copy, each with why it might help.
+
+Nothing runs by itself. Suggestions that work on one file can also be run when a person presses
+Run, through run_suggestion. That only ever uses the recipe sandbox: no network, no home folder,
+and the file read-only. Anything needing more than that, like installing a program or connecting
+to a server, stays copy-only. What runs is written here with {file}, not built from the command you
+typed, so a strange file name or command can't add anything to it.
 """
 
 import re
 import shlex
 import shutil
+import threading
 from collections import deque
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from athena.core import context_words, filetypes, recipes, wordlists
+from athena.core import context_words, filetypes, recipe_scan, recipes, sandbox, wordlists
+from athena.core.findings import Finding
+from athena.core.sanitize import sanitize
 from athena.core.suggestion import COPY, Suggestion
 from athena.core.terminal import Command
 
@@ -116,8 +126,84 @@ def suggest(command: Command, session: Session | None = None) -> list[Suggestion
     return list(unique.values())[:MAX_SUGGESTIONS]
 
 
-def _offer(title: str, command: str, why: str, confidence: str = "high") -> Suggestion:
-    return Suggestion(TOOL, title, COPY, command, why, confidence)
+def _offer(
+    title: str,
+    command: str,
+    why: str,
+    confidence: str = "high",
+    runs: tuple[recipes.Recipe, ...] = (),
+    file: Path | None = None,
+) -> Suggestion:
+    run_file = str(file) if runs and file else ""
+    return Suggestion(
+        TOOL, title, COPY, command, why, confidence, runs if run_file else (), run_file
+    )
+
+
+def _script(name: str, title: str, body: str, *needs: str, timeout: int = 60) -> tuple:
+    """A suggestion's script for the sandbox, or nothing if it can't run here.
+
+    It goes through the same checks as any recipe, including refusing to run the file itself.
+    """
+    text = (
+        f"# athena: title = {title}\n"
+        f"# athena: needs = {' '.join(needs)}\n"
+        f"# athena: timeout = {timeout}\n"
+        f"{body}"
+    )
+    recipe = recipes.parse(text, Path(f"suggested-{name}.sh"), "ctf", builtin=False)
+    return () if recipe.missing_programs() or recipe.missing_wordlists() else (recipe,)
+
+
+def _own_recipe(section: str, name: str) -> tuple:
+    """One of the section's recipes, or nothing if it's off or can't run here."""
+    recipe = recipes.load_section(section).get(name)
+    if recipe and recipe.enabled and not recipe.missing_programs():
+        return () if recipe.missing_wordlists() else (recipe,)
+    return ()
+
+
+def _existing(command: Command, word: str) -> Path | None:
+    """The real file a command's word names, if it does. Links aren't followed into a run."""
+    path = Path(word).expanduser()
+    path = path if path.is_absolute() else Path(command.folder) / path
+    try:
+        return path if path.is_file() and not path.is_symlink() else None
+    except OSError:
+        return None
+
+
+def run_suggestion(
+    suggestion: Suggestion, stop: threading.Event | None = None
+) -> Iterator[Finding]:
+    """Run a suggestion in the sandbox, because a person chose to. Never call this on your own.
+
+    Its output is checked for flags and kept in the CTF history, like a recipe's. Without
+    bubblewrap nothing runs, and it says so.
+    """
+    file = Path(suggestion.run_file)
+    name = sanitize(file.name)
+    if not suggestion.runs or not file.is_file() or file.is_symlink():
+        yield Finding(name, "warning", "misc", "It can't run", "That file is no longer there.")
+        return
+    if not sandbox.available():
+        yield Finding(name, "warning", "misc", "It didn't run", recipe_scan.NO_SANDBOX)
+        return
+    stop = stop or threading.Event()
+    # You asked for this one, so all of its output is shown, even from recipes that hide it.
+    jobs = (recipe_scan.Job(replace(r, show="always"), file, name) for r in suggestion.runs)
+    empty = True
+    for finding in recipe_scan.run_jobs("ctf", jobs, "", stop):
+        empty = False
+        yield finding
+    if empty and not stop.is_set():
+        yield Finding(
+            name,
+            "output",
+            "misc",
+            "It printed nothing",
+            "It finished without any output, so there's nothing to see from this one.",
+        )
 
 
 def _q(text: str) -> str:
@@ -224,16 +310,23 @@ def _cd(command: Command, words: list[str]) -> list[Suggestion]:
 
 def _strings(command: Command, words: list[str]) -> list[Suggestion]:
     target = words[-1] if len(words) > 1 else "FILE"
+    file = _existing(command, target)
+    search = "strings -a -n 6 {file} | grep -iE 'flag|ctf|pass|key|secret|\\{'"
+    utf16 = "strings -a -el {file}"
     return [
         _offer(
             "Search the strings for flags and secrets",
-            f"strings -a -n 6 {_q(target)} | grep -iE 'flag|ctf|pass|key|secret|\\{{'",
+            search.replace("{file}", _q(target)),
             "Narrows the output down to the lines most likely to matter.",
+            runs=_script("strings", "Strings search", search, "strings") if file else (),
+            file=file,
         ),
         _offer(
             "Also read UTF-16 strings",
-            f"strings -a -el {_q(target)}",
+            utf16.replace("{file}", _q(target)),
             "Windows files often store text as UTF-16, which plain strings misses.",
+            runs=_script("utf16", "UTF-16 strings", utf16, "strings") if file else (),
+            file=file,
         ),
     ]
 
@@ -248,11 +341,17 @@ def _binwalk(command: Command, words: list[str]) -> list[Suggestion]:
                 "binwalk puts what it extracts in an extractions folder.",
             )
         ]
+    file = _existing(command, target)
+    # In the sandbox, /work/out is the one place whose files are copied out for you to look at.
+    extract = "binwalk -e -C /work/out {file}\nfind /work/out -type f | head -50"
     return [
         _offer(
             "Extract what binwalk found",
             f"binwalk -e {_q(target)}",
-            "Writes each embedded file to a folder. Do this in a VM if you don't trust the file.",
+            "Writes each embedded file to a folder. Do this in a VM if you don't trust the file. "
+            "Running it here is safe: it stays in the sandbox, and only copies come out.",
+            runs=_script("binwalk", "Extract with binwalk", extract, "binwalk") if file else (),
+            file=file,
         )
     ]
 
@@ -263,6 +362,7 @@ def _steghide(command: Command, words: list[str]) -> list[Suggestion]:
         return []
     found = []
     path = Path(command.folder) / target
+    file = _existing(command, target)
     if path.is_file():
         guesses = context_words.words_for(path)[:24]
         if guesses:
@@ -277,6 +377,8 @@ def _steghide(command: Command, words: list[str]) -> list[Suggestion]:
                     "The passphrase is often in plain sight: the file name, its metadata, or "
                     "the challenge text. These come from all three, in a few capitalisations. "
                     "Read the metadata yourself too: exiftool " + _q(target),
+                    runs=_own_recipe("ctf", "steghide-guesses") if file else (),
+                    file=file,
                 )
             )
     return found + [
@@ -284,6 +386,8 @@ def _steghide(command: Command, words: list[str]) -> list[Suggestion]:
             "Crack the steghide passphrase with stegseek",
             f"stegseek {_q(target)} {_wordlist('passwords')}",
             "The passphrase was wrong. stegseek tries a whole wordlist in seconds.",
+            runs=_own_recipe("steg", "stegseek") if file else (),
+            file=file,
         )
     ]
 
@@ -297,12 +401,21 @@ def _archive(command: Command, words: list[str]) -> list[Suggestion]:
         f"john --wordlist={_wordlist('passwords')} archive.hash\n"
         "john --show archive.hash"
     )
+    file = _existing(command, target)
+    crack = (
+        "zip2john {file} > archive.hash\n"
+        "john --wordlist={wordlist:passwords} archive.hash\n"
+        "john --show archive.hash"
+    )
+    runs = _script("crack", "Crack the archive", crack, "zip2john", "john", timeout=180)
     return [
         _offer(
             "Crack the archive's password",
             script,
             "If it failed because it's encrypted, john can usually crack a CTF's password with "
             "a wordlist. Use 7z2john for 7z files, rar2john for RAR.",
+            runs=runs if file else (),
+            file=file,
         )
     ]
 
@@ -385,12 +498,17 @@ def _netcat(command: Command, words: list[str]) -> list[Suggestion]:
 
 def _run_binary(command: Command, words: list[str]) -> list[Suggestion]:
     target = words[0]
+    file = _existing(command, target)
+    check = "checksec --file={file}"
     return [
         _offer(
             "Check its protections first",
             f"checksec --file={_q(target)}",
             "Running challenge binaries is risky outside a VM. The protections tell you which "
             "attack to try.",
+            # This only reads the file. Recipes can never run it.
+            runs=_script("checksec", "Check protections", check, "checksec") if file else (),
+            file=file,
         ),
         _offer(
             "Analyse it with Athena",
@@ -469,16 +587,25 @@ def _mismatches(files: list[Path], command: Command) -> list[Suggestion]:
             promised, really = lie
             shown = _shown(file, command.folder)
             check = f"file {shown}"
+            script = "file {file}"
+            needs = ["file"]
             if "ZIP" in really:
                 check += f" && unzip -l {shown}"
+                script += " && unzip -l {file}"
+                needs.append("unzip")
             elif "tar" in really:
                 check += f" && tar -tvf {shown}"
+                script += " && tar -tvf {file}"
+                needs.append("tar")
+            real = None if file.is_symlink() else file
             found.append(
                 _offer(
                     f"{file.name} is really {really}, not {promised}",
                     check,
                     "Its name says one thing, but its first bytes (the magic bytes that tools "
                     "like 'file' read) say another. Treat it as what it really is.",
+                    runs=_script("what-is-it", "What it really is", script, *needs) if real else (),
+                    file=real,
                 )
             )
     return found[:3]
@@ -500,6 +627,7 @@ def _about_file(file: Path, program: str, folder: str = "") -> list[Suggestion]:
     if not kinds:
         return []
     parts: dict[str, tuple[str, str]] = {}
+    usable: dict[str, recipes.Recipe] = {}
     for name in RECIPE_SECTIONS:
         for recipe in recipes.load_section(name).enabled():
             if recipe.applies_to(kinds) and not recipe.missing_programs():
@@ -509,6 +637,7 @@ def _about_file(file: Path, program: str, folder: str = "") -> list[Suggestion]:
                     if folder:
                         script = script.replace(_q(str(file)), _shown(file, folder))
                     parts.setdefault(recipe.name, (recipe.title, script))
+                    usable.setdefault(recipe.name, recipe)
     lines = ["#!/usr/bin/env bash", f"# Ideas for {file.name}. Read each line before running it."]
     for title, script in parts.values():
         lines += ["", f"# {title}", script]
@@ -520,6 +649,8 @@ def _about_file(file: Path, program: str, folder: str = "") -> list[Suggestion]:
                 f"A script of things to try on {file.name}",
                 "\n".join(lines),
                 f"Built from your CTF and steg recipes for this kind of file ({', '.join(named)}).",
+                runs=tuple(usable.values()),
+                file=file,
             )
         )
     if program != "athena":

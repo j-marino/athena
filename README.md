@@ -41,11 +41,12 @@ athena --help                   # every command. Each one has its own --help too
 
 `athena --help` is the full manual: every command and option, the TUI's keys, and where Athena keeps your files.
 
-Results start with **Next steps**: the flags Athena found and how it reached each one, then what's most worth looking at next, with a command for each. For example:
+Results are a short summary. **Flags** come first, with how Athena reached each one. Flags in the format the challenge states lead, and placeholders like `CTF{...}` are set aside as examples. **Start here** then lists what's most worth trying, with a command for each, and everything else gets one line. Add `--details` to see every explanation, command and learning link. For example:
 
 ```
-- TRIAL{n0t_3v3ry_jp9_15_4_p1ctur3}
-  holiday_photo.jpg is really a ZIP archive -> notes.txt inside -> found as plain text
+Flags ───────────────────────────────────────────────
+  TRIAL{n0t_3v3ry_jp9_15_4_p1ctur3}
+    holiday_photo.jpg!notes.txt: holiday_photo.jpg is really a ZIP archive -> notes.txt inside -> found as plain text
 ```
 
 ## Tools
@@ -197,7 +198,7 @@ When you copy something, each tool checks whether it recognises it, and the pane
 | A flag, or a path on this machine | Copy the flag, or analyse the path |
 | A web address | Inspect it with the Web tool, asking first if it's not in your scope |
 
-Press Enter to use a suggestion and Esc to go back to your tool. Nothing happens until you choose one.
+Press Enter to use a suggestion and Esc to go back to your tool. Nothing happens until you choose one. Terminal ideas marked `[can run]` can also run in the sandbox: see [Your terminal](#your-terminal).
 
 ### Your terminal
 
@@ -220,7 +221,11 @@ Then, while the assistant is on in the TUI, each command you run in any terminal
 | A tool that isn't installed | The command to install it |
 | Several commands on the same file | Saving those steps as a recipe, so every scan runs them |
 
-To use it without the TUI, run `athena assist` in a spare terminal or split pane, and it prints ideas as you work in the others. Suggestions are only ever shown, never run.
+To use it without the TUI, run `athena assist` in a spare terminal or split pane, and it prints ideas as you work in the others. A line of `=` signs and the time mark the start of each command, so it's easy to look back through them.
+
+**Running an idea.** Nothing runs until you choose it. Ideas that work on one file, like the scripts built from your recipes, can be run for you: press **Run in sandbox** or `x` in the TUI, or type the idea's number and press Enter in `athena assist`. They run in the same sandbox as recipes: no network, no home folder, and the file is read-only. Files they save are copied to `~/.local/share/athena/artifacts/`, and the run is kept in the CTF history. Without bubblewrap, nothing runs.
+
+Ideas that need more than the sandbox allows stay copy-only: installing a program (`sudo`), connecting to a server (`nc`, `curl`, `nmap`), or using your own files. Read those before you run them yourself.
 
 **What the hook sends, and when.** Only the command you ran, its exit code and its folder, after it finishes. Never what you type before pressing Enter, and never output. It only sends anything while an assistant is running, to a file in your private runtime folder (`$XDG_RUNTIME_DIR`, kept in memory and cleared when you log out), which Athena deletes when the last assistant stops. A command that starts with a space isn't sent, the same as for shell history. Passwords, tokens and keys in commands are hidden before Athena looks at them. `athena assist status` shows whether it's installed and watching, and `athena assist uninstall` removes it.
 

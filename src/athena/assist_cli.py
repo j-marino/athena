@@ -4,7 +4,11 @@ Run it in a spare terminal or split pane. It prints ideas for each command you r
 """
 
 import os
+import select
+import sys
+import threading
 import time
+from datetime import datetime
 from typing import Annotated
 
 import typer
@@ -12,12 +16,15 @@ from rich.console import Console
 from rich.text import Text
 
 from athena.core import cli_assist, terminal
+from athena.core.findings import Finding
 from athena.core.registry import Discovery
+from athena.core.report import print_findings
 from athena.core.sanitize import sanitize
 from athena.core.suggestion import COPY, Suggestion
 
 console = Console()
 err_console = Console(stderr=True)
+POLL_SECONDS = 0.3
 ShellArgument = Annotated[
     str | None, typer.Argument(help="zsh, bash or fish. Default: your login shell.")
 ]
@@ -60,19 +67,29 @@ def build(discovery: Discovery) -> typer.Typer:
                 Text("The shell hook isn't installed yet. Run: athena assist install", "yellow")
             )
         session = cli_assist.Session()
+        interactive = sys.stdin.isatty()
+        latest: list[Suggestion] = []
         try:
             with terminal.Watcher() as watcher:
                 console.print(
                     Text(
-                        "Watching the commands you run in your terminals. Nothing is run. "
-                        "Ctrl+C stops.",
+                        "Watching the commands you run in your terminals. Nothing runs unless "
+                        "you choose it. Ctrl+C stops.",
                         style="dim",
                     )
                 )
                 while True:
                     for command in watcher.read():
-                        _print(command, _suggestions(discovery, command, session))
-                    time.sleep(0.3)
+                        latest = _suggestions(discovery, command, session)
+                        _print(command, latest, interactive)
+                    if not interactive:
+                        time.sleep(POLL_SECONDS)
+                    elif select.select([sys.stdin], [], [], POLL_SECONDS)[0]:
+                        line = sys.stdin.readline()
+                        if line:
+                            _choose(line, latest)
+                        else:
+                            interactive = False  # The input was closed, so stop reading it.
         except terminal.TerminalError as exc:
             _fail(str(exc))
         except KeyboardInterrupt:
@@ -155,16 +172,87 @@ def _suggestions(
     return found
 
 
-def _print(command: terminal.Command, suggestions: list[Suggestion]) -> None:
-    failed = f"  (exit {command.exit_code})" if command.failed else ""
-    console.print(Text(f"\n$ {command.text}{failed}", style="bold"))
+def _print(
+    command: terminal.Command, suggestions: list[Suggestion], can_choose: bool = False
+) -> None:
+    """One command and its ideas, under a heavy line so each command is easy to find again."""
+    console.print()
+    console.rule(
+        Text(datetime.now().strftime("%H:%M:%S"), style="bold blue"),
+        characters="=",
+        style="blue",
+        align="right",
+    )
+    line = Text(f"$ {sanitize(command.text)}", style="bold")
+    if command.failed:
+        line.append(f"   exit {command.exit_code}", style="bold red")
+    console.print(line)
     if not suggestions:
         console.print(Text("  No ideas for this one.", style="dim"))
     for number, item in enumerate(suggestions, 1):
-        console.print(Text(f"  {number}. {sanitize(item.title)}", style="cyan"))
+        if number > 1:
+            console.rule(style="dim", characters="-")
+        title = Text(f"  {number}. ", style="bold cyan")
+        title.append(sanitize(item.title))
+        if item.runs:
+            title.append("  [can run]", style="green")
+        console.print(title)
         if item.preview:
             console.print(Text(f"     {sanitize(item.preview)}", style="dim"))
         if item.action == cli_assist.SAVE_RECIPE:
             console.print(Text("     Save it with 'athena recipes new', or from the TUI:", "dim"))
-        for line in sanitize(item.payload).splitlines():
-            console.print(Text(f"     {line}"))
+        for script_line in sanitize(item.payload).splitlines():
+            console.print(Text(f"     {script_line}", style="cyan"), soft_wrap=True)
+    if can_choose and any(item.runs for item in suggestions):
+        console.print()
+        console.print(
+            Text(
+                "To run an idea marked [can run] in the sandbox, type its number and press Enter.",
+                style="green",
+            )
+        )
+
+
+def _choose(line: str, suggestions: list[Suggestion]) -> None:
+    """Run the idea whose number was typed. This is the only thing here that runs anything."""
+    choice = line.strip()
+    if not choice:
+        return
+    if not choice.isdecimal() or not 1 <= int(choice) <= len(suggestions):
+        console.print(Text(f"There's no idea numbered {sanitize(choice)}.", style="yellow"))
+        return
+    item = suggestions[int(choice) - 1]
+    if not item.runs:
+        console.print(
+            Text(
+                "Athena won't run that one, because it needs more than the sandbox allows, like "
+                "the network, your own files or root. Copy it instead, and check it first.",
+                style="yellow",
+            )
+        )
+        return
+    _run(item)
+
+
+def _run(item: Suggestion) -> None:
+    """Run in a thread, so Ctrl+C can stop just this run and go back to watching."""
+    console.print(
+        Text(f"Running: {sanitize(item.title)}. Sandbox on: no network, no home folder.", "green")
+    )
+    console.print(Text("Ctrl+C stops it.", style="dim"))
+    stop = threading.Event()
+    found: list[Finding] = []
+
+    def work() -> None:
+        found.extend(cli_assist.run_suggestion(item, stop))
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    try:
+        while thread.is_alive():
+            thread.join(POLL_SECONDS)
+    except KeyboardInterrupt:
+        stop.set()
+        thread.join()
+        console.print(Text("Stopped that run. Still watching.", style="yellow"))
+    print_findings(console, found, "It printed nothing.", details=True)
