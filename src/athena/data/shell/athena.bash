@@ -12,6 +12,7 @@ esac
 _athena_last=""
 _athena_tips_on="${XDG_CONFIG_HOME:-$HOME/.config}/athena/tips-on"
 _athena_tips_dir="${XDG_RUNTIME_DIR:-}/athena-tips"
+_athena_tips_pause="${XDG_CONFIG_HOME:-$HOME/.config}/athena/tips-pause"
 _athena_tips_count=0
 _athena_warn() {
   [[ -z "$_athena_warned" ]] || return 0
@@ -51,10 +52,19 @@ _athena_prompt() {
 }
 _athena_tips_record() {
   (( _athena_tips_count < 5000 )) || return 0
+  _athena_tips_paused && return 0
   [[ "${2,,}" =~ pass|token|secret|key|auth|://.*@ || "$2" == *$'\n'* ]] && return 0
   [[ -d "$_athena_tips_dir" ]] || (umask 077; mkdir -p "$_athena_tips_dir") 2>/dev/null
   (( _athena_tips_count += 1 ))
   printf '%s\t%s\n' "$1" "$2" >> "$_athena_tips_dir/session-$$" 2>/dev/null
+}
+_athena_tips_paused() {
+  [[ -e "$_athena_tips_pause" ]] || return 1
+  local ends=""
+  read -r ends < "$_athena_tips_pause" 2>/dev/null
+  # Without a clock or a readable time, stay paused: recording less is the safe mistake.
+  [[ "$ends" =~ ^[0-9]+$ && -n "${EPOCHSECONDS:-}" ]] || return 0
+  (( EPOCHSECONDS < ends ))
 }
 _athena_tips_show() {
   [[ -z "$_athena_tips_seen" ]] || return 0

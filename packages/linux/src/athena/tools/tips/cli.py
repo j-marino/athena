@@ -1,6 +1,8 @@
 """Command-line interface for tips."""
 
 import json
+import time
+from datetime import date
 from typing import Annotated
 
 import typer
@@ -16,6 +18,9 @@ athena tips on                 explain what it keeps, ask, and start
 athena tips                    what's worth knowing so far. Often nothing
 athena tips quiet              keep learning, but never show a line above your prompt
 athena tips data               everything it has kept, in plain text
+athena tips pause 2h           record nothing for a while
+athena tips wrong ID           mute a wrong tip, and keep it to report
+athena tips --alternatives     different tools for jobs you do often
 athena tips off --purge        stop, and delete everything
 
 There's no AI in this, and nothing leaves your machine. It reads a terminal's commands when it
@@ -43,11 +48,16 @@ needs the shell hook, so run 'athena assist install' again after this, and open 
 
 def _print_tips(all_of_them: bool) -> None:
     store = tips.load_store()
-    found = tips.find_tips(store)
-    muted = set(tips.load_mutes().get("tips", []))
+    mutes = tips.load_mutes()
+    found = tips.find_tips(store, level=mutes.get("level", ""))
+    muted = set(mutes.get("tips", []))
     shown = [tip for tip in found if tip.id not in muted]
     if not tips.enabled():
         console.print(Text("Tips are off. 'athena tips on' explains them, and asks first.", "dim"))
+    elif tips.paused():
+        console.print(
+            Text("Paused: nothing is being recorded. 'athena tips resume' ends it.", "dim")
+        )
     if not shown:
         console.print(Text("Nothing worth mentioning. That's the usual answer."))
         return
@@ -62,10 +72,34 @@ def main(
     all_of_them: Annotated[
         bool, typer.Option("--all", help="Show every tip, not just five.")
     ] = False,
+    alternatives: Annotated[
+        bool,
+        typer.Option(
+            "--alternatives",
+            help="Different tools for jobs you do often. They aren't the same, and say how.",
+        ),
+    ] = False,
 ) -> None:
     """See where your own commands could be shorter. Off unless you turn it on."""
-    if ctx.invoked_subcommand is None:
+    if ctx.invoked_subcommand is not None:
+        return
+    if alternatives:
+        _print_alternatives()
+    else:
         _print_tips(all_of_them)
+
+
+def _print_alternatives() -> None:
+    found = tips.find_alternatives(tips.load_store())
+    if not found:
+        console.print(Text("No other tools to mention. They only appear for jobs you do often."))
+        return
+    console.print(
+        Text("Different tools, with different behaviour. Not shorter ways to do the same.")
+    )
+    for alternative in found:
+        console.print(Text(sanitize(alternative.line), style="bold"))
+        console.print(Text(f"  {sanitize(alternative.why)}", style="dim"))
 
 
 @app.command()
@@ -87,6 +121,7 @@ def off(
     """Stop learning and showing tips."""
     tips.on_marker().unlink(missing_ok=True)
     tips.next_tip_file().unlink(missing_ok=True)
+    tips.pause_marker().unlink(missing_ok=True)
     if purge:
         tips.forget_all()
     console.print("Off." + (" Everything learned was deleted." if purge else ""))
@@ -112,6 +147,89 @@ def mute(
     tips.save_mutes(mutes)
     tips.next_tip_file().unlink(missing_ok=True)
     console.print("Muted.")
+
+
+@app.command()
+def wrong(
+    tip_id: Annotated[
+        str | None, typer.Argument(metavar="ID", help="The id shown on a wrong tip.")
+    ] = None,
+) -> None:
+    """Say a tip was wrong: it's muted, and kept here so you can report it. Nothing is sent."""
+    if tip_id is None:
+        entries = tips.load_mutes().get("wrong", [])
+        if not entries:
+            console.print("No tips marked wrong.")
+            return
+        console.print("Tips you marked wrong. To report one, copy its line into an issue:")
+        for entry in entries:
+            line = sanitize(
+                f"{entry.get('day', '')}  {entry.get('id', '')}  {entry.get('line', '')}"
+            )
+            console.print(Text(line))
+        return
+    tip = tips.mark_wrong(tip_id, tips.load_store(), date.today())
+    console.print(Text(f"Muted {sanitize(tip_id)}, and kept it for 'athena tips wrong' to list."))
+    if tip is None:
+        console.print(Text("That id isn't a current tip, so only the id was kept.", "dim"))
+
+
+@app.command()
+def pause(
+    length: Annotated[str, typer.Argument(help="How long: 30m, 2h or 3d. At most 30 days.")],
+) -> None:
+    """Record nothing for a while. Tips already learned stay."""
+    parsed = tips.parse_length(length)
+    if parsed is None:
+        console.print(Text("Say how long, like 30m, 2h or 3d."))
+        raise typer.Exit(2)
+    until = tips.pause(parsed)
+    ends = time.strftime("%a %d %b %H:%M", time.localtime(until))
+    console.print(Text(f"Paused until {ends}. Nothing is recorded until then."))
+    console.print(
+        Text(
+            "In fish, recording starts again once a terminal closes after that time.",
+            style="dim",
+        )
+    )
+
+
+@app.command()
+def resume() -> None:
+    """End a pause now."""
+    tips.pause_marker().unlink(missing_ok=True)
+    console.print("Recording again.")
+
+
+@app.command()
+def level(
+    choice: Annotated[
+        str | None,
+        typer.Argument(metavar="LEVEL", help="new, regular, fluent, or auto to let Athena guess."),
+    ] = None,
+) -> None:
+    """Say how well you know your tools, or see Athena's guess for each."""
+    mutes = tips.load_mutes()
+    if choice is None:
+        chosen = mutes.get("level", "")
+        console.print(Text(f"Level: {chosen or 'auto'}. Guessed per program from what you use:"))
+        store = tips.load_store()
+        programs = sorted({shape.split()[0] for shape in store["shapes"]})
+        for program in programs:
+            console.print(Text(f"  {sanitize(program)}: {tips.skill(store, program)}"))
+        return
+    if choice not in (*tips.LEVELS, "auto"):
+        console.print(Text("Choose new, regular, fluent or auto."))
+        raise typer.Exit(2)
+    mutes["level"] = "" if choice == "auto" else choice
+    tips.save_mutes(mutes)
+    tips.next_tip_file().unlink(missing_ok=True)
+    if choice == "auto":
+        console.print("Athena will guess, per program, from what you use.")
+    else:
+        console.print(
+            Text(f"Treated as {choice} with every program. Basic tips skip fluent users.")
+        )
 
 
 @app.command()

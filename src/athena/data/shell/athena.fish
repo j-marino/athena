@@ -20,6 +20,8 @@ function _athena_postexec --on-event fish_postexec
     set -q _athena_tips_count; or set -g _athena_tips_count 0
     set -g _athena_tips_count (math $_athena_tips_count + 1)
     test $_athena_tips_count -le 5000; or return
+    # fish has no clock of its own, so a pause lasts until Athena sees that it ended.
+    _athena_tips_paused; and return
     set -l tips $XDG_RUNTIME_DIR/athena-tips
     if not test -d $tips
         mkdir -m 700 -p $tips 2>/dev/null
@@ -31,6 +33,11 @@ function _athena_tips_enabled
     set -l config $HOME/.config
     set -q XDG_CONFIG_HOME; and set config $XDG_CONFIG_HOME
     test -e $config/athena/tips-on
+end
+function _athena_tips_paused
+    set -l config $HOME/.config
+    set -q XDG_CONFIG_HOME; and set config $XDG_CONFIG_HOME
+    test -e $config/athena/tips-pause
 end
 function _athena_tips_show
     set -q _athena_tips_seen; and return
