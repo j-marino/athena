@@ -87,7 +87,8 @@ The owner's earlier order was Phases 8, 5b and 10, and all three moved forward o
 
 Headless at 120x40, every page built, keys at 30 a second. Scripts to rerun this are described in the commit `495ae46` message.
 
-- A held arrow key now only moves the highlight, and the page it rests on is drawn after `SETTLE_SECONDS`. One press still shows its page at once (`Sidebar.held`).
+- Moving through the sidebar by key works like the colour scheme list: the highlight moves at once, and the page is drawn once it has rested for `SETTLE_SECONDS` (0.1 s). A held key draws nothing until it's let go. Enter, and moves made by code (`Sidebar.show_page`), show the page at once. The owner tried it and finds it smooth.
+- **Flaky test seen once:** `tests/systems/test_pane.py::test_a_check_runs_in_a_worker_and_shows_the_real_error` asserts "Checking" right after pressing `c`, and failed once in a parallel quick run. It passed 12 times alone and in two more full quick runs. It doesn't touch the sidebar.
 - A theme change restyles only what's shown. Hidden pages are restyled when next shown (`AthenaApp.refresh_css`, `_stale_pages`). About 300 ms became 65 to 105 ms.
 - **Still slow:** drawing a page costs 20 to 150 ms. Decode text, Machine overview and Rust practice are the slowest, and no single widget stands out. Textual re-reads every stylesheet on a theme change, which costs 25 to 60 ms. Not yet checked in a real terminal, where the owner noticed the stutter.
 

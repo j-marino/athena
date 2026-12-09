@@ -26,9 +26,9 @@ SIDEBAR_WIDTH = 24
 # The groups a person folded away, remembered between runs.
 FOLDED_SETTING = "sidebar_folded"
 SPACE_KEYS = ("space", "shift+space")
-# While an arrow key is held in the sidebar, the page only changes once the highlight has rested
-# this long.
-SETTLE_SECONDS = 0.08
+# Moving through the sidebar shows a page once the highlight has rested this long, like the
+# colour scheme list. A held key then draws nothing until it's let go.
+SETTLE_SECONDS = 0.1
 
 
 class AthenaApp(App[None]):
@@ -70,7 +70,6 @@ class AthenaApp(App[None]):
         self._owners = owners
         self._requested_theme = theme
         self._wanted_page: str | None = None
-        self._switch_waiting = False
         self._settle_timer = None
         # Pages built but hidden when the theme last changed. Each is restyled when next shown.
         self._stale_pages: set[str] = set()
@@ -174,27 +173,19 @@ class AthenaApp(App[None]):
 
     @on(OptionList.OptionHighlighted, "#tools")
     def _show_highlighted_tool(self, event: OptionList.OptionHighlighted) -> None:
-        # Drawing a page costs 20 to 150 ms, which is longer than a held key takes to repeat. So
-        # one press shows its page at once, but while a key is held only the highlight moves,
-        # and the page it stops on is drawn when it rests.
+        # Drawing a page costs 20 to 150 ms, longer than a held key takes to repeat. So the
+        # highlight moves at once, and the page is drawn only once the highlight rests.
         self._wanted_page = event.option.id
         if self._settle_timer is not None:
             self._settle_timer.stop()
             self._settle_timer = None
-        if event.option_list.held:
-            self._settle_timer = self.set_timer(SETTLE_SECONDS, self._settled)
-        elif not self._switch_waiting:
-            self._switch_waiting = True
+        if event.option_list.take_jump():
             self.call_later(self._switch_to_wanted)
-
-    def _settled(self) -> None:
-        self._settle_timer = None
-        if not self._switch_waiting:
-            self._switch_waiting = True
-            self.call_later(self._switch_to_wanted)
+        else:
+            self._settle_timer = self.set_timer(SETTLE_SECONDS, self._switch_to_wanted)
 
     async def _switch_to_wanted(self) -> None:
-        self._switch_waiting = False
+        self._settle_timer = None
         if self._wanted_page:
             await self._show_page(self._wanted_page)
 
