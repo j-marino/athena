@@ -148,6 +148,15 @@ class TestWithSystemd:
     def test_the_task_limit_holds_in_a_scope(self, tmp_path):
         assert 0 < processes_started(tmp_path) <= sandbox.LAB_TASKS
 
+    def test_a_level_cannot_read_your_environment_through_systemd_run(self, tmp_path, monkeypatch):
+        """systemd-run fills in ${VAR} itself unless told not to, before the sandbox clears it."""
+        monkeypatch.setenv("ATHENA_TEST_SECRET", "from-your-environment")
+        script = 'echo "braces=${ATHENA_TEST_SECRET:-none}"; echo "home=${HOME}"; '
+        script += 'x=a.txt; echo "${x%.txt}"'
+        output = bash(tmp_path, script).output
+        assert "from-your-environment" not in output
+        assert "braces=none" in output and "home=/lab" in output and "\na\n" in output
+
     def test_ulimit_v_is_left_off_in_a_scope(self, tmp_path):
         """A cgroup counts memory properly, and programs that map a lot of memory still run."""
         assert bash(tmp_path, "ulimit -v").output.strip() == "unlimited"

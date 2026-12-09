@@ -77,6 +77,10 @@ def unexplained_flags(level: Level) -> set[str]:
             for stage in flag_notes._stages(command):
                 for word in stage[1:]:
                     name = word.split("=", 1)[0]
-                    if name.startswith("-") and name not in known | NO_NOTE_NEEDED:
+                    if not name.startswith("-") or name in known | NO_NOTE_NEEDED:
+                        continue
+                    # -czf is explained if each of its letters is, for programs that allow that.
+                    letters = {f"-{letter}" for letter in name[1:]}
+                    if name.startswith("--") or not letters <= known:
                         missing.add(f"{stage[0]} {name}")
     return missing

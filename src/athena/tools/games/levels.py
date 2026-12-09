@@ -358,7 +358,7 @@ def position(level: Level) -> tuple[int, int]:
 
 def missing_programs(level: Level) -> list[str]:
     """What a level needs that this system doesn't have. Looked for where the sandbox looks."""
-    needed = list(level.needs)
+    needed = [*level.needs, "bash", "setsid"]
     if level.backend == "netlab":
         needed += ["ip", "unshare", "nsenter"]
     return sorted({name for name in needed if shutil.which(name, path=LAB_PATH) is None})
