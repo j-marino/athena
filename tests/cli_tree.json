@@ -368,12 +368,15 @@
   "--json"
  ],
  "recon": [
+  "--brief",
+  "--details",
   "--from-snapshot",
   "--json",
   "--save-snapshot",
   "--stable"
  ],
  "recon connections": [
+  "--brief",
   "--from-snapshot",
   "--json",
   "--save-snapshot",
@@ -381,6 +384,7 @@
   "--watch"
  ],
  "recon public": [
+  "--brief",
   "--json",
   "--stable",
   "--yes",
@@ -397,7 +401,22 @@
   "--yes",
   "-y"
  ],
+ "recon radio devices": [
+  "--json"
+ ],
+ "recon radio forget": [
+  "--all",
+  "device"
+ ],
+ "recon radio name": [
+  "device",
+  "label"
+ ],
+ "recon radio remember": [
+  "state"
+ ],
  "recon usb": [
+  "--brief",
   "--from-snapshot",
   "--json",
   "--stable"

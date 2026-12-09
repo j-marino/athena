@@ -332,7 +332,8 @@ Addresses and ports appear in the detail view, and in `--json`. The section's on
 - **Your own radio** is already in `athena overview bluetooth`: on or off, discoverable, paired devices. Recon links to it rather than repeating it.
 - **Nearby devices** can only be read from BlueZ's cache through the existing `busctl` probe, and only when the Bluetooth service is running. Here it wasn't, so this is "couldn't check", with the reason.
 - **Never `bluetoothctl`.** It hung for over two minutes here with the service stopped. `busctl` with the probe's timeout failed at once.
-- **Never start discovery.** It transmits, and it changes the adapter's state. If a person wants a fresh list, they get the command to copy: `bluetoothctl --timeout 10 scan on`.
+- **Never start discovery by itself.** It transmits, and it changes the adapter's state. Since `recon-bluetooth-usb`, a person can ask for a search (`--bluetooth-scan`, asked every time). Since `recon-bluetooth-memory`, that search sets a discovery filter (`Transport: auto`, `DuplicateData`), so Bluetooth Low Energy adverts from phones are heard, listens to BlueZ's signals while it runs, and says each device's kind and rough signal.
+- **Remembering devices between searches** is opt-in (decision 64). It keeps devices, never places.
 - **Trackers that follow you** (AirTag-style) need repeated sightings over time and place, which means keeping exactly the history the rules forbid. Athena doesn't do this, says so, and points to the phone features made for it.
 
 ### 6.3 What all this reveals, said plainly
@@ -591,6 +592,7 @@ Numbered after `docs/plan.md`'s last decision.
 | 60 | A USB baseline? | **Yes, opt-in,** as hashes and interface classes. It's your own hardware, not a location history |
 | 61 | Live USB refresh on the Recon page | **Yes, by re-reading sysfs every 2 s while the page is open.** No udev listener, and nothing resident |
 | 62 | Trackers that follow you (AirTag-style) | **No.** It needs a history of places. Point to the phone features made for it |
+| 64 | Can Athena remember Bluetooth devices between searches? | **Decided by the owner on 2026-12-09: yes, opt-in.** In their words: "It didn't find my phone, which has Bluetooth on", and they want "Bluetooth devices that have been nearby for more than one scan". This is their home, and they authorized what's needed. So decision 58's "never kept" has one exception: `athena recon radio remember on` (off by default) keeps, in `~/.local/share/athena/recon/bluetooth.json` (mode 0600), each device's addresses and their type, its name if known, kind, maker, first and last seen, which searches it was in, and its strongest signal. Never the place, and no Wi-Fi names. Names show in the memory's list, since it's the owner's own. Rotating addresses are grouped by name or advert pattern only as `possible`. `devices`, `forget [--all]` and `name ADDRESS LABEL` manage it. It only grows when a person runs a search. Decision 62 still holds: with no places kept, it can't say whether something follows you |
 | 63 | Name of the command and page | **`athena recon`, page "Recon".** The README already uses the word. If you'd prefer something gentler for beginners, "Surroundings" fits the "what's around you" idea |
 
 ---
