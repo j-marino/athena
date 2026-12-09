@@ -64,6 +64,8 @@ These are tested (`tests/test_architecture.py`) or are promises in the README. D
 
 ## Working on it
 
+- **Picking this up:** read `docs/handoff/next-session.md` first, if it's there.
+
 - **Trying a change on real files:** `uv run athena ctf analyze DIR -r --flag-prefix PREFIX`. Add `--no-recipes` to see only the Python checks.
 - **Recipes:** these are bash with `# athena:` headers (see the `core/recipes.py` docstring). `{file}` is the challenge file, `{wordlist:kind}` a wordlist, and `{context}` guesses from the challenge. Check one with `uv run athena recipes run SECTION PATH`.
 - **New learning links:** check they load first, and keep them free and reputable.
