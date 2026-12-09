@@ -207,8 +207,15 @@ class Channel:
                 return
             self._buffer += os.read(self._out, 1 << 20)
 
-    def wait_ready(self, seconds: float = START_SECONDS) -> bool:
-        return any(line == b"ready" for line in self._lines(time.monotonic() + seconds))
+    def wait_ready(self, process: subprocess.Popen, seconds: float = START_SECONDS) -> bool:
+        """Wait for the helper, but not for one that can no longer come."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if any(line == b"ready" for line in self._lines(time.monotonic() + 0.05)):
+                return True
+            if process.poll() is not None:
+                return False
+        return False
 
     def call(self, argv: list[str], timeout: int = DEFAULT_CALL_SECONDS) -> sandbox.RunResult:
         """Run something in the lab. If the helper doesn't answer, the check simply doesn't pass."""
@@ -221,7 +228,9 @@ class Channel:
             self.broken = True
             return sandbox.RunResult("", None, False, False)
         wanted = str(self._number).encode()
-        for line in self._lines(time.monotonic() + timeout + 2):
+        # Once it's stopped answering, don't hold up every prompt waiting for it again.
+        wait = 0.3 if self.broken else timeout + 2
+        for line in self._lines(time.monotonic() + wait):
             parts = line.split(b" ")
             if len(parts) >= 2 and parts[0] == wanted:
                 self.broken = False
@@ -254,7 +263,7 @@ class World:
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-        if not self.channel.wait_ready():
+        if not self.channel.wait_ready(self.process):
             self.stop()
             raise NetlabError("This level's lab didn't start.")
 

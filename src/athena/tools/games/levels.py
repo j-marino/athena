@@ -220,6 +220,10 @@ def load_file(path: Path, yours: bool = False) -> Level:
         raise LevelError(f"{path.name}: {exc}") from exc
 
 
+def valid_id(level_id: str) -> bool:
+    return bool(_LEVEL_ID.fullmatch(level_id))
+
+
 def user_dir() -> Path:
     return settings.config_dir() / "games"
 
