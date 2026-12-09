@@ -226,7 +226,7 @@ Commands that report something take `--json`, and all of them use one shape, des
 
 ## Your machine
 
-`athena overview` shows your machine on one screen: who can get in, what's exposed, and what's worth improving. `athena overview ssh` shows one part, and the others are `activity`, `accounts`, `network`, `ports`, `bluetooth`, `security`, `updates`, `recovery` and `health`.
+`athena overview` shows your machine on one screen: who can get in, what's exposed, and what's worth improving. `athena overview ssh` shows one part, and the others are `activity`, `accounts`, `network`, `ports`, `bluetooth`, `security`, `updates`, `recovery` and `health`. It starts with a count of what to fix, and marks every item `URGENT`, `FIX`, `NOTE`, `UNKNOWN` (couldn't check) or `OK`, so it reads the same without colour. `--brief` hides the `OK` items, never the ones it couldn't check.
 
 It only reads. It changes nothing, sends nothing, never scans your network, and never asks for your password. Any command it suggests is yours to run, with what it does and how to undo it. Add `--json` for output a script or an AI can read.
 

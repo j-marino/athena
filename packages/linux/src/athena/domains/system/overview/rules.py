@@ -1105,7 +1105,8 @@ def health(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                     severity,
                     "certain",
                     "Read from systemd.",
-                    f"{len(names)} of {scope} services failed",
+                    f"{len(names)} {scope} service{'' if len(names) == 1 else 's'} "
+                    f"{'has' if len(names) == 1 else 'have'} failed",
                     "A failed service may or may not matter: often it's something you don't use. "
                     f"Its status says why it stopped. They are: {', '.join(names[:8])}"
                     + (" and more." if len(names) > 8 else "."),
