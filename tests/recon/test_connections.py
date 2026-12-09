@@ -459,7 +459,8 @@ async def test_the_page_shows_the_connections_card(monkeypatch, outputs, owner_d
     async with app.run_test(size=(100, 40)) as pilot:
         for _ in range(60):
             await pilot.pause(0.05)
-            if "9 connections" in screen():
+            # The findings list fills after the cards, so wait for the card's own lines.
+            if "9 connections" in screen() and "6 listen on every address" in screen():
                 break
         assert "9 connections from 3 programs" in screen()
         assert "6 listen on every address" in screen()
