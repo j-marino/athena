@@ -13,6 +13,9 @@ _REASONS = {
     "needs_root": "needs root",
     "missing_program": "the program for it isn't installed",
     "not_built_yet": "Athena can't check this yet",
+    "cannot_read_logs": "your account can't read the system logs",
+    "firewall_not_logging": "your firewall doesn't log what it blocks. To turn that on: "
+    "sudo firewall-cmd --set-log-denied=unicast",
     "timeout": "it took too long",
     "failed": "the check failed",
     "unreadable": "the result couldn't be read",

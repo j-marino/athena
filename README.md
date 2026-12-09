@@ -91,11 +91,15 @@ Inside a level, these help:
 
 ## Your machine
 
-`athena overview` shows your machine on one screen: who can get in, what's exposed, and what's worth improving. `athena overview ssh` shows one part, and the others are `accounts`, `network`, `ports`, `bluetooth`, `security`, `updates`, `recovery` and `health`.
+`athena overview` shows your machine on one screen: who can get in, what's exposed, and what's worth improving. `athena overview ssh` shows one part, and the others are `activity`, `accounts`, `network`, `ports`, `bluetooth`, `security`, `updates`, `recovery` and `health`.
 
 It only reads. It changes nothing, sends nothing, never scans your network, and never asks for your password. Any command it suggests is yours to run, with what it does and how to undo it. Add `--json` for output a script or an AI can read.
 
-**It says what it couldn't check,** so a short list isn't mistaken for a clean bill of health. It can't prove a network is safe either: it can only give reasons for care. `athena overview trust add NAME` says you trust a Wi-Fi network. Only you add to that list, and Athena doesn't keep a record of networks you've been on.
+**It says what it couldn't check,** so a short list isn't mistaken for a clean bill of health.
+
+**Wi-Fi.** A password-protected network gets no warning. Open networks and ones with broken encryption do. If you trust one of those, `athena overview trust add NAME` softens the warning. Only you add to that list, and Athena doesn't keep a record of networks you've been on.
+
+**Attempts against your machine.** `athena overview activity` shows failed SSH logins and sudo attempts from the last 7 days, and takes a login that worked after failures seriously. `athena overview watch` warns about new ones while it runs. Neither blocks anything: a wrong block can lock you out, so Athena suggests what to do, and you decide. Firewalls don't log what they block by default, so seeing port scans needs `sudo firewall-cmd --set-log-denied=unicast`, and Athena says so rather than reporting all clear.
 
 **Some answers need root.** Who can really log in over SSH depends on settings only root can read. To include them:
 

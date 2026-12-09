@@ -71,7 +71,12 @@
   "why is boot so slow": "boot.slow",
   "how can i start up faster": "boot.slow",
   "what is a buffer overflow": "lesson:buffer-overflow",
-  "explain stack canaries": "lesson:no-canary"
+  "explain stack canaries": "lesson:no-canary",
+  "is someone trying to break into my laptop": "attacks.tried",
+  "any failed logins recently": "attacks.tried",
+  "has someone tried to hack my computer": "attacks.tried",
+  "how do i defend against attacks": "attacks.defend",
+  "is this public wifi ok": "network.safe"
  },
  "refuse": [
   "what's the weather",
