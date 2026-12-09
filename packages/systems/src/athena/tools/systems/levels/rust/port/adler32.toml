@@ -1,0 +1,278 @@
+format = 1
+id = "rust/adler32"
+revision = 1
+title = "Rewrite this C in Rust: a checksum from zlib"
+chapter = "port"
+order = 10
+book = "https://doc.rust-lang.org/book/ch03-02-data-types.html"
+teaches = ["reading C", "integer widths", "differential testing", "wrapping behaviour", "rewriting safely"]
+goal = "Write adler32 in Rust so that it agrees with the C version in c/adler32.c on every input."
+brief = """
+A lot of real Rust work is replacing C. Rewriting teaches both languages, and it's easy to get wrong
+in a quiet way, so here's how it's done for real: test the new code against the old.
+
+c/adler32.c is the Adler-32 checksum, used by zlib, which is inside PNG files and more. It's a small
+C function written for this level, following the definition in RFC 1950.
+
+Read it, and write the same thing in Rust. Athena's tests compile the C with the real cc, run both on
+hundreds of inputs, and compare. That's why it's called differential testing: it doesn't need to know
+the right answer, only whether the two agree.
+
+Watch for what C doesn't say out loud. In C, unsigned arithmetic wraps silently. In a Rust debug build,
+it panics. Think about which one this code really needs, and why a and b are kept below 65521.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// The Adler-32 checksum of some bytes. See c/adler32.c, which this must agree with.
+pub fn adler32(data: &[u8]) -> u32 {
+    todo!("{}", data.len())
+}
+'''
+
+[[start]]
+path = "c/adler32.c"
+text = '''
+/* Adler-32, as defined in RFC 1950. */
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#define MOD_ADLER 65521
+
+uint32_t adler32(const unsigned char *data, size_t length) {
+    uint32_t a = 1;
+    uint32_t b = 0;
+    for (size_t i = 0; i < length; i++) {
+        a = (a + data[i]) % MOD_ADLER;
+        b = (b + a) % MOD_ADLER;
+    }
+    return (b << 16) | a;
+}
+
+/* Reads all of stdin, and prints its checksum. */
+int main(void) {
+    static unsigned char buffer[1 << 24];
+    size_t length = fread(buffer, 1, sizeof buffer, stdin);
+    printf("%u\n", adler32(buffer, length));
+    return 0;
+}
+'''
+
+[[hidden]]
+path = "tests/athena_port.rs"
+text = '''
+use level::adler32;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+
+/// Builds the real C version once, with the real compiler.
+fn c_program() -> &'static PathBuf {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("c/adler32.c");
+        let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join("adler32-c");
+        let done = Command::new("cc")
+            .args(["-O1", "-o"])
+            .arg(&output)
+            .arg(&source)
+            .output()
+            .expect("cc should be installed: Rust needs it as a linker too");
+        assert!(done.status.success(), "the C didn't build: {}", String::from_utf8_lossy(&done.stderr));
+        output
+    })
+}
+
+fn in_c(data: &[u8]) -> u32 {
+    let mut child = Command::new(c_program())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(data).unwrap();
+    drop(input);
+    let output = child.wait_with_output().unwrap();
+    String::from_utf8_lossy(&output.stdout).trim().parse().unwrap()
+}
+
+fn same(data: &[u8]) {
+    let wanted = in_c(data);
+    let found = adler32(data);
+    assert_eq!(found, wanted, "C says {wanted:#010x}, and Rust says {found:#010x}, on {} bytes", data.len());
+}
+
+#[test]
+fn known_answers_from_the_definition() {
+    assert_eq!(adler32(b""), 1);
+    assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
+}
+
+#[test]
+fn it_agrees_with_c_on_short_text() {
+    for text in ["", "a", "abc", "hello world", "The quick brown fox", "zoë"] {
+        same(text.as_bytes());
+    }
+}
+
+#[test]
+fn it_agrees_with_c_on_every_single_byte() {
+    for byte in [0u8, 1, 127, 128, 254, 255] {
+        same(&[byte]);
+    }
+}
+
+#[test]
+fn it_agrees_with_c_on_pseudo_random_data() {
+    let mut value = 0x9E37_79B9u32;
+    for length in [2, 3, 7, 100, 1000, 5552, 5553, 70_000] {
+        let data: Vec<u8> = (0..length)
+            .map(|_| {
+                value ^= value << 13;
+                value ^= value >> 17;
+                value ^= value << 5;
+                value as u8
+            })
+            .collect();
+        same(&data);
+    }
+}
+
+#[test]
+fn it_agrees_with_c_on_all_high_bytes() {
+    same(&[0xFF; 5552]);
+    same(&[0xFF; 100_000]);
+}
+
+#[test]
+fn it_is_fast_enough_on_a_big_input() {
+    let data = vec![0xAB_u8; 5_000_000];
+    assert_eq!(adler32(&data), in_c(&data));
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "known_answers_from_the_definition"
+says = "Check the start values. In the C, a begins at 1, and b at 0. The result puts b in the top 16 bits, and a in the bottom 16."
+
+[hints]
+steps = [
+  "Go line by line: uint32_t becomes u32, unsigned char becomes u8, and a pointer and a length become one slice. A for loop with an index becomes a for loop over the slice.",
+  "data[i] is a u8, and a is a u32. C converts between them for you, without saying so, and Rust doesn't: use u32::from(byte). Since a is kept below 65521, a + 255 can't overflow a u32. Neither can b + a.",
+  "let (mut a, mut b) = (1u32, 0u32); for &byte in data { a = (a + u32::from(byte)) % 65521; b = (b + a) % 65521; } (b << 16) | a",
+]
+
+[[solutions]]
+why = "A direct translation. The C's types and conversions become visible, and there's no way to walk off the end of the buffer."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+const MOD_ADLER: u32 = 65521;
+
+/// The Adler-32 checksum of some bytes. See c/adler32.c, which this must agree with.
+pub fn adler32(data: &[u8]) -> u32 {
+    let mut a = 1u32;
+    let mut b = 0u32;
+    for &byte in data {
+        a = (a + u32::from(byte)) % MOD_ADLER;
+        b = (b + a) % MOD_ADLER;
+    }
+    (b << 16) | a
+}
+'''
+
+[[solutions]]
+why = "fold makes it one expression, and it still agrees with the C."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// The Adler-32 checksum of some bytes. See c/adler32.c, which this must agree with.
+pub fn adler32(data: &[u8]) -> u32 {
+    let (a, b) = data.iter().fold((1u32, 0u32), |(a, b), &byte| {
+        let a = (a + u32::from(byte)) % 65521;
+        (a, (b + a) % 65521)
+    });
+    b << 16 | a
+}
+'''
+
+[[not_solutions]]
+why = "This takes % only at the end. zlib really does delay the % for speed, but it has to be done at least every 5552 bytes, and here b overflows a u32. A debug build panics."
+expect_says = "attempt to add with overflow"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// The Adler-32 checksum of some bytes. See c/adler32.c, which this must agree with.
+pub fn adler32(data: &[u8]) -> u32 {
+    let mut a = 1u32;
+    let mut b = 0u32;
+    for &byte in data {
+        a += u32::from(byte);
+        b += a;
+    }
+    ((b % 65521) << 16) | (a % 65521)
+}
+'''
+
+[[not_solutions]]
+why = "65535 looks like the natural modulus for 16 bits, and it isn't. RFC 1950 uses 65521, the largest prime below 65536. The result is right until a value reaches 65521."
+expect_says = "C says"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// The Adler-32 checksum of some bytes. See c/adler32.c, which this must agree with.
+pub fn adler32(data: &[u8]) -> u32 {
+    let mut a = 1u32;
+    let mut b = 0u32;
+    for &byte in data {
+        a = (a + u32::from(byte)) % 65535;
+        b = (b + a) % 65535;
+    }
+    (b << 16) | a
+}
+'''
+
+[explain]
+what_changed = "You have the same checksum in a second language, with evidence that they agree. The Rust version has no pointer arithmetic and no way to read outside the data, and each type conversion is written out."
+bites = "Rust's debug and release builds differ on overflow, and C always wraps unsigned numbers. So a rewrite that passes in debug can behave differently in release. For wrap-on-purpose code, use wrapping_add, and say so. The first wrong answer here silently wraps, and gets a wrong result, in a release build."
+real_world = "This is how real rewrites go. Differential testing against the old C has been used by projects replacing C with Rust, such as uutils and zlib-rs, and by the sudo-rs and rav1d rewrites. The big wins aren't speed: they're whole kinds of memory bugs that can't happen any more."
+simplified = "Real zlib makes this much faster by only doing the % every 5552 bytes. That number is the most bytes that can be added without overflowing a u32. This level's C is the plain version."
+links = ["https://www.rfc-editor.org/rfc/rfc1950.html#section-8.2", "https://github.com/memorysafety/zlib-rs", "https://doc.rust-lang.org/reference/expressions/operator-expr.html#overflow"]
+
+[[visuals]]
+title = "How a differential test works"
+kind = "art"
+[[visuals.steps]]
+note = "Both versions get the same input. Neither knows about the other, and you don't need to know the right answer."
+art = '''
+                    ┌───────────────┐
+              ┌────▶│ c/adler32.c   │────┐
+  same input ─┤     │ built with cc │    ├──▶ equal?
+              │     └───────────────┘    │
+              │     ┌───────────────┐    │
+              └────▶│ your Rust     │────┘
+                    └───────────────┘
+'''
+[[visuals.steps]]
+note = "Inputs are chosen to reach what's most likely to differ. Short ones find a wrong start value. Long runs of high bytes reach the largest sums, and find overflow and a wrong modulus."
+art = '''
+  ""                 start values
+  [255]              one big byte
+  "hello world"      ordinary text
+  5552 x 0xFF        where a u32 would overflow, in zlib's faster version
+  100,000 x 0xFF     past that
+  random data        anything nobody thought of
+'''
+[[visuals.steps]]
+note = "Going the other way, Rust to C, works the same, and it's coming when Athena adds C. It teaches you what Rust was checking for you: bounds, ownership, overflow and more."
+art = '''
+  now:    read the C    ──▶  write the Rust  ──▶  compare
+  later:  read the Rust ──▶  write the C     ──▶  compare, under sanitizers
+'''

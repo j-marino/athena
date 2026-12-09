@@ -27,6 +27,7 @@ uv tool install '.[all]'
 |---|---|
 | `linux` | Overview, packages, boot, tips |
 | `games` | Learn git, Linux and more by fixing real problems |
+| `systems` | Learn systems programming by writing real Rust, with pictures of memory |
 | `ctf` | CTF, Steg, Decode, Web and Wordlists |
 | `osint` | OSINT, and Links & IPs |
 | `screen` | Screen capture, QR codes and reading text. `.[all,snip]` adds screen snipping |
@@ -82,11 +83,36 @@ Flags ────────────────────────�
 | **OSINT** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
 | **Screen** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
 | **Games** | Teaches git, Linux, SQL, networking and more by fixing real problems with the real programs, in a sandbox | `athena games play git` |
+| **Systems** | Teaches Rust in the order of the book, by writing real code, with pictures of memory | `athena systems play rust` |
 | **Ask** | Plain-English questions, matched to written answers, without AI | `athena ask "is this wifi safe"` |
 | **Packages** | Security updates, leftovers and broken packages. It changes nothing | `athena packages` |
 | **Tips** | Where your own commands could be shorter. Off until you turn it on | `athena tips` |
 | **Overview** | Your machine on one screen: who can get in, and what to improve. It only reads | `athena overview` |
 | **System** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
+
+## Systems
+
+Learn systems programming by writing real code. It starts with Rust, and follows the chapters of the free book [The Rust Programming Language](https://doc.rust-lang.org/book/), so you can practise each chapter as you reach it. The problems are Athena's own, taken from real programs: a TCP server, a PNG reader, a thread pool, an arena allocator. Each says plainly what's simplified compared with the real thing.
+
+```sh
+athena systems                     # the languages, and what's next
+athena systems list rust           # the levels, in the order of the book
+athena systems play rust           # the next level: keys for check, picture, hint, shell
+athena systems picture ID          # step through what memory is doing, with the arrow keys
+athena systems check ID            # build your code and run the tests, in a sandbox
+athena systems error E0382         # what a compiler error means, in plain English
+athena systems needs               # whether Rust is installed, and how to get it
+```
+
+**You write real Rust.** Each level is a normal Cargo package in `~/.local/share/athena/systems/work/`. Open it in any editor. Athena builds it with the real compiler and runs tests against what it does, so any correct solution passes. Some of those tests are hidden until you check. When the compiler complains, you see its own words in full, with a note in plain English and a list of what it marked in your code.
+
+**Pictures.** Levels step through stack and heap boxes with arrows, how long each borrow lasts, and threads waiting on locks. They're plain text, fit in 80 columns, and need no colour. Two of them come from running a real program, so you see your machine's real addresses and counts.
+
+**Safety.** Checks and pictures run in the sandbox, with no network, none of your files, and the usual limits. Your folder is read-only during a check, so nothing a build does can change your code. Your Rust toolchain is shown read-only inside the sandbox, and `CARGO_HOME` and `target/` stay in Athena's cache, so your real `~/.cargo` isn't touched. Levels use only Rust's standard library, because there's no network to fetch crates with. Athena never installs Rust: `athena systems needs` shows the commands for you to copy.
+
+If you run `cargo` yourself in your own terminal, that doesn't use the sandbox. An editor's Rust plugin may also build the folder. Athena's levels have no `build.rs`, so building them runs nothing, but `cargo test` runs the level's code as you. `athena systems shell ID` gives you a terminal in the sandbox instead.
+
+Your code is only deleted if you run `athena systems reset ID`, which asks first. Solving a level leaves it alone. Your progress is only which levels you solved and when, in `~/.local/share/athena/systems/progress.json`. Build folders are in `~/.cache/athena/systems/`, and `athena systems clean` removes them.
 
 ## Games
 

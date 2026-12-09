@@ -1,0 +1,28 @@
+{
+ "lessons": {
+  "rust-ownership": {
+   "title": "Ownership and moves in Rust",
+   "text": "Each value in Rust has one owner. When the owner goes out of scope, the value is freed, so nothing has to be freed by hand and nothing is freed twice.\nAssigning a String or a Vec, or passing it to a function, moves it. The new place owns it, and the old name can't be used any more. Only the pointer, length and capacity are copied: the text on the heap stays where it is.\nTypes like integers are Copy, so they're copied and the old name still works.\nTry: athena systems picture rust/moved-string steps through a move in memory."
+  },
+  "rust-borrowing": {
+   "title": "Borrowing: many readers or one writer",
+   "text": "A reference lets you use a value without owning it. You can have any number of shared references (&T), or one mutable reference (&mut T), and never both at once. A borrow lasts until its last use.\nThis stops real bugs. Pushing to a Vec can move its items to new memory, so a reference held across the push would point at freed memory.\nWhen the compiler refuses, try moving the last use of the reference earlier. Use .clone() only when you really need a second copy.\nTry: athena systems picture rust/push-while-borrowed"
+  },
+  "rust-lifetimes": {
+   "title": "What a lifetime is",
+   "text": "A lifetime is a name for how long a reference is valid. It doesn't make anything live longer: it only describes a relationship, so the compiler can check it.\nfn first<'a>(text: &'a str) -> &'a str says that the result borrows from text, and can't be used after text has gone.\nIf a function would return a reference to something it made itself, no lifetime can help. Return an owned value such as String.\nTry: athena systems picture rust/shell-words"
+  },
+  "rust-send-sync": {
+   "title": "Send and Sync: what threads may share",
+   "text": "Send means a value may move to another thread. Sync means threads may share a reference to it. The compiler works these out for each type, and checks them at each thread::spawn.\nRc isn't Send, because its count isn't updated atomically. Arc is the thread-safe version. RefCell isn't Sync, and Mutex is its thread-safe cousin.\nRust stops data races this way. It doesn't stop deadlocks, or logic races such as reading and writing a value in two separate steps.\nTry: athena systems play rust/send-across-threads"
+  },
+  "rust-unsafe": {
+   "title": "What unsafe really means",
+   "text": "unsafe doesn't turn off the borrow checker. It lets you do a few things the compiler can't check, such as following a raw pointer, and you promise that they're correct.\nThat promise has to hold for anything safe code could do with your API. Code that keeps it is called sound. Private fields and checks in each function are how you keep it.\nWrite a // SAFETY: comment on each unsafe block saying why it's correct. Miri, a tool on nightly Rust, can find much undefined behaviour while tests run.\nTry: athena systems play rust/sound-wrapper"
+  },
+  "rust-cargo-tools": {
+   "title": "cargo test, clippy and fmt",
+   "text": "Most Rust projects run three commands before a change is merged. cargo test runs the tests. cargo clippy --all-targets -- -D warnings runs the linter, and treats its warnings as errors. cargo fmt --check says whether the formatting matches.\ncargo check is the fastest way to see compiler errors, because it doesn't build a program.\nIf clippy or fmt are missing, and you use rustup: rustup component add clippy rustfmt\nTry: athena systems play rust/clippy-and-fmt"
+  }
+ }
+}

@@ -1,0 +1,91 @@
+{
+ "questions": [
+  {
+   "id": "rust.move",
+   "question": "What does a move do in Rust?",
+   "ask": [
+    "what does a move do",
+    "what is a move in rust",
+    "why can't i use a value after moving it",
+    "value used after move",
+    "what is ownership in rust"
+   ],
+   "says": "A move hands a value to a new owner, and the old name can't be used any more. Only the pointer, length and capacity are copied. The heap data stays where it is, and it's freed once.",
+   "lesson": "rust-ownership"
+  },
+  {
+   "id": "rust.borrow",
+   "question": "Why won't the borrow checker let me do this?",
+   "ask": [
+    "what is the borrow checker",
+    "cannot borrow as mutable because it is also borrowed as immutable",
+    "what is a borrow in rust",
+    "why can't i push to a vec while holding a reference"
+   ],
+   "says": "Rust allows many readers or one writer, never both at once. A borrow lasts until its last use, so moving that use earlier often fixes it.",
+   "lesson": "rust-borrowing"
+  },
+  {
+   "id": "rust.lifetime",
+   "question": "What is a lifetime in Rust?",
+   "ask": [
+    "what is a lifetime",
+    "what does tick a mean in rust",
+    "missing lifetime specifier",
+    "how long does a rust reference live"
+   ],
+   "says": "A lifetime names how long a reference is valid, so the compiler can check it. It describes how long something lives, and it doesn't change it.",
+   "lesson": "rust-lifetimes"
+  },
+  {
+   "id": "rust.send",
+   "question": "What do Send and Sync mean in Rust?",
+   "ask": [
+    "what does send mean in rust",
+    "what is sync in rust",
+    "cannot be sent between threads safely",
+    "why can't i use rc across threads",
+    "rc vs arc"
+   ],
+   "says": "Send means a value may move to another thread, and Sync means threads may share a reference to it. Rc is neither, because its count isn't atomic. Use Arc, with a Mutex if you need to change what's inside.",
+   "lesson": "rust-send-sync"
+  },
+  {
+   "id": "rust.unsafe",
+   "question": "What does unsafe mean in Rust?",
+   "ask": [
+    "what does unsafe mean",
+    "what is unsafe rust",
+    "what does sound mean in rust",
+    "is unsafe rust dangerous"
+   ],
+   "says": "unsafe marks code the compiler can't check, where you promise it's correct. That promise has to hold for anything safe code could do with your API.",
+   "lesson": "rust-unsafe"
+  },
+  {
+   "id": "rust.learn",
+   "question": "How can I practise Rust?",
+   "ask": [
+    "how do i learn rust",
+    "practise rust",
+    "practice the rust book",
+    "learn systems programming",
+    "rust exercises"
+   ],
+   "says": "athena systems play rust gives you levels in the order of the Rust book, checked by building and running your code in a sandbox. athena systems list rust shows them all.",
+   "lesson": "rust-cargo-tools"
+  },
+  {
+   "id": "rust.clippy",
+   "question": "What do cargo clippy and cargo fmt do?",
+   "ask": [
+    "what is clippy",
+    "what does cargo clippy do",
+    "what does cargo fmt do",
+    "how do i lint rust"
+   ],
+   "says": "cargo clippy is Rust's linter, with hundreds of checks for common mistakes and clearer code. cargo fmt formats your code. Most projects run both before merging.",
+   "lesson": "rust-cargo-tools"
+  }
+ ]
+}

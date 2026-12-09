@@ -219,7 +219,7 @@ def _memory(step: dict) -> list[str]:
             if slot.get("dead"):
                 words += " ✗"
             canvas.put(_STACK_LEFT + 2, at, words)
-    for block, lines, top in layouts:
+    for _block, lines, top in layouts:
         canvas.box(_HEAP_LEFT, top, _HEAP_RIGHT, top + len(lines) + 1)
         for offset, line in enumerate(lines):
             canvas.put(_HEAP_LEFT + 2, top + 1 + offset, line)
@@ -301,7 +301,11 @@ def _threads(visual: Visual, index: int) -> list[str]:
         return left + middle.join("─" * item for item in columns) + right
 
     def row(cells: list[str]) -> str:
-        return "│" + "│".join(f"{cell:<{col}}" for cell, col in zip(cells, columns)) + "│"
+        return (
+            "│"
+            + "│".join(f"{cell:<{col}}" for cell, col in zip(cells, columns, strict=False))
+            + "│"
+        )
 
     found = [rule("┌", "┬", "┐"), row(["time", *lanes]), rule("├", "┼", "┤")]
     for number, step in enumerate(visual.steps[: index + 1]):

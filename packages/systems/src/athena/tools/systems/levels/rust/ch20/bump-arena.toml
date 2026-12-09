@@ -1,0 +1,494 @@
+format = 1
+id = "rust/bump-arena"
+revision = 1
+title = "Write an arena allocator, with correct alignment"
+chapter = "ch20"
+order = 20
+book = "https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html"
+teaches = ["raw pointers", "std::alloc", "alignment", "Layout", "lifetime of a borrow from &self"]
+goal = "Finish Arena: put values in one block, correctly aligned, and return None when there's no room."
+brief = """
+Compilers, games and servers often make many small objects that all die together. An arena allocator
+gets one big block of memory, and hands out pieces by moving a pointer forward. It's very fast, as
+there's nothing to free one at a time, and everything goes at once.
+
+Arena::new(capacity) asks for one block, and arena.alloc(value) puts a value in it and returns a
+reference. Most of it is written for you. There's one bug, and it's a real one: alignment.
+
+The CPU expects a u64 to sit at an address divisible by 8. Rust requires this, and writing through a
+pointer that isn't aligned is undefined behaviour. Debug builds even check, and panic. Step through
+the picture, then fix alloc: round the offset up to T's alignment before using it.
+
+Don't forget that:
+- Rounding up can go past the end. Return None rather than write outside the block.
+- A huge capacity or a huge T mustn't overflow your arithmetic.
+- Only Copy types are allowed, because an arena never runs anything's Drop.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
+use std::cell::Cell;
+use std::marker::PhantomData;
+
+/// Hands out pieces of one block of memory. They're all freed together when it's dropped.
+pub struct Arena {
+    start: *mut u8,
+    layout: Layout,
+    used: Cell<usize>,
+    _not_send: PhantomData<*mut u8>,
+}
+
+const BLOCK_ALIGN: usize = 16;
+
+impl Arena {
+    /// One block of at least `capacity` bytes.
+    pub fn new(capacity: usize) -> Arena {
+        let layout = Layout::from_size_align(capacity.max(1), BLOCK_ALIGN).expect("capacity too big");
+        // SAFETY: the layout's size isn't zero, because of max(1).
+        let start = unsafe { alloc(layout) };
+        if start.is_null() {
+            handle_alloc_error(layout);
+        }
+        Arena { start, layout, used: Cell::new(0), _not_send: PhantomData }
+    }
+
+    /// Bytes handed out so far, including any padding.
+    pub fn used(&self) -> usize {
+        self.used.get()
+    }
+
+    /// Puts a value in the arena. None means there's no room.
+    pub fn alloc<T: Copy>(&self, value: T) -> Option<&mut T> {
+        let at = self.used.get();
+        let size = std::mem::size_of::<T>();
+        if at + size > self.layout.size() {
+            return None;
+        }
+        self.used.set(at + size);
+        // SAFETY: at + size is inside the block, and no other reference covers these bytes.
+        unsafe {
+            let place = self.start.add(at).cast::<T>();
+            place.write(value);
+            Some(&mut *place)
+        }
+    }
+}
+
+impl Drop for Arena {
+    fn drop(&mut self) {
+        // SAFETY: start came from alloc, with this same layout.
+        unsafe { dealloc(self.start, self.layout) }
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_arena.rs"
+text = '''
+use level::Arena;
+
+#[test]
+fn values_come_back_as_they_went_in() {
+    let arena = Arena::new(1024);
+    let a = arena.alloc(7u32).unwrap();
+    let b = arena.alloc(2.5f64).unwrap();
+    let c = arena.alloc([1u8, 2, 3]).unwrap();
+    assert_eq!((*a, *b, *c), (7, 2.5, [1, 2, 3]));
+}
+
+#[test]
+fn references_can_be_changed_and_do_not_overlap() {
+    let arena = Arena::new(1024);
+    let a = arena.alloc(1u64).unwrap();
+    let b = arena.alloc(2u64).unwrap();
+    *a = 100;
+    assert_eq!((*a, *b), (100, 2), "changing one value shouldn't change another");
+}
+
+#[test]
+fn every_type_gets_its_own_alignment() {
+    let arena = Arena::new(4096);
+    let _ = arena.alloc(1u8).unwrap();
+    let wide = arena.alloc(1u64).unwrap() as *mut u64 as usize;
+    assert_eq!(wide % 8, 0, "a u64 must be at an address divisible by 8, and it's at {wide:#x}");
+    let _ = arena.alloc(1u8).unwrap();
+    let wider = arena.alloc(1u128).unwrap() as *mut u128 as usize;
+    assert_eq!(wider % align_of::<u128>(), 0, "u128's alignment wasn't kept");
+    let _ = arena.alloc(1u8).unwrap();
+    let small = arena.alloc(1u16).unwrap() as *mut u16 as usize;
+    assert_eq!(small % 2, 0, "u16 needs an even address");
+}
+
+#[test]
+fn padding_is_only_used_when_needed() {
+    let arena = Arena::new(1024);
+    arena.alloc(1u8).unwrap();
+    arena.alloc(1u8).unwrap();
+    assert_eq!(arena.used(), 2, "two bytes need no padding between them");
+    arena.alloc(1u32).unwrap();
+    assert_eq!(arena.used(), 8, "2 bytes, then 2 of padding, then a u32");
+}
+
+#[test]
+fn it_says_when_it_is_full() {
+    let arena = Arena::new(8);
+    assert!(arena.alloc(1u32).is_some());
+    assert!(arena.alloc(1u32).is_some());
+    assert!(arena.alloc(1u8).is_none(), "the block is full");
+}
+
+#[test]
+fn padding_counts_against_the_room_left() {
+    let arena = Arena::new(12);
+    arena.alloc(1u8).unwrap();
+    // 1 byte used, so a u64 would need 7 bytes of padding, then 8, and that's 16 in all.
+    assert!(arena.alloc(1u64).is_none(), "with padding, this doesn't fit");
+    assert_eq!(arena.used(), 1, "a failed alloc shouldn't use anything up");
+}
+
+#[test]
+fn a_value_too_big_for_the_block_is_refused() {
+    let arena = Arena::new(4);
+    assert!(arena.alloc([0u8; 1024]).is_none());
+}
+
+#[test]
+fn a_type_of_no_size_works() {
+    let arena = Arena::new(1);
+    arena.alloc(1u8).unwrap();
+    assert!(arena.alloc(()).is_some(), "() takes no room, so it always fits");
+}
+
+#[test]
+fn many_values_in_one_block() {
+    let arena = Arena::new(1 << 20);
+    let values: Vec<&mut u64> = (0..1000u64).map(|number| arena.alloc(number).unwrap()).collect();
+    assert!(values.iter().enumerate().all(|(index, value)| **value == index as u64));
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "every_type_gets_its_own_alignment"
+says = "A u64 has to start at an address divisible by 8. Round the offset up to align_of::<T>() before using it. Since alignment is a power of two, there's a neat way to do that."
+
+[[feedback]]
+test = "padding_counts_against_the_room_left"
+says = "The room needed is the padding plus the value's size. Check them together, before you change anything."
+
+[hints]
+steps = [
+  "The only function that needs changing is alloc. The offset is what's wrong: it has to be rounded up to a multiple of T's alignment. The block itself starts at an address divisible by 16, so a rounded offset gives a rounded address.",
+  "Rounding up to a power of two: (at + align - 1) & !(align - 1). Or use usize::next_multiple_of. Use checked_add so that an overflow gives None rather than a wrap. Don't change `used` until you know it fits.",
+  "let start = at.checked_next_multiple_of(align_of::<T>())?; let end = start.checked_add(size_of::<T>())?; if end > self.layout.size() { return None; } self.used.set(end); then use self.start.add(start). For a very large alignment, also check align_of::<T>() <= BLOCK_ALIGN.",
+]
+
+[[solutions]]
+why = "Round the offset up, then check the end, then commit. Any failure leaves the arena unchanged."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
+use std::cell::Cell;
+use std::marker::PhantomData;
+
+/// Hands out pieces of one block of memory. They're all freed together when it's dropped.
+pub struct Arena {
+    start: *mut u8,
+    layout: Layout,
+    used: Cell<usize>,
+    _not_send: PhantomData<*mut u8>,
+}
+
+const BLOCK_ALIGN: usize = 16;
+
+impl Arena {
+    /// One block of at least `capacity` bytes.
+    pub fn new(capacity: usize) -> Arena {
+        let layout = Layout::from_size_align(capacity.max(1), BLOCK_ALIGN).expect("capacity too big");
+        // SAFETY: the layout's size isn't zero, because of max(1).
+        let start = unsafe { alloc(layout) };
+        if start.is_null() {
+            handle_alloc_error(layout);
+        }
+        Arena { start, layout, used: Cell::new(0), _not_send: PhantomData }
+    }
+
+    /// Bytes handed out so far, including any padding.
+    pub fn used(&self) -> usize {
+        self.used.get()
+    }
+
+    /// Puts a value in the arena. None means there's no room.
+    pub fn alloc<T: Copy>(&self, value: T) -> Option<&mut T> {
+        let align = align_of::<T>();
+        if align > BLOCK_ALIGN {
+            return None;
+        }
+        let at = self.used.get().checked_next_multiple_of(align)?;
+        let end = at.checked_add(size_of::<T>())?;
+        if end > self.layout.size() {
+            return None;
+        }
+        self.used.set(end);
+        // SAFETY: at..end is inside the block, and is aligned for T because the block's start is
+        // aligned to BLOCK_ALIGN and at is a multiple of align. `used` only ever grows, so no
+        // reference handed out earlier covers these bytes. T is Copy, so nothing needs dropping.
+        unsafe {
+            let place = self.start.add(at).cast::<T>();
+            place.write(value);
+            Some(&mut *place)
+        }
+    }
+}
+
+impl Drop for Arena {
+    fn drop(&mut self) {
+        // SAFETY: start came from alloc, with this same layout.
+        unsafe { dealloc(self.start, self.layout) }
+    }
+}
+'''
+
+[[solutions]]
+why = "The rounding by hand, with the bit trick that C allocators use. It relies on alignment being a power of two."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
+use std::cell::Cell;
+use std::marker::PhantomData;
+
+/// Hands out pieces of one block of memory. They're all freed together when it's dropped.
+pub struct Arena {
+    start: *mut u8,
+    layout: Layout,
+    used: Cell<usize>,
+    _not_send: PhantomData<*mut u8>,
+}
+
+const BLOCK_ALIGN: usize = 16;
+
+impl Arena {
+    /// One block of at least `capacity` bytes.
+    pub fn new(capacity: usize) -> Arena {
+        let layout = Layout::from_size_align(capacity.max(1), BLOCK_ALIGN).expect("capacity too big");
+        // SAFETY: the layout's size isn't zero, because of max(1).
+        let start = unsafe { alloc(layout) };
+        if start.is_null() {
+            handle_alloc_error(layout);
+        }
+        Arena { start, layout, used: Cell::new(0), _not_send: PhantomData }
+    }
+
+    /// Bytes handed out so far, including any padding.
+    pub fn used(&self) -> usize {
+        self.used.get()
+    }
+
+    /// Puts a value in the arena. None means there's no room.
+    pub fn alloc<T: Copy>(&self, value: T) -> Option<&mut T> {
+        let layout = Layout::new::<T>();
+        if layout.align() > BLOCK_ALIGN {
+            return None;
+        }
+        let mask = layout.align() - 1;
+        let at = self.used.get().checked_add(mask)? & !mask;
+        let end = at.checked_add(layout.size())?;
+        if end > self.layout.size() {
+            return None;
+        }
+        self.used.set(end);
+        // SAFETY: at is aligned and at..end is inside the block. `used` only grows, so nothing else
+        // refers to these bytes.
+        unsafe {
+            let place = self.start.add(at).cast::<T>();
+            place.write(value);
+            Some(&mut *place)
+        }
+    }
+}
+
+impl Drop for Arena {
+    fn drop(&mut self) {
+        // SAFETY: start came from alloc, with this same layout.
+        unsafe { dealloc(self.start, self.layout) }
+    }
+}
+'''
+
+[[not_solutions]]
+why = "This aligns everything to 16 bytes. It's correct and safe, and it wastes most of the block for small values."
+expect_says = "two bytes need no padding"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
+use std::cell::Cell;
+use std::marker::PhantomData;
+
+/// Hands out pieces of one block of memory. They're all freed together when it's dropped.
+pub struct Arena {
+    start: *mut u8,
+    layout: Layout,
+    used: Cell<usize>,
+    _not_send: PhantomData<*mut u8>,
+}
+
+const BLOCK_ALIGN: usize = 16;
+
+impl Arena {
+    /// One block of at least `capacity` bytes.
+    pub fn new(capacity: usize) -> Arena {
+        let layout = Layout::from_size_align(capacity.max(1), BLOCK_ALIGN).expect("capacity too big");
+        // SAFETY: the layout's size isn't zero, because of max(1).
+        let start = unsafe { alloc(layout) };
+        if start.is_null() {
+            handle_alloc_error(layout);
+        }
+        Arena { start, layout, used: Cell::new(0), _not_send: PhantomData }
+    }
+
+    /// Bytes handed out so far, including any padding.
+    pub fn used(&self) -> usize {
+        self.used.get()
+    }
+
+    /// Puts a value in the arena. None means there's no room.
+    pub fn alloc<T: Copy>(&self, value: T) -> Option<&mut T> {
+        let at = self.used.get().checked_next_multiple_of(BLOCK_ALIGN)?;
+        let end = at.checked_add(size_of::<T>())?;
+        if end > self.layout.size() {
+            return None;
+        }
+        self.used.set(end);
+        // SAFETY: at..end is inside the block and is aligned for every ordinary type.
+        unsafe {
+            let place = self.start.add(at).cast::<T>();
+            place.write(value);
+            Some(&mut *place)
+        }
+    }
+}
+
+impl Drop for Arena {
+    fn drop(&mut self) {
+        // SAFETY: start came from alloc, with this same layout.
+        unsafe { dealloc(self.start, self.layout) }
+    }
+}
+'''
+
+[[not_solutions]]
+why = "This stores the rounded offset before checking that it fits, so a failed alloc still uses up room."
+expect_says = "a failed alloc shouldn't use anything up"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
+use std::cell::Cell;
+use std::marker::PhantomData;
+
+/// Hands out pieces of one block of memory. They're all freed together when it's dropped.
+pub struct Arena {
+    start: *mut u8,
+    layout: Layout,
+    used: Cell<usize>,
+    _not_send: PhantomData<*mut u8>,
+}
+
+const BLOCK_ALIGN: usize = 16;
+
+impl Arena {
+    /// One block of at least `capacity` bytes.
+    pub fn new(capacity: usize) -> Arena {
+        let layout = Layout::from_size_align(capacity.max(1), BLOCK_ALIGN).expect("capacity too big");
+        // SAFETY: the layout's size isn't zero, because of max(1).
+        let start = unsafe { alloc(layout) };
+        if start.is_null() {
+            handle_alloc_error(layout);
+        }
+        Arena { start, layout, used: Cell::new(0), _not_send: PhantomData }
+    }
+
+    /// Bytes handed out so far, including any padding.
+    pub fn used(&self) -> usize {
+        self.used.get()
+    }
+
+    /// Puts a value in the arena. None means there's no room.
+    pub fn alloc<T: Copy>(&self, value: T) -> Option<&mut T> {
+        let at = self.used.get().checked_next_multiple_of(align_of::<T>())?;
+        self.used.set(at);
+        let end = at.checked_add(size_of::<T>())?;
+        if end > self.layout.size() {
+            return None;
+        }
+        self.used.set(end);
+        // SAFETY: at..end is inside the block, and at is aligned for T.
+        unsafe {
+            let place = self.start.add(at).cast::<T>();
+            place.write(value);
+            Some(&mut *place)
+        }
+    }
+}
+
+impl Drop for Arena {
+    fn drop(&mut self) {
+        // SAFETY: start came from alloc, with this same layout.
+        unsafe { dealloc(self.start, self.layout) }
+    }
+}
+'''
+
+[explain]
+what_changed = "Your arena now puts each value where the CPU and the language need it. alloc takes &self and returns &mut T: that's allowed because each reference covers different bytes, and it's what lets you hold many at once. The compiler can't see that, and your SAFETY comment says why it's true."
+bites = "T: Copy is doing real work here: it stops anyone putting in a type with a Drop, like a String, whose memory would never be freed. And a misaligned read is undefined behaviour even on x86, where the CPU tolerates it: the compiler is allowed to assume alignment, and generate code that breaks without it."
+real_world = "rustc's own memory is mostly in arenas, as is much of what's in game engines and in many other compilers. The bumpalo crate is the one to reach for in real code. It handles what's left out here, such as growing with more blocks."
+simplified = "This has one fixed block, holds only Copy types, and refuses alignments over 16. Real arenas grow, and some can run Drop."
+links = ["https://doc.rust-lang.org/reference/type-layout.html#size-and-alignment", "https://doc.rust-lang.org/std/alloc/struct.Layout.html", "https://doc.rust-lang.org/std/primitive.usize.html#method.next_multiple_of", "https://docs.rs/bumpalo"]
+
+[[visuals]]
+title = "Why an offset has to be rounded up"
+kind = "art"
+[[visuals.steps]]
+note = "One block of memory. The block's start is at an address divisible by 16. Nothing's been handed out yet. Each cell is a byte, and used is the marker."
+art = '''
+  offset  0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16
+        ┌──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┐
+        │  │  │  │  │  │  │  │  │  │  │  │  │  │  │  │  │
+        └──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┘
+         ▲ used = 0
+'''
+[[visuals.steps]]
+note = "alloc(7u8). A u8 can live anywhere, so it goes at offset 0. used moves to 1."
+art = '''
+  offset  0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16
+        ┌──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┐
+        │u8│  │  │  │  │  │  │  │  │  │  │  │  │  │  │  │
+        └──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┘
+            ▲ used = 1
+'''
+[[visuals.steps]]
+note = "The code as it stands would put a u64 at offset 1, which isn't divisible by 8. In debug builds, Rust panics with 'misaligned pointer dereference'. It's undefined behaviour, and a real bug on many CPUs."
+art = '''
+  offset  0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16
+        ┌──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┐
+        │u8│ u64 ✗ here: 1 isn't a multiple of 8 │  │  │  │
+        └──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┘
+'''
+[[visuals.steps]]
+note = "Round up to the next multiple of 8. That skips 7 bytes, called padding, and the u64 sits at offset 8. Then used moves to 16."
+art = '''
+  offset  0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16
+        ┌──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┐
+        │u8│░░│░░│░░│░░│░░│░░│░░│        u64            │
+        └──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┘
+            └── padding ───────┘                          ▲ used = 16
+'''

@@ -51,12 +51,19 @@ use std::time::Duration;
 /// Fails rather than hangs, if the runtime goes to sleep and never wakes.
 fn watched<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     let (done, finished) = mpsc::channel();
-    thread::spawn(move || {
+    let handle = thread::spawn(move || {
         let _ = done.send(work());
     });
-    finished
-        .recv_timeout(Duration::from_secs(10))
-        .expect("block_on never returned: was it woken, and did it check again?")
+    match finished.recv_timeout(Duration::from_secs(5)) {
+        Ok(value) => value,
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!("block_on never returned: was it woken, and did it check again?")
+        }
+        // The work itself failed, and its message has already been printed.
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            std::panic::resume_unwind(handle.join().unwrap_err())
+        }
+    }
 }
 
 #[test]
