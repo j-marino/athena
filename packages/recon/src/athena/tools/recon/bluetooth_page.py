@@ -7,7 +7,8 @@ and it's asked every time. The search runs in a worker thread, so the page never
 
 The page remembers the state from before the first `b`, in memory only, so after the person starts
 the service and presses `b` again, the put-back commands still know it was off. It's forgotten
-once a search has run. Search code stays in `bluetooth_scan.py`.
+once a search has run. Search code stays in `bluetooth_scan.py`. If the owner turned on
+remembering, the search is added to their Bluetooth memory, as from the CLI.
 """
 
 import shlex
@@ -17,13 +18,18 @@ from textual.widget import Widget
 from athena.domains.recon import report
 from athena.tui.widgets import ConfirmDialog
 
-SECONDS = 10
+SECONDS = 20
 
 
 def question() -> str:
+    from athena.tools.recon import bluetooth_memory as memory
     from athena.tools.recon import bluetooth_scan as bt
 
-    return f"{bt.WHAT_PAGE.format(seconds=SECONDS)}\n\nSearch for {SECONDS} seconds now?"
+    what = bt.describe(SECONDS, page=True, remember=memory.enabled())
+    return (
+        f"{what}\n\nLooking for your phone? Open its Bluetooth settings and keep them open "
+        f"while Athena searches.\n\nSearch for {SECONDS} seconds now?"
+    )
 
 
 def ask(page: Widget) -> None:
@@ -69,8 +75,10 @@ def _decide(page: Widget, bt, state) -> None:
 
 
 def _search(page: Widget, bt, before) -> None:
+    from athena.tools.recon import bluetooth_memory as memory
+
     names = bool(getattr(page, "_names", False))
-    found = bt.scan(SECONDS, names)
+    found = memory.add_to_result(bt.scan(SECONDS, names, remember=memory.enabled()))
     found["restore"] = bt.restore(before, bt.read_state())
     options = {"radio": {"names": names, "scan": found}}
     judged = report.judge(report.collect(("radio",), options))
@@ -81,4 +89,5 @@ def _show(page, judged: dict, found: dict) -> None:
     page._bluetooth_before = None
     page._show({**page._judged, **judged})
     put_back = " Commands to put it back are in the Radio findings." if found["restore"] else ""
-    page.notify(f"Done. Nothing was kept.{put_back}", title="Bluetooth search")
+    kept = "Added to your Bluetooth memory." if "memory" in found else "Nothing was kept."
+    page.notify(f"Done. {kept}{put_back}", title="Bluetooth search")
