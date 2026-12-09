@@ -1,0 +1,305 @@
+{
+ "collected_at": "2026-01-01T00:00:00+00:00",
+ "host": {
+  "kernel": "6.0.0-test",
+  "system": "Linux"
+ },
+ "schema": "athena.recon-snapshot/0",
+ "sections": {
+  "connections": {
+   "dns": {
+    "failure": "missing_program"
+   },
+   "firewall": {
+    "open": [],
+    "reason": "firewalld isn't installed",
+    "state": "unknown"
+   },
+   "gateway_maker": "",
+   "links": {
+    "failure": "missing_program",
+    "vpn": []
+   },
+   "owners": {
+    "age_days": 38,
+    "built": "2026-11-01",
+    "credit": "Owner names from DB-IP.com",
+    "database": "DBIP-ASN-Lite (compat=GeoLite2-ASN)",
+    "reason": "",
+    "status": "ok"
+   },
+   "processes": {
+    "failure": "missing_program"
+   },
+   "routes": {
+    "failure": "missing_program",
+    "v4": [],
+    "v6": [],
+    "v6_failure": "missing_program"
+   },
+   "sockets": {
+    "closing": 0,
+    "failure": "missing_program",
+    "items": []
+   }
+  },
+  "hardware": {
+   "desktop": {
+    "kde": {
+     "autoload": "false",
+     "kded_file": "kded5rc",
+     "settings": {}
+    },
+    "kind": "kde",
+    "names": [
+     "KDE"
+    ]
+   },
+   "ids": {
+    "error": "",
+    "path": "tests/recon/fixtures/synthetic/usb.ids",
+    "read": true
+   },
+   "input": {
+    "devices": [
+     {
+      "bus": "0019",
+      "keyboard": true,
+      "usb_device": ""
+     },
+     {
+      "bus": "0019",
+      "keyboard": false,
+      "usb_device": ""
+     },
+     {
+      "bus": "0019",
+      "keyboard": true,
+      "usb_device": ""
+     },
+     {
+      "bus": "0019",
+      "keyboard": true,
+      "usb_device": ""
+     },
+     {
+      "bus": "0011",
+      "keyboard": true,
+      "usb_device": ""
+     },
+     {
+      "bus": "0011",
+      "keyboard": false,
+      "usb_device": ""
+     },
+     {
+      "bus": "0019",
+      "keyboard": true,
+      "usb_device": ""
+     },
+     {
+      "bus": "0010",
+      "keyboard": true,
+      "usb_device": ""
+     },
+     {
+      "bus": "0019",
+      "keyboard": true,
+      "usb_device": ""
+     },
+     {
+      "bus": "0000",
+      "keyboard": false,
+      "usb_device": ""
+     },
+     {
+      "bus": "0000",
+      "keyboard": false,
+      "usb_device": ""
+     },
+     {
+      "bus": "0000",
+      "keyboard": false,
+      "usb_device": ""
+     },
+     {
+      "bus": "0000",
+      "keyboard": false,
+      "usb_device": ""
+     },
+     {
+      "bus": "0000",
+      "keyboard": false,
+      "usb_device": ""
+     }
+    ],
+    "error": "",
+    "read": true
+   },
+   "iommu": {
+    "units": [
+     "dmar0"
+    ]
+   },
+   "probes": {
+    "boltctl": {
+     "argv": [
+      "boltctl",
+      "list"
+     ],
+     "exit_code": null,
+     "failure": "missing_program",
+     "stdout": "",
+     "truncated": false
+    },
+    "journal": {
+     "argv": [
+      "journalctl",
+      "-k",
+      "-b",
+      "-o",
+      "cat",
+      "--no-pager",
+      "-g",
+      "usb [0-9.-]+: (New USB device found|new .*USB device)"
+     ],
+     "exit_code": null,
+     "failure": "missing_program",
+     "stdout": "",
+     "truncated": false
+    },
+    "routes": {
+     "argv": [
+      "ip",
+      "-j",
+      "route",
+      "show",
+      "default"
+     ],
+     "exit_code": null,
+     "failure": "missing_program",
+     "stdout": "",
+     "truncated": false
+    },
+    "usbguard_active": {
+     "argv": [
+      "systemctl",
+      "is-active",
+      "usbguard"
+     ],
+     "exit_code": null,
+     "failure": "missing_program",
+     "stdout": "",
+     "truncated": false
+    },
+    "usbguard_enabled": {
+     "argv": [
+      "systemctl",
+      "is-enabled",
+      "usbguard"
+     ],
+     "exit_code": null,
+     "failure": "missing_program",
+     "stdout": "",
+     "truncated": false
+    }
+   },
+   "thunderbolt": {
+    "domains": []
+   },
+   "usb": {
+    "controllers": [
+     {
+      "authorized_default": "1",
+      "interface_authorized_default": "1",
+      "name": "usb1"
+     }
+    ],
+    "devices": [
+     {
+      "authorized": true,
+      "bcd_device": "0100",
+      "class": "00",
+      "has_serial": true,
+      "hub": false,
+      "ids_known": true,
+      "interfaces": [
+       {
+        "authorized": true,
+        "class": "08",
+        "driver": "usb-storage",
+        "made": [
+         {
+          "kind": "disk",
+          "name": "sdb"
+         }
+        ],
+        "name": "1-1:1.0",
+        "number": 0,
+        "protocol": "50",
+        "subclass": "06"
+       },
+       {
+        "authorized": true,
+        "class": "03",
+        "driver": "usbhid",
+        "hid": {
+         "fido": false,
+         "keyboard": true,
+         "mouse": false,
+         "read": true
+        },
+        "made": [
+         {
+          "kind": "input",
+          "name": "input20"
+         }
+        ],
+        "name": "1-1:1.1",
+        "number": 1,
+        "protocol": "01",
+        "subclass": "01"
+       }
+      ],
+      "interfaces_from": "sysfs",
+      "manufacturer": "Kingston",
+      "name": "1-1",
+      "parent": "usb1",
+      "product": "DataTraveler 3.0",
+      "product_id": "1666",
+      "product_name": "DataTraveler 100 G3/G4/SE9 G2/50 Kyson",
+      "removable": "removable",
+      "speed": "480",
+      "usb_version": "2.00",
+      "vendor_id": "0951",
+      "vendor_name": "Kingston Technology"
+     }
+    ],
+    "error": "",
+    "read": true
+   }
+  },
+  "radio": {
+   "address": {
+    "failure": "unreadable",
+    "interfaces": []
+   },
+   "bluetooth": {
+    "rfkill": {
+     "failure": "missing_program",
+     "radios": []
+    },
+    "service": "missing_program",
+    "sysfs_adapters": null
+   },
+   "names": false,
+   "saved": {
+    "failure": "missing_program"
+   },
+   "wifi": {
+    "failure": "missing_program",
+    "networks": []
+   }
+  }
+ }
+}

@@ -2,8 +2,10 @@
 
 Each card is filled by its section's own `card()`, through `report.cards`, so a section changes
 its card without touching this file. Selecting a card shows only its findings; selecting it again
-shows them all. Reading runs in a worker thread, so the page never freezes. Text from devices and
-networks is untrusted: it's shown with `Text(...)` and `markup=False`.
+shows them all. The list has the same layout as `athena recon`, through `athena.tui.report_view`:
+counts, then each section's heading and what needs attention, with its INFO items folded. Reading
+runs in a worker thread, so the page never freezes. Text from devices and networks is untrusted:
+it's shown with `Text(...)` and `markup=False`.
 """
 
 from rich.console import Group
@@ -15,12 +17,13 @@ from textual.containers import Grid, VerticalScroll
 from textual.message import Message
 from textual.widgets import Static
 
-from athena.contract import SEVERITY_ORDER, Check, Finding
+from athena.contract import Check, Finding
 from athena.core.sanitize import sanitize
 from athena.domains.recon import render, report, section
 from athena.domains.recon.sections import DEFAULT, SECTIONS
 from athena.tools.recon import bluetooth_page, guide, public_page
 from athena.tui.pane import ToolPane
+from athena.tui.report_view import ReportView
 
 STATUS = (
     "F5 checks again. Enter on a card shows only its findings. "
@@ -93,7 +96,7 @@ class ReconPane(ToolPane):
                 yield ReconCard(name, module.TITLE)
         with VerticalScroll(id="recon-findings", classes="panel") as box:
             box.border_title = "Findings"
-            yield Static("Reading...", id="recon-list", markup=False)
+            yield ReportView(id="recon-report", summary_id="recon-list")
         yield Static(STATUS, id="recon-status", markup=False)
 
     def on_mount(self) -> None:
@@ -147,16 +150,17 @@ class ReconPane(ToolPane):
         self._show_findings()
 
     def _show_findings(self) -> None:
-        names = [self._chosen] if self._chosen else list(self._judged)
-        lines: list[Text] = []
-        for name in names:
-            findings, checks = self._judged.get(name, ([], []))
-            ordered = sorted(findings, key=lambda f: (SEVERITY_ORDER[f.severity], f.rule, f.id))
-            for finding in ordered:
-                lines += render.finding_lines(finding)
-            lines += render.unchecked_lines(checks)
+        # Mounting the list is async. Queued, so each update lands whole and in order.
+        self.call_later(self._fill_findings)
+
+    async def _fill_findings(self) -> None:
+        shown = self.query_one(ReportView)
         if self._chosen and self._chosen not in self._judged:
-            lines.append(Text("Not looked at. It only runs when you ask for it.", style="dim"))
-        if not lines:
-            lines.append(Text("Nothing to show."))
-        self.query_one("#recon-list", Static).update(Group(*lines))
+            await shown.message("Not looked at. It only runs when you ask for it.")
+            return
+        names = [self._chosen] if self._chosen else list(self._judged)
+        view = render.build({name: self._judged[name] for name in names if name in self._judged})
+        if not view.sections:
+            await shown.message("Nothing to show.")
+            return
+        await shown.show(view)

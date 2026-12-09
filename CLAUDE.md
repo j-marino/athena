@@ -63,6 +63,7 @@ These are tested (`tests/test_architecture.py`) or are promises in the README. D
 - **Docstrings and comments:** explain why, in plain sentences.
 - **User-facing text:** plain English for beginners. Short sentences, no jargon without an explanation, and no hype. Say what Athena did and what to do next. This applies to finding details, status lines, CLI help and the README.
 - **Findings:** use `core.findings.Finding(path, kind, category, title, detail, commands)`. Kinds are `flag`, `clue`, `output`, `tip`, `summary` and `warning`. Categories are like `web`, `crypto`, `pwn`, `rev`, `forensics`, `stego` and `misc`, and they drive the overview guess and the learning links.
+- **Big reports use `core/report_view.py`:** a report of contract findings and checks in sections (overview, system, recon) goes through it, and `tui/report_view.py` on a page, rather than a renderer of its own. A tool only names its sections and checks (`report_view.Words`). Its docstring shows how.
 - **Keys:** the footer must keep `q Quit` visible at 100 columns (`tests/test_shell.py`). Extra keys can be `show=False`, if the status line or details mention them.
 
 ## Working on it

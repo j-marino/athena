@@ -1,0 +1,235 @@
+{
+  "athena": {
+    "generated_by": "rules",
+    "version": "0.1.0"
+  },
+  "checks": [
+    {
+      "id": "recon.connections.sockets",
+      "reason": "`ss -H -tunae` gave nothing (missing_program), so Athena couldn't see any connections.",
+      "status": "failed"
+    },
+    {
+      "id": "recon.hardware.automount",
+      "reason": "",
+      "status": "ran"
+    },
+    {
+      "id": "recon.hardware.input_devices",
+      "reason": "",
+      "status": "ran"
+    },
+    {
+      "id": "recon.hardware.iommu",
+      "reason": "",
+      "status": "ran"
+    },
+    {
+      "id": "recon.hardware.plug_events",
+      "reason": "Couldn't read the kernel's log of USB devices this boot: journalctl isn't installed. It's often only readable by the wheel or adm group. To look yourself: journalctl -k -b -g 'New USB device'",
+      "status": "skipped"
+    },
+    {
+      "id": "recon.hardware.thunderbolt",
+      "reason": "",
+      "status": "ran"
+    },
+    {
+      "id": "recon.hardware.trust_at_plug",
+      "reason": "",
+      "status": "ran"
+    },
+    {
+      "id": "recon.hardware.usb_devices",
+      "reason": "",
+      "status": "ran"
+    },
+    {
+      "id": "recon.hardware.usb_interfaces",
+      "reason": "",
+      "status": "ran"
+    },
+    {
+      "id": "recon.hardware.usb_names",
+      "reason": "",
+      "status": "ran"
+    },
+    {
+      "id": "recon.hardware.usbguard",
+      "reason": "Couldn't ask whether USBGuard runs: systemctl isn't installed. To check yourself: systemctl status usbguard",
+      "status": "skipped"
+    },
+    {
+      "id": "recon.radio.address",
+      "reason": "/sys/class/net couldn't be read.",
+      "status": "failed"
+    },
+    {
+      "id": "recon.radio.bluetooth",
+      "reason": "rfkill and /sys/class/bluetooth couldn't be read: missing_program.",
+      "status": "failed"
+    },
+    {
+      "id": "recon.radio.bluetooth_nearby",
+      "reason": "Bluetooth's state couldn't be read, so nearby devices weren't either.",
+      "status": "skipped"
+    },
+    {
+      "id": "recon.radio.saved",
+      "reason": "nmcli isn't installed, so saved networks weren't counted.",
+      "status": "skipped"
+    },
+    {
+      "id": "recon.radio.wifi",
+      "reason": "nmcli isn't installed, so the Wi-Fi list wasn't read.",
+      "status": "skipped"
+    }
+  ],
+  "command": {
+    "name": "all",
+    "tool": "recon"
+  },
+  "errors": [],
+  "exit_code": 0,
+  "findings": [
+    {
+      "actions": [
+        {
+          "argv": [
+            "cat",
+            "/proc/bus/input/devices"
+          ],
+          "effect": "read_only",
+          "explain": [],
+          "id": "inputs",
+          "needs_network": false,
+          "needs_root": false,
+          "safe_to_run": true,
+          "title": "List keyboards and other input devices",
+          "undo": []
+        },
+        {
+          "argv": [
+            "athena",
+            "recon",
+            "usb",
+            "found"
+          ],
+          "effect": "read_only",
+          "explain": [],
+          "id": "found",
+          "needs_network": false,
+          "needs_root": false,
+          "safe_to_run": true,
+          "title": "Steps for a USB stick you found",
+          "undo": []
+        }
+      ],
+      "confidence": "possible",
+      "confidence_basis": "From the parts the device lists in sysfs. A device can claim to be anything, so this is what it says it is, not proof.",
+      "contains_external_text": true,
+      "detail": "Saw: 1-1, Kingston Technology DataTraveler 100 G3/G4/SE9 G2/50 Kyson (0951:1666), plugged in, has a storage part and a keyboard part. The kernel made it into a disk (sdb) and an input device (input20).\nMeans: It looks like a drive, but it can also type. That's how a BadUSB attack types commands into your computer. A few real devices do this too, like a keyboard with a card reader built in.\nDo: If you don't know why it would need a keyboard, unplug it. Then check the input list below for a keyboard you don't own. To look at what's on a stick you found, use the found-stick steps.",
+      "domain": "recon",
+      "evidence": [
+        {
+          "kind": "excerpt",
+          "name": "interfaces",
+          "source": "sysfs",
+          "text": "08:06:50 03:01:01",
+          "trust": "external",
+          "unit": "",
+          "value": null
+        }
+      ],
+      "id": "recon.usb.storage_and_keyboard:10e76f43c980",
+      "lessons": [],
+      "rule": "recon.usb.storage_and_keyboard",
+      "severity": "high",
+      "subject": "usb:1-1:0951:1666",
+      "title": "A drive that can also type"
+    },
+    {
+      "actions": [],
+      "confidence": "certain",
+      "confidence_basis": "A fixed note, true of every machine with a radio.",
+      "contains_external_text": false,
+      "detail": "Saw: everything in this section is something any radio near you can hear too.\nMeans: nearby network names can say which shops, homes and businesses are near. Your saved networks say where you've been. Anyone nearby can see your laptop's Wi-Fi, and its Bluetooth while it's on. A random Wi-Fi address helps with the first, but not with a discoverable Bluetooth radio.\nDo: listen, as Athena does unless you ask it to search. Hearing network names is how all Wi-Fi works, but capturing what other people send is a crime in many countries, such as under section 48 of the UK's Wireless Telegraphy Act 2006. Athena isn't a lawyer.",
+      "domain": "recon",
+      "evidence": [],
+      "id": "recon.radio.reveals:a71797114db3",
+      "lessons": [],
+      "rule": "recon.radio.reveals",
+      "severity": "info",
+      "subject": "radio:privacy",
+      "title": "What your radios say about you"
+    },
+    {
+      "actions": [
+        {
+          "argv": [
+            "lsusb",
+            "-t"
+          ],
+          "effect": "read_only",
+          "explain": [],
+          "id": "tree",
+          "needs_network": false,
+          "needs_root": false,
+          "safe_to_run": true,
+          "title": "See the USB devices as a tree",
+          "undo": []
+        }
+      ],
+      "confidence": "certain",
+      "confidence_basis": "Read from sysfs, which lists every USB device the kernel set up.",
+      "contains_external_text": true,
+      "detail": "Saw: 1 USB controller and 1 device on them.\n  - 1-1, Kingston Technology DataTraveler 100 G3/G4/SE9 G2/50 Kyson (0951:1666), plugged in: storage and keyboard, run by usb-storage, usbhid. It made a disk (sdb) and an input device (input20).\n  14 input devices in all, 0 of them keyboards on USB.\nMeans: Each device says what it is through its parts: a disk, a keyboard, a network card and so on. Those are claims, and the rules below look for ones that don't fit. \"Built in\" means wired inside the computer, like a laptop's Bluetooth.\nDo: Nothing, if you know every device. To see them as a tree yourself:",
+      "domain": "recon",
+      "evidence": [],
+      "id": "recon.usb.attached:5e847bf05b7a",
+      "lessons": [],
+      "rule": "recon.usb.attached",
+      "severity": "info",
+      "subject": "usb:inventory",
+      "title": "1 USB device: 0 built in, 1 plugged in"
+    },
+    {
+      "actions": [
+        {
+          "argv": [
+            "grep",
+            ".",
+            "/sys/bus/usb/devices/usb1/authorized_default"
+          ],
+          "effect": "read_only",
+          "explain": [],
+          "id": "see",
+          "needs_network": false,
+          "needs_root": false,
+          "safe_to_run": true,
+          "title": "See each controller's setting",
+          "undo": []
+        }
+      ],
+      "confidence": "certain",
+      "confidence_basis": "Read from each USB controller's authorized_default in sysfs.",
+      "contains_external_text": false,
+      "detail": "Saw: Every USB controller here has authorized_default set to 1 (usb1).\nMeans: Any USB device is trusted the moment it's plugged in, so a keyboard starts typing and a disk is read at once. That's Linux's normal default. USBGuard can change it, so new devices wait until you allow them.\nDo: Nothing has to change. If you plug in devices you don't trust, see the USBGuard steps. To see these values yourself:",
+      "domain": "recon",
+      "evidence": [],
+      "id": "recon.usb.trust_on_plug:6ebaf3ec823f",
+      "lessons": [],
+      "rule": "recon.usb.trust_on_plug",
+      "severity": "info",
+      "subject": "usb:authorized_default",
+      "title": "New USB devices are trusted the moment they're plugged in"
+    }
+  ],
+  "host": {
+    "kernel": "6.0.0-test",
+    "system": "Linux"
+  },
+  "schema": "athena.report/1",
+  "sources": [],
+  "status": "partial"
+}
