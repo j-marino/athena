@@ -7,30 +7,35 @@ Start here. The full plan is `docs/plan.md`, and its progress list at the top is
 - All work is on `linux-poweruser`. Nothing is pushed, and `main` doesn't have this work.
 - The owner runs Athena with `uv run athena` while developing. The old installed copy was removed.
 - Run `uv sync --extra snip`. A plain `uv sync` removes screen snipping, and its tests then skip.
-- The full test suite takes well over 8 minutes (see "make the test suite faster" below).
+- The full test suite takes about 14.5 minutes and has 3 known failures (see below).
 
-## First: finish the two agents' work
+## First: fix the three failing tests
 
-When this was written, two agents had been told to stop, and were still wrapping up with uncommitted files. Merge only what they've committed, once they've reported. Don't merge a branch while its agent is still running.
+Both agents' branches are merged into `linux-poweruser`, and their worktrees and branches are removed. Lint passes, `uv lock` is fine, `scripts/trial.py` solves 6 of 6, and nothing was left running. The full suite is not clean: `3 failed, 2947 passed, 5 skipped in 864.87s`. The owner chose to leave these for now, so the merge went in with them failing.
 
-| Agent | Branch | Work | Its note |
-|---|---|---|---|
-| Games | `worktree-agent-a91012107f5b8562a` | Review of every game subject, more levels, Docker and Kubernetes | `docs/handoff/games.md`, on its branch |
-| Systems | `worktree-agent-a5a8d5687d520ae7e` | New `packages/systems/` part teaching Rust, with visuals | `docs/handoff/systems.md`, on its branch |
+**1. `tests/test_json_output.py::test_every_command_has_json_or_a_stated_reason_not_to`.** 14 `systems` commands, such as `systems clean` and `systems path`, have neither `--json` nor a reason in the test's `NO_JSON` table. Add one or the other for each. This is simple and understood.
 
-Four more worktrees (`a3a0960a...`, `ad45ba71...`, `addb4b75...`, `ade89bc0...`) are helpers the games agent started for writing levels. Their commits were already in the games branch when checked, so merge only the two above, then confirm with `git rev-list --count worktree-agent-a91012107f5b8562a..BRANCH` before deleting them.
+**2 and 3. Two Rust level proofs**, in `tests/systems/test_levels.py::test_the_level_really_works`. Both fail every time under pytest:
 
-Downloads for Docker and Kubernetes were approved by the owner. If an agent's result isn't in this conversation, read its branch and note rather than assuming what it finished.
+- `rust/catch-the-bugs`: every solution's normal tests pass, then its `catches` check says "Your tests don't build against a version of the code with a bug put in". Cargo says `could not compile level (lib test)` and `(test "duration")`, each with 1 error. The compiler's own error wasn't seen, because the output captured stops at that summary.
+- `rust/thread-pool`: wrong answer 1 should fail with "three workers should do all the jobs". Instead the tests crash after 4 pass, with "Your program stopped itself", which is an abort.
 
-**Then, in this order:**
-1. Merge the games branch into `linux-poweruser`, then the systems branch.
-2. Likely conflicts: `uv.lock` (regenerate with `uv lock`), `tests/cli_tree.json` (regenerate with `UPDATE_CLI_TREE=1 uv run pytest tests/test_cli_compat.py`), `README.md`, `src/athena/data/flag_notes.json`.
-3. Check `flag_notes.json` for duplicate programs. A test fails on them, because a later JSON entry silently replaces an earlier one.
-4. Check that level IDs in `packages/games/src/athena/parts/games/practice.json` still exist, as a level may have been renamed. `tests/core/test_practice.py` checks this.
-5. Check the two parts work together: `uv run athena parts`, and that core still starts with both blocked (`test_core_works_with_no_parts_installed` needs new tools added to its blocked list).
-6. Apply any `CLAUDE.md` wording the agents proposed, after reading it. They were told not to edit that file.
-7. Run the full suite, `scripts/trial.py` and ruff. Add Docker, Kubernetes and Rust to the README's "What it does" section only if they really landed.
-8. Confirm nothing was left running: `systemctl --user list-units --all | grep -i athena` (an `athena-spike-k8s-*.scope` was seen earlier, and was gone when last checked) and `pgrep -af 'kube|etcd|kwok|podman'`. Remove all six worktrees and their branches once merged.
+**The cause isn't known.** What was checked:
+
+- Both pass when `verify.problems` is run directly, outside pytest, with the real `HOME` and scratch XDG folders.
+- Setting a scratch `HOME` in that direct run only gives "It needs cargo". `tests/conftest.py` replaces `HOME` too, and `tests/systems/test_levels.py` finds the toolchain at collection, before that happens. So a throwaway test has to call `checking.can_build()` at import to reproduce this.
+- Not checked: whether they also fail on the systems branch alone. Those commits are still in history (branch tip was `0a2b3b0`), so check out `0a2b3b0` in a temporary worktree and run the same test.
+
+Suspects, neither proven: the test environment's `HOME` and temporary folders, and the games agent's changes to `core/sandbox.py` and `lab_limits`, which merged alongside the systems part. `session.py` calls `sandbox.lab_limits`, so a tighter process or memory limit could explain the abort. It wouldn't obviously explain a compile error.
+
+Start by printing the full compiler output for `catch-the-bugs`. Don't weaken the proof to make these pass, as a level may really be broken.
+
+**Then the leftovers from the merge:**
+
+- `src/athena/manual.py` `FILES` needs `~/.local/share/athena/systems/` and `~/.cache/athena/systems`.
+- `README.md`'s "What it does" section doesn't mention Docker, Kubernetes or Rust yet. Docker and Kubernetes have only one level each, so say that plainly.
+- `CLAUDE.md`'s part list doesn't include `systems`. Check `docs/handoff/games.md` and `docs/handoff/systems.md` for wording the agents proposed, as they were told not to edit that file.
+- Both notes also list their own unfinished work. The games review only reached git, ssh and sql. Systems' `play` key menu is untested, and it suggests moving some shared code (progress, the terminal proxy, helpers) into core.
 
 Ask the owner before pushing or merging to `main`. CI has never run, so expect fixes, especially bubblewrap on Ubuntu runners.
 
@@ -70,11 +75,11 @@ Permanent rule IDs for the most useful CTF findings first. There are about 140 p
 
 ## Also to do: make the test suite faster
 
-The owner asked for this. The full suite has grown from about 4 minutes to well over 8, and it makes agents and people look stuck while it runs. It was about 7 to 8 minutes before the games and systems work was merged, and that work adds more.
+The owner asked for this. The full suite has grown from about 4 minutes to 14 minutes 24 seconds on the merged branch, and it makes agents and people look stuck while it runs.
 
-**Why it's slow:** most of the time is real work, because every game and Rust level is played for real to prove it. Per their notes, `kv-server` takes about 100 s and `lock-order` about 35 s, because their wrong answers wait for real timeouts. A Kubernetes level takes about 50 s, though those only run with `ATHENA_GAMES_DOWNLOADS` set.
+**Why it's slow:** most of the time is real work, because every game and Rust level is played for real to prove it. The slowest measured so far are `rust/kv-server` at 108 s, `rust/lock-order` at 35 s, `rust/thread-pool` at 17 s, `rust/echo-server` at 14 s and `ssh/restrict-key` at 12 s. Per the systems note, the first two are slow because their wrong answers wait for real timeouts. A Kubernetes level takes about 50 s, though those only run with `ATHENA_GAMES_DOWNLOADS` set.
 
-**Start by measuring:** `uv run pytest -q --durations=30`, then decide. Ideas to try:
+**Start by measuring all of it:** `uv run pytest -q --durations=30`, then decide. Ideas to try:
 
 - A quick default for everyday work, with the full proof of every level on demand and in CI. Tests shouldn't silently skip in CI.
 - Running tests in parallel with `pytest-xdist`, with a limit so a laptop stays usable. Check first that sandbox, terminal and timing tests can share a machine.
@@ -104,9 +109,9 @@ Status was checked against the code when this was written. Sizes are rough.
 | **11: Learning** | Mostly done | `doctor` and `debug-bundle` exist, and `overview improve` covers most of `athena suggest`. More lessons: there are 9 for Linux |
 | **12: Release** | Partly done | Text is repositioned, but the README quick start still leads with CTF. Debian/Ubuntu and Arch checks in CI. Merge to `main`, when the owner says so |
 | **M3: Parts** | Done, with gaps | Sort tests by part so each is proven alone in CI, and split flag notes by part |
-| **G1 to G3: Games** | Built | The agent's review may change this: read `docs/handoff/games.md`. No person has played the levels |
-| **G4, G5: Docker, Kubernetes** | With the games agent | Read its note for how far the trials got |
-| **Systems: Rust** | With the systems agent | Read `docs/handoff/systems.md`. C and C++ come later |
+| **G1 to G3: Games** | Built, 117 levels | The review only reached git, ssh and sql: read `docs/handoff/games.md`. No person has played the levels |
+| **G4, G5: Docker, Kubernetes** | Started, 1 level each | The engines passed their trials. More levels are needed, and the note records a gap in the Docker wrapper's socket |
+| **Systems: Rust** | Merged, 40 levels | Two proofs fail (see the top). Read `docs/handoff/systems.md`. C and C++ come later |
 | **13: Optional** | Not started | Each needs its own decision: a plugin system, `athena fix`, and the Rust always-running watcher, which the owner skipped for now |
 
 ## Only the owner can do

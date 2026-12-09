@@ -8,7 +8,7 @@ A terminal toolkit (Textual TUI + Typer CLI) for people learning CTFs and basic 
 uv sync --extra snip            # every part, plus screen snipping. Plain `uv sync` removes snipping
 uv run athena                   # the TUI
 uv run athena ctf analyze PATH  # any tool's CLI: athena <tool> --help
-uv run pytest -q                # about 3.5 minutes. Use -x and a path while iterating
+uv run pytest -q                # about 14.5 minutes. Use -x and a path while iterating
 uv run ruff check . && uv run ruff format --check .
 uv run python scripts/trial.py  # how many of tests/challenges Athena solves, showing the way
 ```
