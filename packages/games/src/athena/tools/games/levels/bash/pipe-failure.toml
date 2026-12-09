@@ -1,0 +1,138 @@
+format = 1
+id = "bash/pipe-failure"
+revision = 1
+title = "Notice a failure in the middle of a pipe"
+order = 65
+chapter = "failure"
+needs = ["bash", "grep", "sort"]
+teaches = ["set -o pipefail", "PIPESTATUS", "grep's exit status"]
+goal = "error-report.sh LOG OUT should exit non-zero when LOG can't be read, and exit 0 with an empty OUT when LOG has no errors."
+brief = """
+error-report.sh saves the sorted ERROR lines of a log. Last week the log was missing, the script said nothing,
+exited 0, and the monitoring thought all was well. A pipe's status is its last command's, and sort was happy
+with no input at all. A log with no errors is good news, though, and must not count as a failure. The script is
+in the folder job, and Athena tests it on other logs.
+"""
+
+[setup]
+cwd = "job"
+script = '''
+chmod +x job/error-report.sh
+'''
+
+[[setup.files]]
+path = "job/error-report.sh"
+text = '''
+#!/bin/bash
+# Save the sorted ERROR lines of a log.
+# Usage: ./error-report.sh LOG OUT
+grep '^ERROR' "$1" | sort > "$2"
+'''
+
+[[setup.files]]
+path = "job/app.log"
+text = "INFO up\nERROR disk\nERROR cache\n"
+
+[[checks]]
+type = "script"
+script = '''
+printf '%s\n' 'INFO a' 'ERROR z' 'ERROR b' > /tmp/log
+bash /lab/job/error-report.sh /tmp/log /tmp/out 2> /dev/null || exit 1
+[ "$(cat /tmp/out)" = "$(printf 'ERROR b\nERROR z')" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+printf '%s\n' 'INFO all fine' > /tmp/log
+bash /lab/job/error-report.sh /tmp/log /tmp/out 2> /dev/null || exit 1
+[ -f /tmp/out ] && [ ! -s /tmp/out ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+if bash /lab/job/error-report.sh /tmp/missing.log /tmp/out 2> /dev/null; then exit 1; fi
+'''
+
+[[feedback]]
+says = "A missing log fails now, but so does a log with no errors. grep exits 1 when it finds nothing, and 2 when it can't read the file. With pipefail, both fail the pipe. Only 2 is a real failure here."
+when = { type = "script", script = '''
+bash /lab/job/error-report.sh /tmp/missing.log /tmp/out 2> /dev/null && exit 1
+printf '%s\n' 'INFO all fine' > /tmp/log
+! bash /lab/job/error-report.sh /tmp/log /tmp/out 2> /dev/null
+''' }
+
+[[feedback]]
+says = "A missing log still exits 0. The pipe's status comes from sort, the last command, and sort worked. set -o pipefail makes the pipe fail if any part of it fails."
+when = { type = "script", script = '''
+bash /lab/job/error-report.sh /tmp/missing.log /tmp/out 2> /dev/null
+''' }
+
+[hints]
+steps = [
+  "There are two things to fix. A failure early in a pipe is hidden by the last command. And grep uses its exit status to say whether it found anything, not only whether it worked.",
+  "set -o pipefail gives a pipe the status of the last command that failed. man grep says: 0 means lines were found, 1 means none were, and 2 means an error. { grep ... || [ $? = 1 ]; } turns 1 into success and leaves 2 as a failure.",
+  "set -o pipefail, then { grep '^ERROR' \"$1\" || [ $? = 1 ]; } | sort > \"$2\"",
+]
+
+[[solutions]]
+why = "pipefail sees grep's failure, and the braces turn grep's 'found nothing' into success."
+run = ['''
+cat > error-report.sh <<'EOF'
+#!/bin/bash
+set -o pipefail
+{ grep '^ERROR' "$1" || [ $? = 1 ]; } | sort > "$2"
+EOF
+''']
+
+[[solutions]]
+why = "PIPESTATUS holds every command's status in the last pipe, so you can test grep's own."
+run = ['''
+cat > error-report.sh <<'EOF'
+#!/bin/bash
+grep '^ERROR' "$1" | sort > "$2"
+status=("${PIPESTATUS[@]}")
+[ "${status[0]}" -le 1 ] && [ "${status[1]}" = 0 ]
+EOF
+''']
+
+[[solutions]]
+why = "Check that the log can be read before the pipe. It's plain, though the file could still vanish in between."
+run = ['''
+cat > error-report.sh <<'EOF'
+#!/bin/bash
+[ -r "$1" ] || { echo "cannot read $1" >&2; exit 1; }
+grep '^ERROR' "$1" | sort > "$2"
+EOF
+''']
+
+[[not_solutions]]
+why = "pipefail alone also fails when there are no errors, because grep then exits 1."
+run = ['''
+cat > error-report.sh <<'EOF'
+#!/bin/bash
+set -o pipefail
+grep '^ERROR' "$1" | sort > "$2"
+EOF
+''']
+expect_says = "so does a log with no errors"
+
+[[not_solutions]]
+why = "set -e doesn't look inside a pipe, only at its final status."
+run = ['''
+cat > error-report.sh <<'EOF'
+#!/bin/bash
+set -e
+grep '^ERROR' "$1" | sort > "$2"
+EOF
+''']
+expect_says = "set -o pipefail"
+
+[explain]
+what_changed = "A log that can't be read now fails the script, and a clean log still passes with an empty report."
+bites = "Many tools use exit status 1 for an answer rather than an error: grep for no match, diff for files that differ, cmp too. Read a program's EXIT STATUS section before treating every non-zero status as a failure."
+links = [
+  { title = "BashFAQ: why set -e doesn't do what you expect", url = "https://mywiki.wooledge.org/BashFAQ/105" },
+  { title = "grep manual page: see EXIT STATUS", url = "https://man7.org/linux/man-pages/man1/grep.1.html" },
+]

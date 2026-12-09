@@ -1,0 +1,150 @@
+format = 1
+id = "bash/loop-count"
+revision = 1
+title = "Keep a count that a loop forgets"
+order = 35
+chapter = "files"
+needs = ["bash"]
+teaches = ["pipes and subshells", "while read", "< redirection"]
+goal = "count-big.sh FILE should print how many orders in FILE are over 100, as a number on its own."
+brief = """
+count-big.sh reads orders.txt, one order per line as NAME AMOUNT, and counts those over 100. It adds one each
+time it finds one, and it can print them as it goes, yet the total at the end is always 0. Try it:
+./count-big.sh orders.txt. The script is in the folder job, and Athena tests it on other files.
+"""
+
+[setup]
+cwd = "job"
+script = '''
+chmod +x job/count-big.sh
+'''
+
+[[setup.files]]
+path = "job/count-big.sh"
+text = '''
+#!/bin/bash
+# Count the orders over 100.
+# Usage: ./count-big.sh FILE
+count=0
+cat "$1" | while read -r name amount; do
+  if [ "$amount" -gt 100 ]; then
+    count=$((count + 1))
+  fi
+done
+echo "$count"
+'''
+
+[[setup.files]]
+path = "job/orders.txt"
+text = "ann 50\nbo 250\ncy 120\ndee 99\n"
+
+[[checks]]
+type = "script"
+script = '''
+printf '%s\n' 'a 101' 'b 100' 'c 5000' 'd 7' 'e 300' > /tmp/o1
+printf '%s\n' 'a 1' 'b 2' > /tmp/o2
+[ "$(bash /lab/job/count-big.sh /tmp/o1)" = 3 ] || exit 1
+[ "$(bash /lab/job/count-big.sh /tmp/o2)" = 0 ]
+'''
+
+[[feedback]]
+says = "The count is still lost. Each part of a pipe runs in its own copy of the shell, called a subshell, so the loop's count dies with it. Feed the file to the loop with < at done, and leave out cat and the pipe."
+when = { type = "script", script = '''
+printf '%s\n' 'a 500' > /tmp/o
+[ "$(bash /lab/job/count-big.sh /tmp/o)" = 0 ]
+''' }
+
+[[feedback]]
+says = "The count is right, but more than a number is printed. Print only the total, once, after the loop."
+when = { type = "script", script = '''
+printf '%s\n' 'a 500' 'b 600' > /tmp/o
+out=$(bash /lab/job/count-big.sh /tmp/o)
+[ "$out" != 2 ] && printf '%s\n' "$out" | tail -n 1 | grep -qx 2
+''' }
+
+[hints]
+steps = [
+  "The loop does count. The number is lost when the loop ends, because of the | in front of it.",
+  "Each command in a pipe runs in a subshell, a copy of the shell. Changes to variables in a copy don't come back. Redirect the file into the loop instead: done < \"$1\".",
+  "Remove cat \"$1\" |, and change the last line of the loop to done < \"$1\".",
+]
+
+[[solutions]]
+why = "With < at the end, the loop runs in the script's own shell, so count keeps its value."
+run = ['''
+cat > count-big.sh <<'EOF'
+#!/bin/bash
+count=0
+while read -r name amount; do
+  if [ "$amount" -gt 100 ]; then
+    count=$((count + 1))
+  fi
+done < "$1"
+echo "$count"
+EOF
+''']
+
+[[solutions]]
+why = "When the loop has to read from a pipe, lastpipe runs its last part in the script's own shell. It works in scripts, where job control is off."
+run = ['''
+cat > count-big.sh <<'EOF'
+#!/bin/bash
+shopt -s lastpipe
+count=0
+cat "$1" | while read -r name amount; do
+  if [ "$amount" -gt 100 ]; then
+    count=$((count + 1))
+  fi
+done
+echo "$count"
+EOF
+''']
+
+[[solutions]]
+why = "awk does the counting and the printing in one place, with no shell loop at all."
+run = ['''
+cat > count-big.sh <<'EOF'
+#!/bin/bash
+awk '$2 > 100 { n++ } END { print n + 0 }' "$1"
+EOF
+''']
+
+[[not_solutions]]
+why = "export doesn't help. A subshell can't change its parent's variables, exported or not."
+run = ['''
+cat > count-big.sh <<'EOF'
+#!/bin/bash
+export count=0
+cat "$1" | while read -r name amount; do
+  if [ "$amount" -gt 100 ]; then
+    count=$((count + 1))
+  fi
+done
+echo "$count"
+EOF
+''']
+expect_says = "subshell"
+
+[[not_solutions]]
+why = "Printing inside the loop shows a running count, not one total."
+run = ['''
+cat > count-big.sh <<'EOF'
+#!/bin/bash
+count=0
+cat "$1" | while read -r name amount; do
+  if [ "$amount" -gt 100 ]; then
+    count=$((count + 1))
+    echo "$count"
+  fi
+done
+EOF
+''']
+expect_says = "more than a number"
+
+[explain]
+what_changed = "The loop now runs in the script's own shell, so the count it builds is still there when it's printed."
+bites = "The same trap catches cmd | read var: var is set in a subshell and then lost. Use read var < <(cmd) or var=$(cmd) instead."
+links = [
+  { title = "BashFAQ: variables set in a piped loop disappear", url = "https://mywiki.wooledge.org/BashFAQ/024" },
+  { title = "BashFAQ: reading a file line by line", url = "https://mywiki.wooledge.org/BashFAQ/001" },
+]
