@@ -173,16 +173,19 @@ def list_levels(
     done = progress.load()
     current = None
     chapter = None
+    skipped: set[str] = set()
     for level in shown:
         if level.subject != current:
             current = level.subject
             chapter = None
             group = [item for item in shown if item.subject == current]
             solved = sum(item.id in done for item in group)
+            skipped = levels.skipped_chapters(current, done)
             console.print(Text(f"{current}  {solved} of {len(group)}", style="bold"))
         if level.chapter and level.chapter != chapter:
             chapter = level.chapter
-            console.print(Text(f"  {sanitize(chapter)}", style="dim"))
+            note = "  (skipped by you)" if chapter in skipped else ""
+            console.print(Text(f"  {sanitize(chapter)}{note}", style="dim"))
         needs = levels.missing_programs(level)
         extra = f"  (needs {', '.join(needs)})" if needs else ""
         yours = "  (yours)" if level.yours else ""
@@ -489,7 +492,10 @@ def verify_level(
             found.append(str(exc))
             continue
         with tempfile.TemporaryDirectory(prefix="athena-verify-") as work:
-            wrong = verify.problems(level, Path(work))
+            try:
+                wrong = verify.problems(level, Path(work))
+            except netlab.LabUnavailable as exc:
+                wrong = [f"It can't be tried on this system: {exc}"]
         found += [f"{level.id}: {problem}" for problem in wrong]
         if not wrong:
             worked.append(level.id)

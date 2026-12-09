@@ -23,12 +23,18 @@ MAX_FILE_BYTES = 256 * 1024
 MAX_FILES = 200
 MAX_LEVELS_OF_YOURS = 500
 SUBJECT_FILE = "subject.toml"
-BACKENDS = ("workspace", "netlab")
+BACKENDS = ("workspace", "netlab", "container", "cluster", "read")
+# These have live things running in them, which only a helper inside the lab can see.
+LIVE_BACKENDS = ("netlab", "container", "cluster")
+# These reach outside the sandbox or run downloaded programs, so only Athena's own levels may.
+FIRST_PARTY_BACKENDS = ("container", "cluster")
+MAX_LINKS = 5
 # Where a level's programs are looked for, which is the sandbox's PATH and not your own.
 LAB_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 _LEVEL_ID = re.compile(r"[a-z0-9-]{1,40}/[a-z0-9-]{1,60}")
 _PROGRAM = re.compile(r"[A-Za-z0-9._+-]{1,60}")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_LINK = re.compile(r"https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]*)?")
 
 
 class LevelError(Exception):
@@ -59,6 +65,10 @@ class Level:
     boot: str = ""
     chapter: str = ""
     yours: bool = False
+    links: tuple[tuple[str, str], ...] = ()
+    wrong_answer: str = ""
+    checkpoint: bool = False
+    choices: tuple[str, ...] = ()
 
     @property
     def subject(self) -> str:
@@ -75,6 +85,10 @@ class Level:
     @property
     def wants_answer(self) -> bool:
         return checks.uses_answer(self.checks)
+
+    @property
+    def is_live(self) -> bool:
+        return self.backend in LIVE_BACKENDS
 
 
 @dataclass(frozen=True)
@@ -145,6 +159,36 @@ def _files(setup: dict) -> tuple[tuple[str, str], ...]:
     return tuple((safe_relative(item.get("path")), _text(item, "text")) for item in items)
 
 
+def _links(explain: dict) -> tuple[tuple[str, str], ...]:
+    """Free reading on what a level taught. They're only ever shown, as plain https addresses."""
+    items = explain.get("links", [])
+    if not isinstance(items, list) or len(items) > MAX_LINKS:
+        raise LevelError(f"explain.links must be a list of up to {MAX_LINKS}.")
+    found = []
+    for item in items:
+        if not isinstance(item, dict) or not _LINK.fullmatch(str(item.get("url", ""))):
+            raise LevelError(f"A link needs a title and an https url: {item!r}")
+        found.append((_text(item, "title", limit=200), item["url"]))
+    return tuple(found)
+
+
+def _choices(data: dict) -> tuple[str, ...]:
+    items = data.get("choices", [])
+    if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
+        raise LevelError("'choices' must be a list of text.")
+    if any(len(item) > MAX_TEXT or _CONTROL.search(item) for item in items):
+        raise LevelError("A choice must be plain text.")
+    return tuple(items)
+
+
+def _validate_read_level(level_checks: tuple, setup: dict) -> None:
+    """A read level runs nothing at all, so it can't have anything that would need to run."""
+    if setup:
+        raise LevelError('A level with backend = "read" has no setup: it runs nothing.')
+    if any(checks.needs_sandbox(check) for check in level_checks):
+        raise LevelError('A level with backend = "read" can only use answer.matches checks.')
+
+
 def _validate_checks(level_checks: tuple, feedback: tuple, backend: str) -> None:
     for check in level_checks:
         checks.validate(check)
@@ -155,8 +199,8 @@ def _validate_checks(level_checks: tuple, feedback: tuple, backend: str) -> None
             checks.validate(item["unless"])
     conditions = [*level_checks, *(item["when"] for item in feedback)]
     conditions += [item["unless"] for item in feedback if "unless" in item]
-    if backend != "netlab" and any(checks.uses_live(check) for check in conditions):
-        raise LevelError('Network and process checks need backend = "netlab".')
+    if backend not in LIVE_BACKENDS and any(checks.uses_live(check) for check in conditions):
+        raise LevelError(f"Live checks need a backend with a running lab: {LIVE_BACKENDS}.")
 
 
 def parse(text: str, source: str = "", yours: bool = False) -> Level:
@@ -173,6 +217,8 @@ def parse(text: str, source: str = "", yours: bool = False) -> Level:
     backend = data.get("backend", "workspace")
     if backend not in BACKENDS:
         raise LevelError(f"{source}: the backend must be one of {', '.join(BACKENDS)}.")
+    if yours and backend in FIRST_PARTY_BACKENDS:
+        raise LevelError(f"{source}: only Athena's own levels can use the {backend} backend.")
     try:
         setup = data.get("setup", {})
         level_checks = tuple(data.get("checks", []))
@@ -181,8 +227,10 @@ def parse(text: str, source: str = "", yours: bool = False) -> Level:
         feedback = tuple(data.get("feedback", []))
         _validate_checks(level_checks, feedback, backend)
         explain = data.get("explain", {})
-        if "boot" in setup and backend != "netlab":
-            raise LevelError('Only backend = "netlab" can have a boot script.')
+        if "boot" in setup and backend not in LIVE_BACKENDS:
+            raise LevelError(f"Only these backends can have a boot script: {LIVE_BACKENDS}.")
+        if backend == "read":
+            _validate_read_level(level_checks, setup)
         return Level(
             id=level_id,
             title=_text(data, "title"),
@@ -206,6 +254,10 @@ def parse(text: str, source: str = "", yours: bool = False) -> Level:
             boot=_text(setup, "boot", "", MAX_SCRIPT),
             chapter=_text(data, "chapter", ""),
             yours=yours,
+            links=_links(explain),
+            wrong_answer=_text(data, "wrong_answer", ""),
+            checkpoint=data.get("checkpoint", False) is True,
+            choices=_choices(data),
         )
     except (checks.CheckError, LevelError, KeyError, TypeError, ValueError, AttributeError) as exc:
         raise LevelError(f"{source}: {exc}") from exc
@@ -215,6 +267,8 @@ def load_file(path: Path, yours: bool = False) -> Level:
     try:
         if path.stat().st_size > MAX_FILE_BYTES:
             raise LevelError(f"{path.name}: it's larger than {MAX_FILE_BYTES // 1024} KB.")
+        # A level found anywhere else isn't Athena's own, however it reached this code.
+        yours = yours or not path.resolve().is_relative_to(LEVELS_DIR)
         return parse(path.read_text(encoding="utf-8"), path.name, yours)
     except (OSError, UnicodeError) as exc:
         raise LevelError(f"{path.name}: {exc}") from exc
@@ -356,8 +410,25 @@ def position(level: Level) -> tuple[int, int]:
     return _index(group, level) + 1, len(group)
 
 
+def skipped_chapters(subject: str, done: dict) -> set[str]:
+    """Chapters whose checkpoint is solved while earlier levels aren't: you skipped those by choice.
+
+    Nothing is ever locked, so a person who knows the basics can go straight to the checkpoint.
+    """
+    group = in_subject(subject)
+    found = set()
+    for level in group:
+        if level.checkpoint and level.id in done and level.chapter:
+            others = [item for item in group if item.chapter == level.chapter]
+            if any(item.id not in done for item in others):
+                found.add(level.chapter)
+    return found
+
+
 def missing_programs(level: Level) -> list[str]:
     """What a level needs that this system doesn't have. Looked for where the sandbox looks."""
+    if level.backend == "read":
+        return []
     needed = [*level.needs, "bash", "setsid"]
     if level.backend == "netlab":
         needed += ["ip", "unshare", "nsenter"]

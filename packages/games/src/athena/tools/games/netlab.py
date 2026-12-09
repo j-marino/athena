@@ -24,6 +24,7 @@ from athena.core import sandbox
 from athena.tools.games.levels import LAB_PATH, Level
 
 IN, OUT = "live-in", "live-out"
+UNAVAILABLE = "@@athena-unavailable@@"
 START_SECONDS = 15
 DEFAULT_CALL_SECONDS = 8
 MAX_OUTPUT = 65536
@@ -84,6 +85,21 @@ lab_service() {
   _lab_in "$host" "$@" </dev/null >"$_LAB/logs/$name.log" 2>&1 &
 }
 
+# lab_unavailable MESSAGE: this system can't run this level. That isn't the level's fault, so it's
+# reported differently from a boot script that fails, and tests skip rather than fail.
+lab_unavailable() {
+  echo "{unavailable}$1" >&2
+  exit 1
+}
+
+# lab_need_nft: stop early if the kernel won't give this lab a firewall.
+lab_need_nft() {
+  if ! nft add table inet athena_probe 2>/dev/null; then
+    lab_unavailable "This level needs the kernel's nf_tables firewall, and it couldn't be used here. On your own system, 'sudo modprobe nf_tables' loads it. Then play this level again."
+  fi
+  nft delete table inet athena_probe
+}
+
 # lab_wait_port HOST PORT: give a service a moment to be ready.
 lab_wait_port() {
   local tries
@@ -114,6 +130,14 @@ mkdir -p /tmp/lab
 ip link set lo up
 if ! bash -eu -c '. {_CONTROL}/netlib; cd {sandbox.LAB_DIR}; . {_CONTROL}/boot' \
     </dev/null >/tmp/lab/boot.log 2>&1; then
+  if grep -q '{UNAVAILABLE}' /tmp/lab/boot.log; then
+    if [ "$1" = batch ]; then
+      grep '{UNAVAILABLE}' /tmp/lab/boot.log >&2
+    else
+      sed -n 's/^{UNAVAILABLE}//p' /tmp/lab/boot.log >&2
+    fi
+    exit 4
+  fi
   echo "This level's lab couldn't start. Here's what it said:" >&2
   tail -n 5 /tmp/lab/boot.log >&2
   exit 3
@@ -128,6 +152,10 @@ exec bash --noprofile --rcfile {_CONTROL}/rc -i
 
 class NetlabError(Exception):
     """A level's lab couldn't start."""
+
+
+class LabUnavailable(NetlabError):
+    """This system can't run this level. The level itself is fine."""
 
 
 @functools.cache
@@ -160,7 +188,7 @@ def prepare(control: Path, level: Level, rc_text: str) -> Path:
     (control / "rc").write_text(rc_text, encoding="utf-8")
     if level.backend == "netlab":
         for name, text in (
-            ("netlib", _NETLIB),
+            ("netlib", _NETLIB.replace("{unavailable}", UNAVAILABLE)),
             ("helper", _HELPER),
             ("init", _INIT),
             ("boot", level.boot),
@@ -264,8 +292,18 @@ class World:
             start_new_session=True,
         )
         if not self.channel.wait_ready(self.process):
+            said = self._start_output()
             self.stop()
-            raise NetlabError("This level's lab didn't start.")
+            if UNAVAILABLE in said:
+                raise LabUnavailable(said.split(UNAVAILABLE, 1)[1].strip().splitlines()[0])
+            raise NetlabError(f"This level's lab didn't start. {said[-300:]}".strip())
+
+    def _start_output(self) -> str:
+        """What a lab that stopped during start-up said. Only asked for once it has stopped."""
+        assert self.process is not None and self.process.stdout is not None
+        if self.process.poll() is None:
+            return ""
+        return self.process.stdout.read().decode("utf-8", "replace")
 
     def call(self, argv: list[str], timeout: int = DEFAULT_CALL_SECONDS) -> sandbox.RunResult:
         assert self.channel is not None

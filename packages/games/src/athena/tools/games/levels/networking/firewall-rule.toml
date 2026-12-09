@@ -16,6 +16,7 @@ You have the power to change the firewall here, with no sudo. On a real machine 
 
 [setup]
 boot = """
+lab_need_nft
 lab_host reports
 lab_wire laptop 10.44.0.1/24 reports 10.44.0.2/24
 lab_service reports reports python3 -m http.server 8000 --directory /lab/reports
