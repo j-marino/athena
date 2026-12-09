@@ -16,11 +16,14 @@ from athena.safety import probe
 runner = CliRunner()
 
 
+# Sections that are built now. Their own tests cover them (tests/recon/test_hardware.py).
+BUILT = ("hardware",)
+
+
 @pytest.mark.parametrize(
     ("arguments", "sections"),
     [
         ([], DEFAULT),
-        (["usb"], ("hardware",)),
         (["connections"], ("connections",)),
         (["radio"], ("radio",)),
         (["public"], ("public",)),
@@ -31,9 +34,13 @@ def test_each_section_says_it_was_not_checked(arguments, sections):
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["schema"] == SCHEMA and data["command"]["tool"] == "recon"
-    assert data["status"] == "partial" and data["findings"] == []
-    assert [check["id"] for check in data["checks"]] == sorted(f"recon.{n}" for n in sections)
-    assert {check["status"] for check in data["checks"]} == {"skipped"}
+    assert data["status"] == "partial"
+    stubs = sorted(f"recon.{n}" for n in sections if n not in BUILT)
+    checks = [check for check in data["checks"] if check["id"] in stubs]
+    assert [check["id"] for check in checks] == stubs
+    assert {check["status"] for check in checks} == {"skipped"}
+    if not set(sections) & set(BUILT):
+        assert data["findings"] == []
 
 
 @pytest.mark.parametrize("arguments", [["usb", "found"], ["usb", "image", "found.img"]])

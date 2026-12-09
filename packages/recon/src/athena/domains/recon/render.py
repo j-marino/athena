@@ -4,6 +4,7 @@ Everything shown from a finding may hold text a device or network chose, so it a
 `sanitize` and plain `Text(...)`, never markup.
 """
 
+import shlex
 from collections.abc import Iterator
 
 from rich.text import Text
@@ -21,7 +22,8 @@ def finding_lines(finding: Finding) -> Iterator[Text]:
     for line in sanitize(finding.detail).splitlines():
         yield Text(f"  {line}")
     for action in finding.actions:
-        yield Text(f"  {sanitize(' '.join(action.argv))}", style="green")
+        # Quoted as a shell would need it, so a pasted `sh -c '... > file'` still works.
+        yield Text(f"  {sanitize(shlex.join(action.argv))}", style="green")
 
 
 def unchecked_lines(checks: list[Check]) -> Iterator[Text]:
