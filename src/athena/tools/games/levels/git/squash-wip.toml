@@ -1,0 +1,146 @@
+format = 1
+id = "git/squash-wip"
+revision = 1
+title = "Turn messy commits into one"
+order = 190
+chapter = "history"
+needs = ["git"]
+teaches = ["reset --soft", "rebase -i"]
+goal = "feature/hours should be one commit on top of main, called 'Add opening hours page', with all of the finished work in it."
+brief = """
+You saved your work often while finding your way, so feature/hours has five commits with names like
+'wip' and 'oops'. Before anyone reviews it, you'd like it to read as one clear change. Nothing has been
+pushed. The folder is called shop, and git rebase -i opens an editor, which is nano here.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+echo 'The Corner Shop' > name.txt
+git add name.txt
+git commit -qm 'Add shop name'
+echo 'Call 555-0142' > contact.txt
+git add contact.txt
+git commit -qm 'Add contact details'
+git switch -qc feature/hours
+echo 'Mon 9 to 5' > hours.txt
+git add hours.txt
+git commit -qm 'wip'
+echo 'Tue 9 to 5' >> hours.txt
+git commit -qam 'wip again'
+echo 'Wed 9 to 3' >> hours.txt
+git commit -qam 'oops'
+sed -i 's/Wed 9 to 3/Wed 9 to 5/' hours.txt
+git commit -qam 'fix the fix'
+echo 'Closed at weekends' > note.txt
+git add note.txt
+git commit -qm 'more wip'
+"""
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "feature/hours"
+subject = "Add opening hours page"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/feature/hours"
+count = 3
+
+[[checks]]
+type = "git.is_ancestor"
+repo = "shop"
+ancestor = "refs/heads/main"
+of = "refs/heads/feature/hours"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/feature/hours"
+path = "hours.txt"
+contains = "Mon 9 to 5\nTue 9 to 5\nWed 9 to 5"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/feature/hours"
+path = "note.txt"
+contains = "Closed at weekends"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Add contact details"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/main"
+count = 2
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "git.branch_top_subject", repo = "shop", branch = "feature/hours", subject = "Add opening hours page" }
+unless = { type = "git.file_at", repo = "shop", ref = "refs/heads/feature/hours", path = "note.txt", contains = "Closed at weekends" }
+says = "The name is right, but the commit has lost some of the work. git reflog shows where the branch was, so you can go back and try again."
+
+[[feedback]]
+when = { type = "git.branch_top_subject", repo = "shop", branch = "feature/hours", subject = "Add opening hours page" }
+unless = { type = "git.commit_count", repo = "shop", ref = "refs/heads/feature/hours", count = 3 }
+says = "The last commit has the right name, but the older wip commits are still under it. There should be one commit on top of main."
+
+[[feedback]]
+when = { type = "git.commit_count", repo = "shop", ref = "refs/heads/feature/hours", count = 3 }
+unless = { type = "git.branch_top_subject", repo = "shop", branch = "feature/hours", subject = "Add opening hours page" }
+says = "It's down to one commit. Now its message should be 'Add opening hours page'. git commit --amend changes it."
+
+[[feedback]]
+when = { type = "not", check = { type = "git.commit_count", repo = "shop", ref = "refs/heads/main", count = 2 } }
+says = "main has changed, and it should stay as it was. Only feature/hours needs tidying. git reflog main shows where it was."
+
+[hints]
+steps = [
+  "The commits are only labels on the way to the final files. Those files are what you want to keep.",
+  "git reset --soft moves the branch back and leaves all the work staged. Or git rebase -i main lets you mark commits as squash or fixup.",
+  "git reset --soft main, then git commit -m 'Add opening hours page'",
+]
+
+[[solutions]]
+why = "Move the branch back to main with all of the work staged, then commit it once."
+run = ["git reset --soft main", "git commit -m 'Add opening hours page'"]
+
+[[solutions]]
+why = "Rebase and mark all but the first commit as fixup, then rename it. Here sed does the edit you'd do in the editor."
+run = [
+  '''export GIT_SEQUENCE_EDITOR="sed -i '2,\$s/^pick/fixup/'"''',
+  "git rebase -i main",
+  "git commit --amend -m 'Add opening hours page'",
+]
+
+[[not_solutions]]
+why = "This renames only the last commit, and the others stay."
+run = ["git commit --amend -m 'Add opening hours page'"]
+expect_says = "older wip commits are still under it"
+
+[[not_solutions]]
+why = "--hard throws the work away too, so an empty commit is left with a good name."
+run = ["git reset --hard main", "git commit --allow-empty -m 'Add opening hours page'"]
+expect_says = "lost some of the work"
+
+[[not_solutions]]
+why = "One commit, but a poor message for a reviewer."
+run = ["git reset --soft main", "git commit -m 'wip'"]
+expect_says = "It's down to one commit"
+
+[explain]
+what_changed = "feature/hours has a single new commit on top of main, and the final files are the same. The five old commits have no name now."
+bites = "This rewrites history. Do it before you share a branch, or others will have commits your branch no longer has."

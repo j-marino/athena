@@ -3,6 +3,7 @@ id = "git/first-commit"
 revision = 1
 title = "Commit only one of two changes"
 order = 10
+chapter = "basics"
 needs = ["git"]
 teaches = ["status", "add", "commit"]
 goal = "Commit the change to price.txt, with any message. Your change to notes.txt should stay uncommitted."

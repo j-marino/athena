@@ -1,0 +1,94 @@
+format = 1
+id = "security/verify-signature"
+revision = 1
+title = "Check a signature on a release"
+order = 40
+chapter = "downloads"
+needs = ["gpg", "shuf"]
+teaches = ["gpg --verify", "signatures"]
+goal = "One of the two release files has a bad signature. Delete that file, and keep the other one and all the .asc files."
+brief = """
+Two releases arrived, each with an .asc file: a signature made with the project's private key. Anyone can check it using the
+public key, and no one can forge it without the private one. The public key is already in your gpg keyring here.
+The files are in the folder called releases.
+"""
+
+[setup]
+cwd = "releases"
+script = '''
+mkdir releases
+cd releases
+for name in shop-2.0.bin shop-2.1.bin; do
+  head -c 3000 /dev/urandom | base64 > "$name"
+done
+# The private key lives only in /tmp, and is gone when setup ends. Only the public key stays.
+export GNUPGHOME=/tmp/signing
+mkdir -m 700 "$GNUPGHOME"
+gpg --batch --quiet --passphrase '' --quick-generate-key 'Corner Shop Releases <releases@shop.example>' ed25519 sign never
+gpg --batch --quiet --armor --detach-sign shop-2.0.bin
+gpg --batch --quiet --armor --detach-sign shop-2.1.bin
+gpg --batch --quiet --armor --export > /tmp/public.asc
+gpgconf --kill all
+unset GNUPGHOME
+mkdir -m 700 /lab/.gnupg
+gpg --batch --quiet --import /tmp/public.asc
+gpgconf --kill all
+bad=$(printf 'shop-2.0.bin\nshop-2.1.bin\n' | shuf -n 1)
+echo "$bad" > "$ATHENA_SECRET/bad"
+printf 'shop-2.0.bin\nshop-2.1.bin\n' | grep -vx "$bad" > "$ATHENA_SECRET/good"
+# ! is never in base64, so this always changes the byte, and keeps the size the same.
+printf '!' | dd of="$bad" bs=1 seek=100 conv=notrunc status=none
+touch -d '2026-01-15 10:00' ./*.bin
+'''
+
+[[checks]]
+type = "script"
+script = '''
+[ ! -e "/lab/releases/$(cat /athena-secret/bad)" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+[ -f "/lab/releases/$(cat /athena-secret/good)" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+[ -f /lab/releases/shop-2.0.bin.asc ] && [ -f /lab/releases/shop-2.1.bin.asc ]
+'''
+
+[[feedback]]
+says = "You deleted the file whose signature was good. Reset the level. gpg says Good signature or BAD signature, and its warning about trust doesn't mean the file is bad."
+when = { type = "script", script = '''
+[ ! -e "/lab/releases/$(cat /athena-secret/good)" ]
+''' }
+
+[hints]
+steps = [
+  "A signature covers the exact contents of a file. Change one byte and it no longer fits, even though the file looks the same.",
+  "gpg --verify takes the signature first and then the file. Read the words Good signature or BAD signature. Its exit status says the same.",
+  "gpg --verify shop-2.0.bin.asc shop-2.0.bin, then the same for shop-2.1.bin. Delete the one that says BAD with rm.",
+]
+
+[[solutions]]
+why = "gpg's exit status says whether the signature fits, so a loop can act on it."
+run = ['''
+for f in *.bin; do
+  gpg --verify "$f.asc" "$f" 2> /dev/null || rm "$f"
+done
+''']
+
+[[not_solutions]]
+why = "gpg warns about trust on the good file too, so the warning isn't the thing to go by."
+run = ['''
+for f in *.bin; do
+  gpg --verify "$f.asc" "$f" 2> /dev/null && rm "$f"
+done
+''']
+expect_says = "whose signature was good"
+
+[explain]
+what_changed = "The file with the bad signature is gone. The good one remains, along with both signatures."
+bites = "Good signature only means this key signed it. gpg's warning that the key isn't certified means it can't tell whose key it is. Check the key's fingerprint against the project's site before you trust it."

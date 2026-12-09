@@ -1,0 +1,76 @@
+format = 1
+id = "regex/real-config-lines"
+revision = 1
+title = "Count the settings in a config file"
+order = 40
+chapter = "grep"
+needs = ["grep"]
+teaches = ["grep -v", "grep -c", "[[:space:]]"]
+goal = "Say how many lines of app.conf really do something, with game answer NUMBER."
+brief = """
+Someone asks how many settings this service has, and app.conf is long and full of notes. A line does nothing
+if it's blank, holds only spaces or tabs, or has a # as its first character after any spaces. A line
+with a setting first and then a # later on still counts, and so does a colour like #ff0000.
+"""
+
+[setup]
+script = '''
+real=0
+: > raw.conf
+add() { printf '%b\n' "$1" >> raw.conf; }
+for n in $(seq $((10 + RANDOM % 10))); do
+  add "setting_$n=$((RANDOM % 100))"
+  real=$((real + 1))
+done
+for n in $(seq $((2 + RANDOM % 3))); do
+  add "limit_$n=$((RANDOM % 100))  # the old value was too low"
+  real=$((real + 1))
+done
+for n in $(seq $((1 + RANDOM % 3))); do
+  add "colour_$n=#ff00$((10 + RANDOM % 89))"
+  real=$((real + 1))
+done
+for n in $(seq $((4 + RANDOM % 6))); do add "# a note about part $n"; done
+for n in $(seq $((2 + RANDOM % 3))); do add "    # an indented note, $n"; done
+for n in $(seq $((1 + RANDOM % 3))); do add "\t# a note after a tab, $n"; done
+for n in $(seq $((3 + RANDOM % 5))); do add ""; done
+for n in $(seq $((2 + RANDOM % 3))); do add "   "; done
+add "\t"
+shuf raw.conf > app.conf
+rm raw.conf
+echo "$real" > "$ATHENA_SECRET/answer"
+'''
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "It's easier to describe the lines you don't want, and then count the rest. There are two kinds: lines that are empty apart from spaces, and comment lines.",
+  "grep -v keeps the lines that don't match, and -c counts rather than printing. [[:space:]]* means any number of spaces or tabs. (#|$) means a # or the end of the line.",
+  "grep -cvE '^[[:space:]]*(#|$)' app.conf, then game answer followed by that number.",
+]
+
+[[solutions]]
+why = "One pattern describes every line that does nothing, and -v turns it around."
+run = ["grep -vE '^[[:space:]]*(#|$)' app.conf", "game answer \"$(grep -cvE '^[[:space:]]*(#|$)' app.conf)\""]
+
+[[solutions]]
+why = "Two simple steps in a pipe: drop the comment lines, then drop the empty ones."
+run = ["game answer \"$(grep -vE '^[[:space:]]*#' app.conf | grep -c '[^[:space:]]')\""]
+
+[[not_solutions]]
+why = "Only drops comments that start right at the left edge, and counts blank lines."
+run = ["game answer \"$(grep -cv '^#' app.conf)\""]
+
+[[not_solutions]]
+why = "Drops any line with a # in it, including real settings."
+run = ["game answer \"$(grep -v '#' app.conf | grep -c '[^[:space:]]')\""]
+
+[[not_solutions]]
+why = "Misses lines that only hold spaces or tabs."
+run = ["game answer \"$(grep -vE '^[[:space:]]*#' app.conf | grep -cv '^$')\""]
+
+[explain]
+what_changed = "Nothing changed. You have a real count, and the same pattern without -c prints the file with the notes stripped out, which is often easier to read."
+bites = "Comment rules differ between programs. Some also use ; for comments, and some read # in a value as a comment, so check the program's own manual."

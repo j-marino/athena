@@ -43,5 +43,13 @@ def mark_solved(level_id: str, revision: int, hints_used: int) -> None:
     _save(levels)
 
 
+def forget(level_ids: list[str]) -> None:
+    """Clear these levels from your record. Nothing else in it changes."""
+    levels = load()
+    for level_id in level_ids:
+        levels.pop(level_id, None)
+    _save(levels)
+
+
 def is_solved(level_id: str) -> bool:
     return level_id in load()

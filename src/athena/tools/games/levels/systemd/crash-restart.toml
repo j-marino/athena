@@ -1,0 +1,143 @@
+format = 1
+id = "systemd/crash-restart"
+revision = 1
+title = "Ask for a restart after a crash, and only then"
+order = 30
+chapter = "units"
+needs = ["systemd-analyze", "systemctl"]
+teaches = ["Restart=", "RestartSec=", "exit codes"]
+goal = "worker.service asks for a restart after a crash but not after a clean exit, with a five second wait."
+brief = """
+This worker empties a job queue, then exits on its own with code 0. That's normal, and it should stay
+stopped. When it crashes, it should come back after five seconds. Run ./worker.sh and ./worker.sh crash,
+then echo $? after each, to see both exit codes. Edit worker.service. It won't run as a service here.
+"""
+
+[setup]
+cwd = "worker"
+script = """
+chmod +x worker/worker.sh
+"""
+
+[[setup.files]]
+path = "worker/worker.sh"
+text = """
+#!/bin/sh
+if [ "${1:-}" = crash ]; then
+  echo "Something went wrong with a job."
+  exit 3
+fi
+echo "The queue is empty. Nothing left to do."
+exit 0
+"""
+
+[[setup.files]]
+path = "worker/worker.service"
+text = """
+[Unit]
+Description=Queue worker
+
+[Service]
+ExecStart=/lab/worker/worker.sh
+Restart=no
+"""
+
+[[checks]]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/worker/worker.service"]
+output = ""
+
+[[checks]]
+type = "script"
+script = '''
+f=/lab/worker/worker.service
+v() { sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$f" | grep "^$1=" | tail -1 | cut -d= -f2-; }
+[ "$(v Restart)" = on-failure ] || exit 1
+[ "$(systemd-analyze timespan "$(v RestartSec)" 2>/dev/null | awk '/Human:/ {print $2}')" = 5s ]
+'''
+
+[[feedback]]
+says = "verify has a complaint. Read what it prints: a setting in the wrong section or with a bad value is ignored."
+[feedback.unless]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/worker/worker.service"]
+output = ""
+[feedback.when]
+type = "file.exists"
+path = "worker/worker.service"
+
+[[feedback]]
+says = "always would also bring the worker back after it exits with 0, so it would keep starting again with nothing to do."
+[feedback.when]
+type = "script"
+script = '''
+sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/worker/worker.service | grep '^Restart=' | tail -1 | grep -qx 'Restart=always'
+'''
+
+[[feedback]]
+says = "on-abnormal doesn't react to a non-zero exit code, and that's how this worker crashes. Look at the table in man systemd.service."
+[feedback.when]
+type = "script"
+script = '''
+sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/worker/worker.service | grep '^Restart=' | tail -1 | grep -qx 'Restart=on-abnormal'
+'''
+
+[[feedback]]
+says = "The restart rule is right, but the wait isn't five seconds. Without RestartSec, systemd waits only 100ms."
+[feedback.when]
+type = "script"
+script = '''
+sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/worker/worker.service | grep '^Restart=' | tail -1 | grep -qx 'Restart=on-failure'
+'''
+
+[hints]
+steps = [
+  "Restart= decides which kinds of exit bring a service back. You want non-zero exits and crashes, but not exit code 0.",
+  "man systemd.service has a table called Exit causes and the effect of the Restart= settings. RestartSec= sets the wait.",
+  "In [Service], set Restart=on-failure and RestartSec=5s. Then run systemd-analyze verify ./worker.service.",
+]
+
+[[solutions]]
+why = "Change the Restart line and add the wait beneath it."
+run = [
+  "sed -i 's/^Restart=no/Restart=on-failure\\nRestartSec=5s/' worker.service",
+  "systemd-analyze verify ./worker.service",
+]
+
+[[solutions]]
+why = "Write the file again. A bare 5 means five seconds."
+run = ['''
+cat > worker.service <<'END'
+[Unit]
+Description=Queue worker
+
+[Service]
+ExecStart=/lab/worker/worker.sh
+Restart=on-failure
+RestartSec=5
+END
+''']
+
+[[not_solutions]]
+why = "always restarts after a clean exit too."
+run = ["sed -i 's/^Restart=no/Restart=always\\nRestartSec=5s/' worker.service"]
+expect_says = "after it exits with 0"
+
+[[not_solutions]]
+why = "on-abnormal skips non-zero exit codes."
+run = ["sed -i 's/^Restart=no/Restart=on-abnormal\\nRestartSec=5s/' worker.service"]
+expect_says = "non-zero exit code"
+
+[[not_solutions]]
+why = "The right rule, without the wait."
+run = ["sed -i 's/^Restart=no/Restart=on-failure/' worker.service"]
+expect_says = "isn't five seconds"
+
+[[not_solutions]]
+why = "These settings don't belong in [Unit]."
+run = ["sed -i -e '/^Restart=no/d' -e 's/^Description=.*/&\\nRestart=on-failure\\nRestartSec=5s/' worker.service"]
+expect_says = "wrong section"
+
+[explain]
+what_changed = "The file now asks systemd to start the worker again five seconds after a non-zero exit or a crash, and to leave it stopped after exit code 0. This was never run: the table in man systemd.service is the source for what each value does."
+bites = "No value restarts a service you stopped with systemctl stop, not even always. Restarts also have a rate limit, StartLimitBurst=, and once it's reached systemd stops trying. A program that hangs without exiting isn't restarted either, unless you set up a watchdog."

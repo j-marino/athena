@@ -1,0 +1,77 @@
+format = 1
+id = "regex/error-lines"
+revision = 1
+title = "Pick out lines that start with ERROR"
+order = 10
+chapter = "grep"
+needs = ["grep"]
+teaches = ["grep", "^ anchor"]
+goal = "errors.txt holds only the lines of server.log that start with ERROR, in their original order."
+brief = """
+Your alerts should only fire for real errors, and each of those starts with the word ERROR. Plenty of other
+lines in server.log mention errors along the way. Save the real ones to errors.txt for the on-call person.
+"""
+
+[[setup.files]]
+path = "server.log"
+text = """
+INFO server started on port 8080
+ERROR could not open /data/cache.db
+INFO retrying after ERROR from the database
+WARN last ERROR was 3 hours ago
+ERROR payment service timed out
+  ERROR indented, part of a stack trace above
+INFO all clear, no ERROR since restart
+error lower case, written by an old plugin
+ERROR disk almost full on /var
+"""
+
+[[checks]]
+type = "file.equals"
+path = "errors.txt"
+text = """
+ERROR could not open /data/cache.db
+ERROR payment service timed out
+ERROR disk almost full on /var
+"""
+
+[[feedback]]
+when = { type = "file.contains", path = "errors.txt", text = "INFO" }
+says = "errors.txt has lines that only mention ERROR, like 'INFO retrying after ERROR'. Your pattern matches the word anywhere on a line. Tie it to the start of the line."
+
+[[feedback]]
+when = { type = "file.contains", path = "errors.txt", text = "lower case" }
+says = "That lower-case line isn't one of the real errors. Leave out -i: upper and lower case differ here."
+
+[[feedback]]
+when = { type = "file.contains", path = "errors.txt", text = "indented" }
+says = "The indented line starts with spaces, so it doesn't start with ERROR. Only allow the word at the very start."
+
+[hints]
+steps = [
+  "grep prints the lines that match a pattern. A plain word matches anywhere on the line. You need a way to say 'at the start'.",
+  "In a pattern, ^ means the start of the line, and $ means the end. Quote the pattern, and use > to save the result.",
+  "grep '^ERROR' server.log > errors.txt",
+]
+
+[[solutions]]
+why = "Tie the word to the start of the line."
+run = ["grep '^ERROR' server.log > errors.txt"]
+
+[[solutions]]
+why = "sed can do this as well: -n prints nothing unless it's told to, and p prints the matches."
+run = ["sed -n '/^ERROR/p' server.log > errors.txt"]
+
+[[not_solutions]]
+why = "This keeps every line that mentions the word."
+run = ["grep ERROR server.log > errors.txt"]
+expect_says = "only mention ERROR"
+
+[[not_solutions]]
+why = "Allowing spaces first catches the indented line too."
+run = ["grep -E '^ *ERROR' server.log > errors.txt"]
+expect_says = "indented line"
+
+[explain]
+what_changed = "errors.txt has only the lines that begin with ERROR. server.log is the same as before."
+bites = "A pattern is only as good as the log format. If that format later puts a timestamp first, ^ERROR quietly matches nothing, so check the count from time to time."

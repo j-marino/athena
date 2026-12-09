@@ -1,0 +1,162 @@
+format = 1
+id = "git/pause-for-fix"
+revision = 1
+title = "Pause your work for an urgent fix"
+order = 110
+chapter = "branches"
+needs = ["git"]
+teaches = ["stash"]
+goal = "main gets a commit 'Fix phone number' with 555-0142 in contact.txt. You end up back on feature/email with your email line uncommitted."
+brief = """
+You're halfway through adding an email address on feature/email, and it's not ready to commit. Then
+the phone number on main turns out to be wrong, and customers can't get through. git switch main
+refuses, because of your unfinished change. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+echo 'Phone: 555-0199' > contact.txt
+git add contact.txt
+git commit -qm 'Add contact details'
+git switch -qc feature/email
+printf 'Phone: 555-0199\\nOpen: 9 to 5\\n' > contact.txt
+git commit -qam 'Add opening time to contact details'
+echo 'Email: shop@example.invalid' >> contact.txt
+"""
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Fix phone number"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/main"
+count = 2
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/main"
+path = "contact.txt"
+contains = "555-0142"
+
+[[checks]]
+type = "not"
+check = { type = "git.file_at", repo = "shop", ref = "refs/heads/main", path = "contact.txt", contains = "Email" }
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "feature/email"
+subject = "Add opening time to contact details"
+
+[[checks]]
+type = "git.current_branch"
+repo = "shop"
+branch = "feature/email"
+
+[[checks]]
+type = "file.contains"
+path = "shop/contact.txt"
+text = "Email: shop@example.invalid"
+
+[[checks]]
+type = "git.stash_count"
+repo = "shop"
+count = 0
+
+[[feedback]]
+when = { type = "git.in_history", repo = "shop", ref = "refs/heads/feature/email", subject = "Fix phone number" }
+says = "The fix went onto feature/email. Customers use main, so it has to go there."
+
+[[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "refs/heads/main", path = "contact.txt", contains = "Email" }
+says = "The commit on main has your unfinished email line in it too. Only the phone number should go there."
+
+[[feedback]]
+when = { type = "git.stash_count", repo = "shop", count = 1 }
+unless = { type = "not", check = { type = "file.contains", path = "shop/contact.txt", text = "Email" } }
+says = "Your work is back in the file, but a copy is still in the stash. git stash drop removes that once you're happy."
+
+[[feedback]]
+when = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Fix phone number" }
+unless = { type = "git.current_branch", repo = "shop", branch = "feature/email" }
+says = "The fix is on main. Now go back to feature/email and pick up your work."
+
+[[feedback]]
+when = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Fix phone number" }
+unless = { type = "file.contains", path = "shop/contact.txt", text = "Email" }
+says = "The fix is on main, and you're back on the branch, but your email line isn't in the file. Is it still in the stash? git stash list shows you."
+
+[[feedback]]
+when = { type = "not", check = { type = "file.contains", path = "shop/contact.txt", text = "Email" } }
+unless = { type = "any", checks = [{ type = "git.stash_count", repo = "shop", count = 1 }, { type = "git.path_status", repo = "shop", path = "contact.txt", status = " M" }, { type = "git.current_branch", repo = "shop", branch = "main" }] }
+says = "Your email line is gone, and it isn't in the stash. It was never committed, so git can't bring it back. Use game reset to start again."
+
+[hints]
+steps = [
+  "You need a clean folder for a few minutes, without making a half-done commit. Git has a shelf for this.",
+  "git stash puts uncommitted changes aside, and git stash pop brings them back. You can do the fix in between.",
+  "git stash, git switch main, fix contact.txt, git commit -am 'Fix phone number', git switch feature/email, git stash pop",
+]
+
+[[solutions]]
+why = "Put the work on the stash, make the fix on main, come back and take the work off again."
+run = [
+  "git stash",
+  "git switch main",
+  "sed -i 's/555-0199/555-0142/' contact.txt",
+  "git commit -am 'Fix phone number'",
+  "git switch feature/email",
+  "git stash pop",
+]
+
+[[solutions]]
+why = "Without a stash: make a throwaway commit, do the fix, then undo the throwaway commit and keep its changes."
+run = [
+  "git commit -am 'Unfinished'",
+  "git switch main",
+  "sed -i 's/555-0199/555-0142/' contact.txt",
+  "git commit -am 'Fix phone number'",
+  "git switch feature/email",
+  "git reset HEAD~1",
+]
+
+[[not_solutions]]
+why = "The work is safe in the stash, but it was never brought back."
+run = [
+  "git stash",
+  "git switch main",
+  "sed -i 's/555-0199/555-0142/' contact.txt",
+  "git commit -am 'Fix phone number'",
+  "git switch feature/email",
+]
+expect_says = "Is it still in the stash"
+
+[[not_solutions]]
+why = "apply brings the work back and leaves a copy behind."
+run = [
+  "git stash",
+  "git switch main",
+  "sed -i 's/555-0199/555-0142/' contact.txt",
+  "git commit -am 'Fix phone number'",
+  "git switch feature/email",
+  "git stash apply",
+]
+expect_says = "still in the stash"
+
+[[not_solutions]]
+why = "A fix on this branch doesn't help anyone using main."
+run = ["sed -i 's/555-0199/555-0142/' contact.txt", "git commit -am 'Fix phone number'"]
+expect_says = "went onto feature/email"
+
+[explain]
+what_changed = "main has the fix. feature/email is as it was, with your unfinished line still uncommitted, and the stash is empty."
+bites = "git stash leaves files git isn't tracking where they are, unless you add -u. A stash is easy to forget, so don't leave things there for long."

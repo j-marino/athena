@@ -1,0 +1,106 @@
+format = 1
+id = "regex/one-section"
+revision = 1
+title = "Edit one section of a config file"
+order = 70
+chapter = "sed"
+needs = ["sed"]
+teaches = ["sed -i", "address ranges"]
+goal = "In app.ini, timeout is 300 in the [cache] section only. Every other line is the same as before."
+brief = """
+The cache keeps timing out, and its timeout has to go from 30 to 300. Other sections have a timeout of 30
+as well, and those have to stay. There's a read_timeout in [cache] too, which also stays at 30. In real
+work you'd script a change like this across many servers, so try to do it in one sed command.
+"""
+
+[[setup.files]]
+path = "app.ini"
+text = """
+[database]
+# The cache settings come further down.
+host=db1
+timeout=30
+
+[cache]
+host=cache1
+read_timeout=30
+timeout=30
+
+[logging]
+level=info
+timeout=30
+"""
+
+[[checks]]
+type = "file.equals"
+path = "app.ini"
+text = """
+[database]
+# The cache settings come further down.
+host=db1
+timeout=30
+
+[cache]
+host=cache1
+read_timeout=30
+timeout=300
+
+[logging]
+level=info
+timeout=30
+"""
+
+[[feedback]]
+when = { type = "file.contains", path = "app.ini", text = "read_timeout=300" }
+says = "read_timeout changed too, because its name contains timeout=30. Tie your pattern to the start of the line with ^."
+
+[[feedback]]
+when = { type = "script", script = '''sed -n '/^\[database\]/,/^$/p' /lab/app.ini | grep -q '^timeout=300' ''' }
+says = "The [database] timeout changed. Your range may have started at the comment there, which also mentions cache. Match the whole heading, with ^\\[cache\\]."
+
+[[feedback]]
+when = { type = "script", script = '''sed -n '/^\[logging\]/,$p' /lab/app.ini | grep -q '^timeout=300' ''' }
+says = "The [logging] timeout changed. Your range has to stop at the next heading. A range is /start/,/end/, and every heading begins with [."
+
+[[feedback]]
+when = { type = "file.contains", path = "app.ini", text = "timeout=3000" }
+says = "A value became 3000. Tie the end of the pattern down with $, so that it can't match a value that's already been changed."
+
+[hints]
+steps = [
+  "sed can limit a command to a range of lines, from a line that matches one pattern to the next line that matches another. The range you need starts at one heading, and ends at the next.",
+  "/^\\[cache\\]/,/^\\[/ is that range. The backslashes are there because [ has a special meaning. Put s/// straight after it, and use -i to change the file itself.",
+  "sed -i '/^\\[cache\\]/,/^\\[/ s/^timeout=30$/timeout=300/' app.ini",
+]
+
+[[solutions]]
+why = "Apply one replacement only to the lines from [cache] to the next heading."
+run = ["sed -i '/^\\[cache\\]/,/^\\[/ s/^timeout=30$/timeout=300/' app.ini"]
+
+[[solutions]]
+why = "awk can track which section it's in, and sets the value only in that one."
+run = ["awk '/^\\[/ { s = $0 } s == \"[cache]\" && $0 == \"timeout=30\" { $0 = \"timeout=300\" } { print }' app.ini > new.ini", "mv new.ini app.ini"]
+
+[[not_solutions]]
+why = "With no range, it changes every section."
+run = ["sed -i 's/^timeout=30$/timeout=300/' app.ini"]
+expect_says = "[database] timeout changed"
+
+[[not_solutions]]
+why = "A range to the end of the file runs on through [logging]."
+run = ["sed -i '/^\\[cache\\]/,$ s/^timeout=30$/timeout=300/' app.ini"]
+expect_says = "[logging] timeout changed"
+
+[[not_solutions]]
+why = "A loose start also matches the comment in [database]."
+run = ["sed -i '/cache/,/^\\[l/ s/^timeout=30$/timeout=300/' app.ini"]
+expect_says = "[database] timeout changed"
+
+[[not_solutions]]
+why = "An untied pattern also changes read_timeout."
+run = ["sed -i '/^\\[cache\\]/,/^\\[/ s/timeout=30/timeout=300/' app.ini"]
+expect_says = "read_timeout changed"
+
+[explain]
+what_changed = "One line in app.ini changed. The other timeouts, including read_timeout, are as they were."
+bites = "sed -i overwrites the file with no undo. Run it without -i first, to see what it would do, or use -i.bak to keep a copy. On macOS and BSD, -i works differently."

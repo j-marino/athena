@@ -1,0 +1,200 @@
+format = 1
+id = "systemd/nightly-job"
+revision = 1
+title = "Checkpoint: Get a nightly job ready"
+order = 60
+chapter = "timers"
+needs = ["systemd-analyze", "systemctl"]
+teaches = ["systemd-analyze verify", "OnCalendar=", "enabling a timer"]
+goal = "verify prints nothing for cleanup.service or cleanup.timer, the job is set for 02:30 every day, and only the timer is enabled."
+brief = """
+A nightly cleanup job was left half set up on a new server. The folder called root stands in for its
+disk, and the units are in root/etc/systemd/system. The job script is /lab/jobs/cleanup.sh. The comments
+in the files say what was meant. Nothing runs here, so use verify and systemctl --root=root.
+"""
+
+[setup]
+script = """
+true
+"""
+
+[[setup.files]]
+path = "jobs/cleanup.sh"
+text = "#!/bin/sh\necho 'This would remove old temporary files.'\n"
+
+[[setup.files]]
+path = "root/etc/systemd/system/cleanup.service"
+text = """
+[Unit]
+Description=Remove old temporary files
+
+[Service]
+Type=oneshot
+ExecStart=/lab/jobs/cleanup.sh
+# Try again if the job fails.
+Restart=on-failed
+"""
+
+[[setup.files]]
+path = "root/etc/systemd/system/cleanup.timer"
+text = """
+[Unit]
+Description=Run the cleanup every night
+
+[Service]
+# Every day at half past two in the morning.
+OnCalendar=daily at 02:30
+
+[Install]
+WantedBy=timers.target
+"""
+
+[[checks]]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/root/etc/systemd/system/cleanup.service"]
+output = ""
+
+[[checks]]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/root/etc/systemd/system/cleanup.timer"]
+output = ""
+
+[[checks]]
+type = "script"
+script = '''
+d=/lab/root/etc/systemd/system
+v() { sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$1" | grep "^$2=" | tail -1 | cut -d= -f2-; }
+[ "$(v "$d/cleanup.service" Restart)" = on-failure ] || exit 1
+[ "$(sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$d/cleanup.timer" | grep -c '^OnCalendar=')" = 1 ] || exit 1
+c=$(v "$d/cleanup.timer" OnCalendar)
+[ "$(systemd-analyze calendar "$c" 2>/dev/null | sed -n 's/^Normalized form: //p')" = '*-*-* 02:30:00' ]
+'''
+
+[[checks]]
+type = "cmd"
+argv = ["systemctl", "--root=/lab/root", "is-enabled", "cleanup.timer"]
+output = "enabled"
+
+[[checks]]
+type = "not"
+check = { type = "cmd", argv = ["systemctl", "--root=/lab/root", "is-enabled", "cleanup.service"], output = "enabled" }
+
+[[feedback]]
+says = "The service is enabled too, so the cleanup would also run at every boot. It only needs the timer. Take the [Install] section out of the service and disable it."
+[feedback.when]
+type = "cmd"
+argv = ["systemctl", "--root=/lab/root", "is-enabled", "cleanup.service"]
+output = "enabled"
+
+[[feedback]]
+says = "verify says the script can't be run. A unit file can be perfect and still fail on this: look at the script's permissions."
+[feedback.when]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/root/etc/systemd/system/cleanup.service"]
+contains = "Permission denied"
+exit = 1
+[feedback.unless]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/root/etc/systemd/system/cleanup.timer"]
+contains = "Unknown section"
+exit = 1
+
+[[feedback]]
+says = "Both files pass verify, but the time is wrong. Run systemd-analyze calendar on your expression: it should come out as 02:30 every day."
+[feedback.when]
+type = "script"
+script = '''
+d=/lab/root/etc/systemd/system
+[ -z "$(systemd-analyze verify "$d/cleanup.timer" 2>&1)" ] || exit 1
+c=$(sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$d/cleanup.timer" | grep '^OnCalendar=' | tail -1 | cut -d= -f2-)
+[ "$(systemd-analyze calendar "$c" 2>/dev/null | sed -n 's/^Normalized form: //p')" != '*-*-* 02:30:00' ]
+'''
+
+[[feedback]]
+says = "The files are right, but the timer isn't enabled, so it wouldn't begin waiting after a boot. It's the timer that needs enabling, not the service."
+[feedback.when]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/root/etc/systemd/system/cleanup.timer"]
+output = ""
+[feedback.unless]
+type = "cmd"
+argv = ["systemctl", "--root=/lab/root", "is-enabled", "cleanup.timer"]
+output = "enabled"
+
+[hints]
+steps = [
+  "Start with systemd-analyze verify on each of the two files, and take the complaints one by one. Then think about what has to be enabled.",
+  "verify complains about a bad value, a section name and a permission. systemd-analyze calendar tests a time. systemctl --root=root enable makes the link.",
+  "chmod +x /lab/jobs/cleanup.sh. In the service, set Restart=on-failure. In the timer, rename [Service] to [Timer] and set OnCalendar=02:30. Then systemctl --root=root enable cleanup.timer.",
+]
+
+[[solutions]]
+why = "Fix each complaint in turn, then enable the timer."
+run = [
+  "cd root/etc/systemd/system",
+  "systemd-analyze verify ./cleanup.service || true",
+  "chmod +x /lab/jobs/cleanup.sh",
+  "sed -i 's/^Restart=.*/Restart=on-failure/' cleanup.service",
+  "sed -i -e 's/^\\[Service\\]/[Timer]/' -e 's/^OnCalendar=.*/OnCalendar=02:30/' cleanup.timer",
+  "cd /lab",
+  "systemctl --root=root enable cleanup.timer",
+]
+
+[[solutions]]
+why = "The same fixes, with the link made by hand and the time spelled out in full."
+run = [
+  "chmod 755 /lab/jobs/cleanup.sh",
+  "cd root/etc/systemd/system",
+  "sed -i 's/^Restart=.*/Restart=on-failure/' cleanup.service",
+  "sed -i -e 's/^\\[Service\\]/[Timer]/' -e 's/^OnCalendar=.*/OnCalendar=*-*-* 02:30:00/' cleanup.timer",
+  "mkdir timers.target.wants",
+  "ln -s /etc/systemd/system/cleanup.timer timers.target.wants/cleanup.timer",
+]
+
+[[not_solutions]]
+why = "The unit files are fixed, but the script still can't be run."
+run = [
+  "cd root/etc/systemd/system",
+  "sed -i 's/^Restart=.*/Restart=on-failure/' cleanup.service",
+  "sed -i -e 's/^\\[Service\\]/[Timer]/' -e 's/^OnCalendar=.*/OnCalendar=02:30/' cleanup.timer",
+]
+expect_says = "can't be run"
+
+[[not_solutions]]
+why = "Everything is fixed, but the timer was never enabled."
+run = [
+  "chmod +x /lab/jobs/cleanup.sh",
+  "cd root/etc/systemd/system",
+  "sed -i 's/^Restart=.*/Restart=on-failure/' cleanup.service",
+  "sed -i -e 's/^\\[Service\\]/[Timer]/' -e 's/^OnCalendar=.*/OnCalendar=02:30/' cleanup.timer",
+]
+expect_says = "isn't enabled"
+
+[[not_solutions]]
+why = "daily means midnight, so the words pass verify at the wrong time."
+run = [
+  "chmod +x /lab/jobs/cleanup.sh",
+  "cd root/etc/systemd/system",
+  "sed -i 's/^Restart=.*/Restart=on-failure/' cleanup.service",
+  "sed -i -e 's/^\\[Service\\]/[Timer]/' -e 's/^OnCalendar=.*/OnCalendar=daily/' cleanup.timer",
+  "cd /lab",
+  "systemctl --root=root enable cleanup.timer",
+]
+expect_says = "the time is wrong"
+
+[[not_solutions]]
+why = "Giving the service an [Install] section and enabling it means it also runs at each boot."
+run = [
+  "chmod +x /lab/jobs/cleanup.sh",
+  "cd root/etc/systemd/system",
+  "sed -i 's/^Restart=.*/Restart=on-failure/' cleanup.service",
+  "sed -i -e 's/^\\[Service\\]/[Timer]/' -e 's/^OnCalendar=.*/OnCalendar=02:30/' cleanup.timer",
+  "printf '\\n[Install]\\nWantedBy=multi-user.target\\n' >> cleanup.service",
+  "cd /lab",
+  "systemctl --root=root enable cleanup.timer cleanup.service",
+]
+expect_says = "at every boot"
+
+[explain]
+what_changed = "The script can be executed, both files can be read in full, and a link in timers.target.wants says the timer belongs at boot. On a real machine it would still need starting, or a reboot, before it waits for 02:30."
+bites = "A timer's enable link only takes effect at the next boot, so use systemctl enable --now cleanup.timer on a real machine. Also, Restart=on-failure on a oneshot job retries quickly by default, so a job that always fails can run into the start limit."

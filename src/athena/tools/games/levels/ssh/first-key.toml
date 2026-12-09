@@ -1,0 +1,98 @@
+format = 1
+id = "ssh/first-key"
+revision = 1
+title = "Make a key and log in with it"
+order = 10
+chapter = "keys"
+backend = "netlab"
+needs = ["ssh", "sshd", "ssh-keygen", "ip", "ss"]
+teaches = ["ssh-keygen", "public and private keys", "authorized_keys"]
+goal = "You log in to the server at 10.20.0.2 with a key of your own."
+brief = """
+A new server called web is at 10.20.0.2. It doesn't accept passwords, only keys, and you don't have one yet.
+A key comes in two parts: a private file you keep, and a public file the server lists.
+All the machines here share one set of files, so web's list is simply ~/servers/web/authorized_keys.
+Normally you'd send the public key to the server with ssh-copy-id, which needs a password. Here, add it yourself.
+"""
+
+[setup]
+script = """
+chmod 700 servers servers/web
+ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
+install -m 600 /dev/null servers/web/authorized_keys
+# Newer sshd locks out an address after a few failed logins, and failing is the point here.
+if /usr/sbin/sshd -t -f /lab/servers/web/sshd_config -o PerSourcePenalties=no 2>/dev/null; then
+  echo 'PerSourcePenalties no' >> /lab/servers/web/sshd_config
+fi
+"""
+boot = """
+lab_host web
+lab_wire laptop 10.20.0.1/24 web 10.20.0.2/24
+lab_service web web /usr/sbin/sshd -D -e -f /lab/servers/web/sshd_config
+lab_wait_port web 22
+"""
+
+[[setup.files]]
+path = "servers/web/sshd_config"
+text = """
+Port 22
+HostKey /lab/servers/web/host_key
+AuthorizedKeysFile /lab/servers/web/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+[[checks]]
+type = "live.script"
+script = "grep -q 'Accepted publickey' /tmp/lab/logs/web.log"
+
+[[feedback]]
+when = { type = "file.contains", path = "servers/web/authorized_keys", text = "PRIVATE KEY" }
+says = "That's your private key in the server's list. It never leaves your machine. The list wants the file ending in .pub. Remove what you added and try again."
+
+[[feedback]]
+when = { type = "live.script", script = "cut -d' ' -f1 /lab/servers/web/authorized_keys | grep -q '^ssh-'" }
+says = "The server now lists a public key. All that's left is to log in with ssh."
+
+[[feedback]]
+when = { type = "live.script", script = "ls /lab/.ssh/*.pub >/dev/null 2>&1" }
+says = "You have a key, but the server doesn't know about it yet. Add the public part to its list."
+
+[hints]
+steps = [
+  "You need a pair of key files. Then the server needs a copy of the public one.",
+  "ssh-keygen makes the pair and tells you where it put them. The public file ends in .pub. A list of keys has one key per line.",
+  "ssh-keygen -t ed25519, then cat ~/.ssh/id_ed25519.pub >> ~/servers/web/authorized_keys, then ssh 10.20.0.2 hostname, and answer yes to the question about the server's key.",
+]
+
+[[solutions]]
+why = "Make a pair, list the public half on the server, and log in. -N '' means no passphrase, so this can run without anyone typing."
+run = [
+  "ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519",
+  "cat ~/.ssh/id_ed25519.pub >> ~/servers/web/authorized_keys",
+  "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new 10.20.0.2 hostname",
+]
+
+[[not_solutions]]
+why = "A key the server doesn't list gets you nowhere."
+run = [
+  "ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519",
+  "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new 10.20.0.2 hostname || true",
+]
+expect_says = "doesn't know about it yet"
+
+[[not_solutions]]
+why = "The private half is the secret. It doesn't belong on a server."
+run = [
+  "ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519",
+  "cat ~/.ssh/id_ed25519 >> ~/servers/web/authorized_keys",
+  "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new 10.20.0.2 hostname || true",
+]
+expect_says = "That's your private key"
+
+[explain]
+what_changed = "web lists your public key, so it let you in by checking you hold the matching private key. The private key was never sent to it."
+bites = "A key with no passphrase works for anyone who copies the file. For a key you keep on a laptop, set a passphrase and let ssh-agent remember it."

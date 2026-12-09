@@ -1,0 +1,137 @@
+format = 1
+id = "git/clone-and-push"
+revision = 1
+title = "Clone a project and push a new branch"
+order = 250
+chapter = "sharing"
+needs = ["git"]
+teaches = ["clone", "push -u"]
+goal = "Clone shop.git into a folder called shop. Push a branch fix/hours where hours.txt says 'Open 8 to 6', with its upstream set. The remote's main stays as it is."
+brief = """
+You've joined a team, and their project is shop.git, in this folder. It's a bare repository: it holds
+only history, with no files to edit, as a server would. The team reviews every change, so nobody pushes
+to main. Your first job is the opening hours. A branch's upstream is the remote branch it follows, which
+is how plain git push and git status know where to look.
+"""
+
+[setup]
+cwd = "."
+script = """
+git init -q --bare shop.git
+git clone -q shop.git seed
+cd seed
+echo 'The Corner Shop' > name.txt
+git add name.txt
+git commit -qm 'Add shop name'
+echo 'Open 9 to 5' > hours.txt
+git add hours.txt
+git commit -qm 'Add opening hours'
+git push -q origin main
+cd ..
+rm -rf seed
+"""
+
+[[checks]]
+type = "git.file_at"
+repo = "shop.git"
+ref = "refs/heads/fix/hours"
+path = "hours.txt"
+contains = "Open 8 to 6"
+
+[[checks]]
+type = "git.ref_exists"
+repo = "shop"
+ref = "fix/hours@{upstream}"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop.git"
+branch = "main"
+subject = "Add opening hours"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop.git"
+ref = "refs/heads/main"
+count = 2
+
+[[feedback]]
+when = { type = "not", check = { type = "git.branch_top_subject", repo = "shop.git", branch = "main", subject = "Add opening hours" } }
+says = "The remote's main has changed. This team reviews changes first, so your work should have gone to a branch of its own. Use game reset to try again."
+
+[[feedback]]
+when = { type = "git.branch_exists", repo = "shop.git", branch = "fix/hours" }
+unless = { type = "git.ref_exists", repo = "shop", ref = "fix/hours@{upstream}" }
+says = "The branch is on the remote, but your local branch has no upstream, so plain git push and git status can't tell what it follows. Look at -u on git push."
+
+[[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "refs/heads/fix/hours", path = "hours.txt", contains = "Open 8 to 6" }
+unless = { type = "git.branch_exists", repo = "shop.git", branch = "fix/hours" }
+says = "The commit is on your branch, but only on your machine so far. Now push it."
+
+[hints]
+steps = [
+  "Get your own copy, work on a branch of your own, then send that branch back. The first push of a branch has to say where it goes.",
+  "git clone copies the project, and git switch -c makes the branch. git push -u remembers the remote branch as the upstream.",
+  "git clone shop.git, cd shop, git switch -c fix/hours, edit hours.txt, git commit -am 'Fix hours', git push -u origin fix/hours",
+]
+
+[[solutions]]
+why = "Clone, branch, commit, then push with -u, so the branch remembers where it goes."
+run = [
+  "git clone shop.git",
+  "cd shop",
+  "git switch -c fix/hours",
+  "echo 'Open 8 to 6' > hours.txt",
+  "git commit -am 'Fix opening hours'",
+  "git push -u origin fix/hours",
+]
+
+[[solutions]]
+why = "The long name for the same flag, and HEAD means the branch you're on."
+run = [
+  "git clone shop.git shop",
+  "cd shop",
+  "git switch -c fix/hours",
+  "echo 'Open 8 to 6' > hours.txt",
+  "git commit -am 'Fix opening hours'",
+  "git push --set-upstream origin HEAD",
+]
+
+[[not_solutions]]
+why = "The push works, but the local branch still doesn't know what it follows."
+run = [
+  "git clone shop.git",
+  "cd shop",
+  "git switch -c fix/hours",
+  "echo 'Open 8 to 6' > hours.txt",
+  "git commit -am 'Fix opening hours'",
+  "git push origin fix/hours",
+]
+expect_says = "has no upstream"
+
+[[not_solutions]]
+why = "This skips the review by pushing straight to main."
+run = [
+  "git clone shop.git",
+  "cd shop",
+  "echo 'Open 8 to 6' > hours.txt",
+  "git commit -am 'Fix opening hours'",
+  "git push",
+]
+expect_says = "remote's main has changed"
+
+[[not_solutions]]
+why = "Without a push, nobody else can see it."
+run = [
+  "git clone shop.git",
+  "cd shop",
+  "git switch -c fix/hours",
+  "echo 'Open 8 to 6' > hours.txt",
+  "git commit -am 'Fix opening hours'",
+]
+expect_says = "Now push it"
+
+[explain]
+what_changed = "The remote has a new branch with your commit, and main didn't move. Your local branch now follows it, so git status can say if you're ahead or behind."
+bites = "Your clone's main doesn't update by itself when others push. Run git fetch before you start a new branch, or you'll start from old work."

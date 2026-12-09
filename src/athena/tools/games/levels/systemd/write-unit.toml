@@ -1,0 +1,171 @@
+format = 1
+id = "systemd/write-unit"
+revision = 1
+title = "Write a service unit from a description"
+order = 20
+chapter = "units"
+needs = ["systemd-analyze", "systemctl"]
+teaches = ["[Unit]", "[Service]", "[Install]", "ExecStart", "WantedBy"]
+goal = "notes.service describes the program to run and when it belongs at boot, and verify prints nothing for it."
+brief = """
+A small notes site should come up whenever its server boots. Write the unit file notes.service, in the
+folder called notes. It needs a Description, must run /lab/notes/serve.sh --port 8080, and belongs to
+multi-user.target, the normal boot of a server. Nothing starts here: Athena only reads your file.
+"""
+
+[setup]
+cwd = "notes"
+script = """
+chmod +x notes/serve.sh
+"""
+
+[[setup.files]]
+path = "notes/serve.sh"
+text = "#!/bin/sh\necho \"This would serve the notes site with: $*\"\n"
+
+[[checks]]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/notes/notes.service"]
+output = ""
+
+[[checks]]
+type = "script"
+script = '''
+f=/lab/notes/notes.service
+n() { sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$f"; }
+n | grep -Eq '^Description=.*[^[:space:]]' || exit 1
+n | grep -E '^ExecStart=' | tail -1 | grep -Eq '/lab/notes/serve\.sh[[:space:]]+--port[[:space:]=]+8080([^0-9]|$)' || exit 1
+n | grep -Eq '^WantedBy=(.*[[:space:]])?multi-user\.target([[:space:]]|$)'
+'''
+
+[[feedback]]
+says = "ExecStart needs a full path that starts with a slash, or a plain program name. A service does not run from your folder, so ./ cannot work."
+[feedback.when]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/notes/notes.service"]
+contains = "Neither a valid executable name nor an absolute path"
+exit = 1
+
+[[feedback]]
+says = "WantedBy is in the wrong section. verify says which section it found it in, and systemd would ignore it there. It belongs in [Install]."
+[feedback.when]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/notes/notes.service"]
+contains = "Unknown key 'WantedBy'"
+
+[[feedback]]
+says = "This unit could run, but nothing says when it belongs at boot. Without WantedBy=multi-user.target in an [Install] section, enabling it would not put it in the normal boot."
+[feedback.when]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/notes/notes.service"]
+output = ""
+[feedback.unless]
+type = "script"
+script = '''
+sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/notes/notes.service | grep -Eq '^WantedBy=(.*[[:space:]])?multi-user\.target([[:space:]]|$)'
+'''
+
+[[feedback]]
+says = "The program is there, but it must be told its port. Everything after the path on the ExecStart line is passed to the program."
+[feedback.when]
+type = "script"
+script = '''
+sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/notes/notes.service | grep -E '^ExecStart=' | tail -1 | grep -q '/lab/notes/serve\.sh' && ! grep -q 8080 /lab/notes/notes.service
+'''
+
+[[feedback]]
+says = "Add a Description to [Unit]. systemctl status and the logs show it, so whoever reads them later knows what this is."
+[feedback.when]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/notes/notes.service"]
+output = ""
+[feedback.unless]
+type = "script"
+script = '''
+sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/notes/notes.service | grep -Eq '^Description=.*[^[:space:]]'
+'''
+
+[hints]
+steps = [
+  "A unit file has sections in square brackets. [Unit] says what it is, [Service] says what to run, and [Install] says what enabling it should do.",
+  "Look at Description= in man systemd.unit, ExecStart= in man systemd.service and WantedBy= in man systemd.unit. Check your file with systemd-analyze verify ./notes.service.",
+  "Three sections: [Unit] with Description=Notes site, [Service] with ExecStart=/lab/notes/serve.sh --port 8080, and [Install] with WantedBy=multi-user.target.",
+]
+
+[[solutions]]
+why = "Write the three sections, then check the file."
+run = ['''
+cat > notes.service <<'END'
+[Unit]
+Description=Notes site
+
+[Service]
+ExecStart=/lab/notes/serve.sh --port 8080
+
+[Install]
+WantedBy=multi-user.target
+END
+''', "systemd-analyze verify ./notes.service"]
+
+[[not_solutions]]
+why = "This is a valid file that verify accepts, but it has no [Install] section."
+run = ['''
+cat > notes.service <<'END'
+[Unit]
+Description=Notes site
+
+[Service]
+ExecStart=/lab/notes/serve.sh --port 8080
+END
+''']
+expect_says = "nothing says when it belongs at boot"
+
+[[not_solutions]]
+why = "WantedBy in [Service] is ignored."
+run = ['''
+cat > notes.service <<'END'
+[Unit]
+Description=Notes site
+
+[Service]
+ExecStart=/lab/notes/serve.sh --port 8080
+WantedBy=multi-user.target
+END
+''']
+expect_says = "wrong section"
+
+[[not_solutions]]
+why = "A path relative to the current folder isn't allowed."
+run = ['''
+cat > notes.service <<'END'
+[Unit]
+Description=Notes site
+
+[Service]
+ExecStart=./serve.sh --port 8080
+
+[Install]
+WantedBy=multi-user.target
+END
+''']
+expect_says = "full path"
+
+[[not_solutions]]
+why = "The program would start without the port it was asked to use."
+run = ['''
+cat > notes.service <<'END'
+[Unit]
+Description=Notes site
+
+[Service]
+ExecStart=/lab/notes/serve.sh
+
+[Install]
+WantedBy=multi-user.target
+END
+''']
+expect_says = "told its port"
+
+[explain]
+what_changed = "There's now a unit file that says what the program is, how to run it, and which boot target wants it. It describes a service: nothing was started."
+bites = "A service doesn't start in the folder or with the settings of your shell. A program that works when you type it can still fail under systemd, so set WorkingDirectory= or Environment= when it needs them."

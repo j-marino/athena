@@ -1,0 +1,119 @@
+format = 1
+id = "ssh/changed-host-key"
+revision = 1
+title = "Deal with a server whose key changed"
+order = 60
+chapter = "trust"
+backend = "netlab"
+needs = ["ssh", "sshd", "ssh-keygen", "ip", "ss"]
+teaches = ["known_hosts", "ssh-keygen -R", "host key fingerprints"]
+goal = "ssh 10.26.0.2 hostname works with the server's new key on record. Your record of the other server stays."
+brief = """
+Run ssh 10.26.0.2 hostname and you'll get a loud warning: the server's key isn't the one you have on record.
+ssh is right to stop. It can mean someone is pretending to be the server, or that the server was rebuilt.
+Your admin wrote a note about it in ~/rebuild-notice.txt. Compare the fingerprint there with the one in the warning before you change anything.
+"""
+
+[setup]
+script = """
+chmod 700 servers servers/web
+ssh-keygen -q -t ed25519 -N '' -C old-web-host -f /tmp/old_host_key
+ssh-keygen -q -t ed25519 -N '' -C other-host -f /tmp/other_host_key
+ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
+mkdir -m 700 .ssh
+ssh-keygen -q -t ed25519 -N '' -f .ssh/id_ed25519
+cp .ssh/id_ed25519.pub servers/web/authorized_keys
+chmod 600 servers/web/authorized_keys
+printf '10.26.0.9 %s\\n' "$(cut -d' ' -f1,2 /tmp/other_host_key.pub)" > .ssh/known_hosts
+printf '10.26.0.2 %s\\n' "$(cut -d' ' -f1,2 /tmp/old_host_key.pub)" >> .ssh/known_hosts
+cut -d' ' -f2 /tmp/other_host_key.pub > servers/other-server-key.txt
+{
+  echo "We rebuilt web (10.26.0.2) on Tuesday, so its host key has changed."
+  echo "Its new fingerprint is:"
+  ssh-keygen -lf servers/web/host_key.pub | cut -d' ' -f2
+} > rebuild-notice.txt
+rm /tmp/old_host_key* /tmp/other_host_key*
+# Newer sshd locks out an address after a few failed logins, and failing is the point here.
+if /usr/sbin/sshd -t -f /lab/servers/web/sshd_config -o PerSourcePenalties=no 2>/dev/null; then
+  echo 'PerSourcePenalties no' >> /lab/servers/web/sshd_config
+fi
+"""
+boot = """
+lab_host web
+lab_wire laptop 10.26.0.1/24 web 10.26.0.2/24
+lab_service web web /usr/sbin/sshd -D -e -f /lab/servers/web/sshd_config
+lab_wait_port web 22
+"""
+
+[[setup.files]]
+path = "servers/web/sshd_config"
+text = """
+Port 22
+HostKey /lab/servers/web/host_key
+AuthorizedKeysFile /lab/servers/web/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+# StrictHostKeyChecking=yes means this passes only if the record itself is right.
+[[checks]]
+type = "live.script"
+script = "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=2 10.26.0.2 hostname 2>/dev/null"
+output = "web"
+
+[[checks]]
+type = "live.script"
+script = '''grep -qF "$(cat ~/servers/other-server-key.txt)" ~/.ssh/known_hosts'''
+
+[[feedback]]
+when = { type = "live.script", script = '''! grep -qF "$(cat ~/servers/other-server-key.txt)" ~/.ssh/known_hosts''' }
+says = "Your record of the other server at 10.26.0.9 is gone too. Next time you connect there, you'd have nothing to compare it with. Remove only the one server's line."
+
+[[feedback]]
+when = { type = "live.script", script = '''! ssh-keygen -F 10.26.0.2 >/dev/null''' }
+says = "The old record is gone. Now connect once and accept the new key, after checking its fingerprint matches the note."
+
+[hints]
+steps = [
+  "ssh keeps a record of every server's key in ~/.ssh/known_hosts. Once you've checked the change is real, one line there is out of date.",
+  "The warning tells you which line of the file is out of date. To remove a server's line safely, look at -R in man ssh-keygen.",
+  "ssh-keygen -R 10.26.0.2, then ssh 10.26.0.2 hostname, compare the fingerprint with the note, and answer yes.",
+]
+
+[[solutions]]
+why = "Remove the old record, then let ssh record the new key on the next login."
+run = [
+  "ssh-keygen -R 10.26.0.2",
+  "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new 10.26.0.2 hostname",
+]
+
+[[solutions]]
+why = "Remove the old record, then fetch the new key yourself."
+run = [
+  "ssh-keygen -R 10.26.0.2",
+  "ssh-keyscan -q 10.26.0.2 >> ~/.ssh/known_hosts",
+]
+
+[[not_solutions]]
+why = "Deleting the whole file forgets every server."
+run = [
+  "rm ~/.ssh/known_hosts",
+  "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new 10.26.0.2 hostname",
+]
+expect_says = "Your record of the other server"
+
+[[not_solutions]]
+why = "This logs in once and fixes nothing: the warning is back next time."
+run = ["ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null 10.26.0.2 hostname"]
+
+[[not_solutions]]
+why = "Removing the record is half of it."
+run = ["ssh-keygen -R 10.26.0.2"]
+expect_says = "The old record is gone"
+
+[explain]
+what_changed = "known_hosts now holds web's new key, and only that line changed. ssh will warn you again if the key ever changes after this."
+bites = "This warning is the one time ssh may be telling you about a real attack, and removing the line makes the warning go away either way. Find out why the key changed first, from someone you trust and not through the same connection."

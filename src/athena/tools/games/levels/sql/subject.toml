@@ -1,0 +1,9 @@
+title = "SQL"
+order = 70
+about = "Answer questions and repair data in a real SQLite database."
+note = "These levels use python3 -m sqlite3 shop.db \"SQL\", which needs Python 3.12 or newer. It runs one statement, saves any change straight away, and prints rows as Python tuples, so a count of 12 shows as (12,). With no statement, python3 -m sqlite3 shop.db opens a prompt. If you have the sqlite3 program, sqlite3 shop.db works on the same file."
+
+[install]
+Fedora = "sudo dnf install python3 sqlite"
+Debian-or-Ubuntu = "sudo apt install python3 sqlite3"
+Arch = "sudo pacman -S python sqlite"

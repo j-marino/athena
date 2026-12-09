@@ -1,0 +1,9 @@
+title = "systemd unit files"
+order = 90
+about = "Write and fix the unit files that tell systemd what to run and when. No service runs in these levels."
+note = "These levels teach writing unit files, not running services. Nothing is ever started here, and systemctl start, systemctl status and journalctl don't work in the sandbox. Athena checks your files with systemd-analyze and systemctl --root. Your real units are never touched."
+
+[install]
+Fedora = "sudo dnf install systemd"
+Debian-or-Ubuntu = "sudo apt install systemd"
+Arch = "sudo pacman -S systemd"

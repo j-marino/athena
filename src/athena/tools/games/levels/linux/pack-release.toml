@@ -1,0 +1,93 @@
+format = 1
+id = "linux/pack-release"
+revision = 1
+title = "Pack a folder without its logs, and take one file back"
+order = 130
+chapter = "everyday"
+needs = ["tar", "gzip"]
+teaches = ["tar -c", "tar --exclude", "tar -x one file"]
+goal = "app.tar.gz holds app without any .log file, and restore/app/conf/site.ini is the only file taken back out."
+brief = """
+You're shipping the app folder to another machine, and its logs are too big and shouldn't leave. Pack it
+as app.tar.gz, with names that start with app/ so that it unpacks into a folder of its own. Then prove that
+the archive works by taking out just app/conf/site.ini, into a new folder called restore.
+"""
+
+[setup]
+cwd = "work"
+script = '''
+mkdir -p work/app/conf work/app/src work/app/logs
+cd work
+echo 'name=shop' > app/conf/site.ini
+echo 'max=10' > app/conf/limits.ini
+echo 'print("hello")' > app/src/main.py
+echo 'started' > app/logs/today.log
+echo 'started long ago' > app/logs/2025.log
+echo 'oops' > app/debug.log
+echo 'python3 src/main.py' > app/run.sh
+'''
+
+[[checks]]
+type = "script"
+output = '''
+app/conf/limits.ini
+app/conf/site.ini
+app/run.sh
+app/src/main.py
+'''
+script = '''tar -tzf /lab/work/app.tar.gz | sed 's|^\./||' | grep -v '/$' | LC_ALL=C sort'''
+
+[[checks]]
+type = "file.equals"
+path = "work/restore/app/conf/site.ini"
+text = "name=shop"
+
+[[checks]]
+type = "script"
+script = '''[ "$(find /lab/work/restore -type f | wc -l)" = 1 ]'''
+
+[[feedback]]
+when = { type = "script", script = '''tar -tzf /lab/work/app.tar.gz 2>/dev/null | grep -q '\.log$' ''' }
+says = "The archive still has .log files. GNU tar only applies --exclude to names that come after it, so put it before app. Then pack again."
+
+[[feedback]]
+when = { type = "script", script = '''tar -tzf /lab/work/app.tar.gz 2>/dev/null | sed 's|^\./||' | grep -v '^app\(/\|$\)' | grep -q .''' }
+says = "Some names in the archive don't start with app/. Run tar from the folder that holds app, and name it as just app. A full path would store lab/work/ in the names too."
+
+[[feedback]]
+when = { type = "script", script = '''[ "$(find /lab/work/restore -type f 2>/dev/null | wc -l)" -gt 1 ]''' }
+says = "restore has more than one file, so everything was unpacked. Name the one file you want at the end of the tar command, and empty restore first."
+
+[hints]
+steps = [
+  "tar has one letter for each job: c creates an archive, t lists one, x extracts. z means gzip, and f names the archive file.",
+  "--exclude='*.log' goes before the folder name. To extract into another folder, it must exist and you name it with -C. Name a path at the end to extract only that.",
+  "tar -czf app.tar.gz --exclude='*.log' app, then mkdir restore, then tar -xzf app.tar.gz -C restore app/conf/site.ini",
+]
+
+[[solutions]]
+why = "Leave the logs out with --exclude, then name one path to extract."
+run = ["tar -czf app.tar.gz --exclude='*.log' app", "tar -tzf app.tar.gz", "mkdir restore", "tar -xzf app.tar.gz -C restore app/conf/site.ini"]
+
+[[solutions]]
+why = "Let find choose the files and give tar the list. -T - reads that list from the pipe."
+run = ["find app -type f ! -name '*.log' | tar -czf app.tar.gz -T -", "mkdir restore", "tar -xzf app.tar.gz -C restore app/conf/site.ini"]
+
+[[not_solutions]]
+why = "--exclude has no effect after the folder name."
+run = ["tar -czf app.tar.gz app --exclude='*.log'", "mkdir restore", "tar -xzf app.tar.gz -C restore app/conf/site.ini"]
+expect_says = "still has .log files"
+
+[[not_solutions]]
+why = "Packing from inside the folder leaves app/ out of the names."
+run = ["tar -czf app.tar.gz --exclude='*.log' -C app .", "mkdir restore", "tar -xzf app.tar.gz -C restore ./conf/site.ini"]
+expect_says = "don't start with app/"
+
+[[not_solutions]]
+why = "This extracts everything, and not just the one file."
+run = ["tar -czf app.tar.gz --exclude='*.log' app", "mkdir restore", "tar -xzf app.tar.gz -C restore"]
+expect_says = "more than one file"
+
+[explain]
+what_changed = "app.tar.gz holds the app without its logs. restore has one file, so you know that the archive can give it back."
+bites = "Unpacking replaces files with the same name without asking. Run tar -tzf first on an archive from someone else, and use -C so it goes in a folder of its own."

@@ -1,19 +1,41 @@
 """Every shipped level is played for real: doing nothing fails, and each solution solves it."""
 
+import re
+
 import pytest
 
 from athena.core import sandbox
 from athena.core.sanitize import sanitize
-from athena.tools.games import levels, verify
+from athena.tools.games import levels, netlab, verify
 
 LEVELS = levels.all_levels()
 needs_sandbox = pytest.mark.skipif(not sandbox.available(), reason="needs bubblewrap")
 IDS = [level.id for level in LEVELS]
 
 
-def test_there_are_the_first_eight_git_levels():
-    assert len([level for level in LEVELS if level.subject == "git"]) >= 8
+def test_each_subject_has_a_title_and_install_commands_for_each_system():
     assert len(set(IDS)) == len(IDS)
+    subjects = levels.subjects()
+    assert {level.subject for level in LEVELS} == {item.name for item in subjects}
+    for subject in subjects:
+        assert subject.about, subject.name
+        assert set(subject.install) >= {"Fedora", "Debian-or-Ubuntu", "Arch"}, subject.name
+
+
+HYPE = re.compile(
+    r"\b(awesome|amazing|great job|well done|congratulations|powerful|easy|simply)\b", re.I
+)
+
+
+@pytest.mark.parametrize("level", LEVELS, ids=IDS)
+def test_text_has_no_praise_or_hype(level):
+    for text in (level.title, level.goal, level.what_changed, *level.hints):
+        assert not HYPE.search(text), text
+
+
+@pytest.mark.parametrize("level", LEVELS, ids=IDS)
+def test_a_level_shows_a_wrong_way_too(level):
+    assert level.not_solutions, level.id
 
 
 @pytest.mark.parametrize("level", LEVELS, ids=IDS)
@@ -32,23 +54,16 @@ def test_text_is_clean_and_helps(level):
 @needs_sandbox
 @pytest.mark.parametrize("level", LEVELS, ids=IDS)
 def test_the_level_really_works(level, tmp_path):
+    missing = levels.missing_programs(level)
+    if missing:
+        pytest.skip(f"needs {', '.join(missing)}")
+    if level.backend == "netlab" and not netlab.available():
+        pytest.skip("needs a user namespace inside the sandbox")
     assert verify.problems(level, tmp_path) == []
 
 
 @pytest.mark.parametrize("level", LEVELS, ids=IDS)
 def test_the_flags_in_its_solutions_are_explained(level):
-    allowed = {
-        "git --allow-empty",
-        "git -q",
-        "git --format",
-        "git -g",
-        "git --worktree",
-        "git --staged",
-        "grep -v",
-        "head -1",
-        "cut -d",
-        "cut -f1",
-        "git -qm",
-        "GIT_SEQUENCE_EDITOR=sed -i '/debug password/d' -i",
-    }
+    # What the flag finder can't read as a flag: a word it isn't sure of, not a missing note.
+    allowed = {"git -q", "GIT_SEQUENCE_EDITOR=sed -i '/debug password/d' -i"}
     assert verify.unexplained_flags(level) - allowed == set()

@@ -1,0 +1,100 @@
+format = 1
+id = "sql/remove-duplicates"
+revision = 1
+title = "Remove duplicates, and stop them coming back"
+order = 80
+chapter = "upkeep"
+needs = ["python3"]
+teaches = ["DELETE", "GROUP BY", "UNIQUE"]
+goal = "Keep only the oldest row (lowest id) for each email in subscribers, then add a UNIQUE index on email."
+brief = """
+A signup form bug let people join the mailing list more than once, so they get every email several times. shop.db has
+a table called subscribers, with the columns id, email and joined. Keep each person's oldest row, because it has their real join date.
+Use python3 -m sqlite3 shop.db "SQL", or sqlite3 shop.db if you have it. The database is in the folder shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import sqlite3
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE subscribers (id INTEGER PRIMARY KEY, email TEXT, joined TEXT)")
+rows = [
+    ("ana@mail.example", "2024-01-03"), ("bram@mail.example", "2024-01-09"),
+    ("ana@mail.example", "2025-06-11"), ("chen@mail.example", "2024-02-14"),
+    ("dita@mail.example", "2024-03-01"), ("chen@mail.example", "2025-06-11"),
+    ("emeka@mail.example", "2024-04-20"), ("ana@mail.example", "2025-06-12"),
+    ("farah@mail.example", "2024-05-05"), ("bram@mail.example", "2025-06-13"),
+    ("goran@mail.example", "2024-05-30"),
+]
+db.executemany("INSERT INTO subscribers (email, joined) VALUES (?, ?)", rows)
+db.commit()
+'
+'''
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT id FROM subscribers ORDER BY id"
+output = "1\n2\n4\n5\n7\n9\n11"
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT ii.name FROM pragma_index_list('subscribers') il JOIN pragma_index_info(il.name) ii WHERE il.\"unique\" = 1"
+output = "email"
+
+[[feedback]]
+says = "Some people have gone from the list altogether. Deleting every row that has a duplicate takes the one to keep as well. Reset the level to get them back."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'lost' WHERE (SELECT COUNT(DISTINCT email) FROM subscribers) < 7", contains = "lost" }
+
+[[feedback]]
+says = "That kept the newest rows, and those have the wrong join date. Keep the lowest id for each email. Reset the level and try again."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'newest' WHERE EXISTS (SELECT 1 FROM subscribers WHERE id = 8) AND NOT EXISTS (SELECT 1 FROM subscribers WHERE id = 1)", contains = "newest" }
+
+[[feedback]]
+says = "The duplicates are gone, but nothing stops the same bug adding them again. The database can refuse them, if you tell it each email must be unique."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'clean' WHERE (SELECT COUNT(*) FROM subscribers) = 7", contains = "clean" }
+unless = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'has' FROM pragma_index_list('subscribers') WHERE \"unique\" = 1", contains = "has" }
+
+[hints]
+steps = [
+  "First see the problem: SELECT email, COUNT(*) FROM subscribers GROUP BY email HAVING COUNT(*) > 1. A unique index can't be made until these are gone.",
+  "SELECT MIN(id) FROM subscribers GROUP BY email gives the id of each row to keep. Delete all the others, using NOT IN. Then look at CREATE UNIQUE INDEX.",
+  "DELETE FROM subscribers WHERE id NOT IN (SELECT MIN(id) FROM subscribers GROUP BY email), and then CREATE UNIQUE INDEX one_email ON subscribers (email)",
+]
+
+[[solutions]]
+why = "Work out the ids to keep, and delete the rest."
+run = [
+  '''python3 -m sqlite3 shop.db "DELETE FROM subscribers WHERE id NOT IN (SELECT MIN(id) FROM subscribers GROUP BY email)"''',
+  '''python3 -m sqlite3 shop.db "CREATE UNIQUE INDEX one_email ON subscribers (email)"''',
+]
+
+[[solutions]]
+why = "Delete any row that has an older row with the same email."
+run = [
+  '''python3 -m sqlite3 shop.db "DELETE FROM subscribers WHERE EXISTS (SELECT 1 FROM subscribers older WHERE older.email = subscribers.email AND older.id < subscribers.id)"''',
+  '''python3 -m sqlite3 shop.db "CREATE UNIQUE INDEX one_email ON subscribers (email)"''',
+]
+
+[[not_solutions]]
+why = "This deletes every copy of a duplicated email, including the one to keep."
+run = ['''python3 -m sqlite3 shop.db "DELETE FROM subscribers WHERE email IN (SELECT email FROM subscribers GROUP BY email HAVING COUNT(*) > 1)"''']
+expect_says = "gone from the list"
+
+[[not_solutions]]
+why = "MAX keeps the latest row, with the wrong join date."
+run = ['''python3 -m sqlite3 shop.db "DELETE FROM subscribers WHERE id NOT IN (SELECT MAX(id) FROM subscribers GROUP BY email)"''']
+expect_says = "kept the newest"
+
+[[not_solutions]]
+why = "Clean data with no rule gets dirty again."
+run = ['''python3 -m sqlite3 shop.db "DELETE FROM subscribers WHERE id NOT IN (SELECT MIN(id) FROM subscribers GROUP BY email)"''']
+expect_says = "nothing stops"
+
+[explain]
+what_changed = "Each email now has one row, its oldest. The unique index makes the database refuse a second row with the same email."
+bites = "A unique index compares exactly, so Ana@mail.example and ana@mail.example both get in. For emails, use ON subscribers (email COLLATE NOCASE). The form must also cope with the refusal, or signups will show an error."
