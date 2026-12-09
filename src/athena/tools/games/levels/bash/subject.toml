@@ -1,0 +1,9 @@
+title = "Bash scripting"
+order = 40
+about = "Fix real shell scripts so they cope with odd names, failures and bad input."
+note = "You edit a script, and Athena runs it on test files you don't see. So it has to work in general, not only on the examples. nano is the usual editor, and any other you have works too."
+
+[install]
+Fedora = "sudo dnf install bash"
+Debian-or-Ubuntu = "sudo apt install bash"
+Arch = "sudo pacman -S bash"

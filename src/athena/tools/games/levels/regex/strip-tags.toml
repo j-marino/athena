@@ -1,0 +1,71 @@
+format = 1
+id = "regex/strip-tags"
+revision = 1
+title = "Strip HTML tags without eating the text"
+order = 50
+chapter = "sed"
+needs = ["sed"]
+teaches = ["sed s///g", "greedy matching", "[^>]"]
+goal = "text.txt is page.html with every tag removed and all of the words kept."
+brief = """
+The shop's opening hours need to go in a plain text email, and all you have is a saved copy of the page,
+page.html. Take the tags out and leave everything else as it is, including blank lines. Each tag is
+complete on one line here. Save the result as text.txt.
+"""
+
+[[setup.files]]
+path = "page.html"
+text = """
+<h1>The <em>Corner</em> Shop</h1>
+<p>Open <b>Monday</b> to <b>Friday</b>, 9 till 5.</p>
+<p class="note">Closed on <i>public holidays</i>.</p>
+<a href="/map.html">Find us</a> or <a href="/call.html">call us</a>
+"""
+
+[[checks]]
+type = "file.equals"
+path = "text.txt"
+text = """
+The Corner Shop
+Open Monday to Friday, 9 till 5.
+Closed on public holidays.
+Find us or call us
+"""
+
+[[feedback]]
+when = { type = "file.exists", path = "text.txt" }
+unless = { type = "file.contains", path = "text.txt", text = "Monday" }
+says = "The words went too. * takes as much as it can, so <.*> runs from the first < on a line to the last >. Ask for characters that aren't > instead."
+
+[[feedback]]
+when = { type = "file.contains", path = "text.txt", text = "<" }
+says = "Some tags are left. Without g at the end, s/// only changes the first match on each line."
+
+[hints]
+steps = [
+  "A tag starts with < and runs to the next >. The trouble is that .* doesn't stop at the next one. It carries on to the last one it can find.",
+  "[^>] means any character except >. So [^>]* can't run past the end of a tag. sed's s/old/new/g replaces every match on a line.",
+  "sed 's/<[^>]*>//g' page.html > text.txt",
+]
+
+[[solutions]]
+why = "Say exactly where a tag can end, so that the match can't run on."
+run = ["sed 's/<[^>]*>//g' page.html > text.txt"]
+
+[[solutions]]
+why = "The same pattern in awk: gsub replaces every match on a line."
+run = ["awk '{ gsub(/<[^>]*>/, \"\"); print }' page.html > text.txt"]
+
+[[not_solutions]]
+why = ".* is greedy, so it takes the text between the tags as well."
+run = ["sed 's/<.*>//g' page.html > text.txt"]
+expect_says = "takes as much as it can"
+
+[[not_solutions]]
+why = "Without g, it only removes the first tag on each line."
+run = ["sed 's/<[^>]*>//' page.html > text.txt"]
+expect_says = "Without g"
+
+[explain]
+what_changed = "text.txt has the words of the page with no tags. page.html is the same as before."
+bites = "This only suits simple pages. A pattern can't really read HTML: tags split over lines, comments, or text like a < b > c all come out wrong. For real pages, use an HTML parser."

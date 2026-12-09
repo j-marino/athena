@@ -1,0 +1,9 @@
+title = "Security basics"
+order = 80
+about = "Everyday defensive habits: find leaked secrets, check downloads, read certificates and lock down files."
+note = "Everything here is about protecting your own work. All keys, secrets and certificates are made up for the level, on the spot."
+
+[install]
+Fedora = "sudo dnf install git openssl gnupg2"
+Debian-or-Ubuntu = "sudo apt install git openssl gnupg"
+Arch = "sudo pacman -S git openssl gnupg"

@@ -1,0 +1,105 @@
+format = 1
+id = "git/fetch-first"
+revision = 1
+title = "See what's new without changing your branch"
+order = 260
+chapter = "sharing"
+needs = ["git"]
+teaches = ["fetch", "log main..origin/main"]
+goal = "Download what's new from the remote, but leave your main where it is. Then say how many new commits there are: game answer NUMBER"
+brief = """
+Your teammates have pushed while you were away, and you've got unfinished work in notes.txt. Before you
+bring anything into your branch, you want to read what they did. The remote is shop.git, and your clone
+is the folder called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+git init -q --bare shop.git
+git clone -q shop.git shop
+cd shop
+echo 'The Corner Shop' > name.txt
+echo 'first notes' > notes.txt
+git add .
+git commit -qm 'Add shop name'
+git push -q origin main
+cd ..
+git clone -q shop.git other
+cd other
+# Random, so the number has to be found.
+new=$((RANDOM % 5 + 3))
+for n in $(seq 1 "$new"); do
+  echo "Change $n" > "change$n.txt"
+  git add .
+  GIT_AUTHOR_NAME=Priya GIT_AUTHOR_EMAIL=priya@example.invalid \\
+  GIT_COMMITTER_NAME=Priya GIT_COMMITTER_EMAIL=priya@example.invalid \\
+  git commit -qm "Priya's change $n"
+done
+git push -q origin main
+cd ..
+rm -rf other
+echo "$new" > "$ATHENA_SECRET/answer"
+cd shop
+echo 'unfinished idea' >> notes.txt
+"""
+
+[[checks]]
+type = "script"
+script = '[ "$(git -C /lab/shop rev-parse refs/remotes/origin/main)" = "$(git -C /lab/shop.git rev-parse refs/heads/main)" ]'
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Add shop name"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/main"
+count = 1
+
+[[checks]]
+type = "file.contains"
+path = "shop/notes.txt"
+text = "unfinished idea"
+
+[[checks]]
+type = "answer"
+
+[[feedback]]
+when = { type = "not", check = { type = "git.commit_count", repo = "shop", ref = "refs/heads/main", count = 1 } }
+says = "main moved. That's what git pull does: it fetches, then brings the commits into your branch. git reset --hard would risk your notes, so use game reset, then try fetching on its own."
+
+[[feedback]]
+when = { type = "not", check = { type = "file.contains", path = "shop/notes.txt", text = "unfinished idea" } }
+says = "Your unfinished line isn't in notes.txt any more. Fetching wouldn't touch it. Use game reset to get it back."
+
+[hints]
+steps = [
+  "Getting new commits and bringing them into your branch are two separate steps. git pull does both. You only want the first.",
+  "git fetch updates origin/main, your record of the remote's main. Your own main doesn't move. Two dots in git log mean 'in this one but not that one'.",
+  "git fetch, then git log --oneline main..origin/main to read them, then game answer with how many there are.",
+]
+
+[[solutions]]
+why = "Fetch, then count the commits on origin/main that aren't on main."
+run = ["git fetch", '''game answer "$(git rev-list --count main..origin/main)"''']
+
+[[solutions]]
+why = "The same, listing them with git log so that you can read them too."
+run = ["git remote update", '''game answer "$(git log --oneline main..origin/main | wc -l)"''']
+
+[[not_solutions]]
+why = "git pull fetches and then moves your branch as well."
+run = ["git pull", '''game answer "$(git rev-list --count ORIG_HEAD..main)"''']
+expect_says = "main moved"
+
+[[not_solutions]]
+why = "Without fetching, your clone doesn't know about anything new."
+run = ['''game answer "$(git rev-list --count main..origin/main)"''']
+
+[explain]
+what_changed = "origin/main now matches the remote, and you can read those commits. Your main and your notes didn't change."
+bites = "origin/main is only as fresh as your last fetch. If it shows nothing new, that may just mean you haven't fetched lately."

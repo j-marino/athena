@@ -1,0 +1,60 @@
+format = 1
+id = "sql/null-trap"
+revision = 1
+title = "Count the rows that have no value"
+order = 20
+chapter = "reading"
+needs = ["python3"]
+teaches = ["NULL", "IS NOT"]
+goal = "Say how many orders were not cancelled, with: game answer NUMBER"
+brief = """
+Finance wants the number of orders that were not cancelled. shop.db has a table called orders, with the columns
+id, customer and status. Orders from the old till have no status at all, and they weren't cancelled, so they count.
+Ask with: python3 -m sqlite3 shop.db "SELECT ...", or sqlite3 shop.db if you have it. The database is in the folder shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import random, sqlite3, sys
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, status TEXT)")
+rows = []
+for _ in range(random.randint(150, 250)):
+    rows.append((random.choice(["Ana", "Bram", "Chen", "Dita"]), random.choice(["paid", "sent", "cancelled"])))
+for _ in range(random.randint(20, 60)):
+    rows.append((random.choice(["Ana", "Bram", "Chen", "Dita"]), None))
+random.shuffle(rows)
+db.executemany("INSERT INTO orders (customer, status) VALUES (?, ?)", rows)
+db.commit()
+open(sys.argv[1], "w").write(str(sum(1 for _, status in rows if status != "cancelled")))
+' "$ATHENA_SECRET/answer"
+'''
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "An empty value in SQL is NULL, which means unknown. Comparing unknown with anything gives unknown, not true, so != 'cancelled' leaves those rows out.",
+  "Compare these two counts: WHERE status != 'cancelled', and WHERE status IS NULL. SQL's IS and IS NOT treat NULL as a value you can test for.",
+  "SELECT COUNT(*) FROM orders WHERE status IS NOT 'cancelled'. Or use: WHERE status != 'cancelled' OR status IS NULL",
+]
+
+[[solutions]]
+why = "In SQLite, IS NOT works with any value, and treats NULL as just another value."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM orders WHERE status IS NOT 'cancelled'" | tr -d '(),')"''']
+
+[[solutions]]
+why = "This form works in every database: say that you want the NULLs too."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM orders WHERE status != 'cancelled' OR status IS NULL" | tr -d '(),')"''']
+
+[[not_solutions]]
+why = "!= quietly leaves out every row with no status."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM orders WHERE status != 'cancelled'" | tr -d '(),')"''']
+
+[explain]
+what_changed = "Nothing in the database changed. You counted the rows with no status as well."
+bites = "Plain IS NOT with a value is a SQLite habit, and other databases spell it differently, such as IS DISTINCT FROM. The OR status IS NULL form works everywhere."

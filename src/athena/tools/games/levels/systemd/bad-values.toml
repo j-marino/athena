@@ -1,0 +1,131 @@
+format = 1
+id = "systemd/bad-values"
+revision = 1
+title = "Fix what verify complains about"
+order = 10
+chapter = "units"
+needs = ["systemd-analyze", "systemctl"]
+teaches = ["systemd-analyze verify", "ignored settings"]
+goal = "systemd-analyze verify prints nothing for report.service, and each setting does what its comment says."
+brief = """
+Someone wrote this unit file for a nightly sales report in a hurry. systemd skips a setting it can't
+read and carries on, so these mistakes wouldn't stop the job, they'd just change how it behaves.
+Nothing runs here: you are only fixing the file. It's report.service, in the folder called report.
+"""
+
+[setup]
+cwd = "report"
+script = """
+chmod +x report/build.sh
+"""
+
+[[setup.files]]
+path = "report/build.sh"
+text = "#!/bin/sh\necho 'This would build the sales report.'\n"
+
+[[setup.files]]
+path = "report/report.service"
+text = """
+[Unit]
+Description=Build the nightly sales report
+
+[Service]
+# Run once, then exit.
+Type=one-shot
+ExecStart=/lab/report/build.sh
+# Give up if it takes more than ten minutes.
+TimeoutStartSec=ten minutes
+# Tell the program where to save the report.
+Enviroment=REPORT_DIR=/lab/report/out
+"""
+
+[[checks]]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/report/report.service"]
+output = ""
+
+[[checks]]
+type = "script"
+script = '''
+f=/lab/report/report.service
+n() { sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$f"; }
+v() { n | grep "^$1=" | tail -1 | cut -d= -f2- | tr -d '"'; }
+[ "$(v Type)" = oneshot ] || exit 1
+span=$(systemd-analyze timespan "$(v TimeoutStartSec)" 2>/dev/null | awk '/Human:/ {print $2}')
+[ "$span" = 10min ] || exit 1
+n | grep -Eq '^Environment=.*REPORT_DIR=/lab/report/out/?("|[[:space:]]|$)'
+'''
+
+[[feedback]]
+says = "A number with no unit means seconds, so that timeout is ten seconds, not ten minutes."
+[feedback.when]
+type = "script"
+script = '''
+f=/lab/report/report.service
+t=$(sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$f" | grep '^TimeoutStartSec=' | tail -1 | cut -d= -f2-)
+[ "$t" != "ten minutes" ] && [ "$(systemd-analyze timespan "$t" 2>/dev/null | awk '/Human:/ {print $2}')" = 10s ]
+'''
+
+[[feedback]]
+says = "verify is quiet now, but a setting is missing or doesn't match its comment. Deleting a line stops the complaint and brings back the default, which isn't what was wanted."
+[feedback.when]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/report/report.service"]
+output = ""
+
+[[feedback]]
+says = "Better, but verify still has something to say. It exits with 0 even when it complains, so go by what it prints, not its exit code."
+[feedback.when]
+type = "script"
+script = '''
+f=/lab/report/report.service
+! grep -q 'Type=one-shot' "$f" || ! grep -q 'TimeoutStartSec=ten minutes' "$f" || ! grep -q 'Enviroment=' "$f"
+'''
+
+[hints]
+steps = [
+  "verify prints one line for each thing it couldn't read, with the line number. Compare each one with the comment above it.",
+  "man systemd.service lists the values Type= takes. A time span can be written like 10min. The third mistake is a spelling slip in the name of the setting, not its value.",
+  "Run systemd-analyze verify ./report.service, then edit the file so it has Type=oneshot, TimeoutStartSec=10min and Environment=REPORT_DIR=/lab/report/out. Run verify again.",
+]
+
+[[solutions]]
+why = "Correct the three lines in place."
+run = [
+  "sed -i -e 's/^Type=one-shot/Type=oneshot/' -e 's/^TimeoutStartSec=.*/TimeoutStartSec=10min/' -e 's/^Enviroment=/Environment=/' report.service",
+  "systemd-analyze verify ./report.service",
+]
+
+[[solutions]]
+why = "Write the file again. 600 is the same time span as 10min, because a bare number means seconds."
+run = ['''
+cat > report.service <<'END'
+[Unit]
+Description=Build the nightly sales report
+
+[Service]
+Type=oneshot
+ExecStart=/lab/report/build.sh
+TimeoutStartSec=600
+Environment="REPORT_DIR=/lab/report/out"
+END
+''']
+
+[[not_solutions]]
+why = "Deleting the bad lines makes verify quiet, and loses what they were for."
+run = ["sed -i -e '/^Type=/d' -e '/^TimeoutStartSec=/d' -e '/^Enviroment=/d' report.service"]
+expect_says = "brings back the default"
+
+[[not_solutions]]
+why = "Fixing one line leaves two more complaints."
+run = ["sed -i 's/^Type=one-shot/Type=oneshot/' report.service"]
+expect_says = "still has something to say"
+
+[[not_solutions]]
+why = "A bare 10 reads as seconds."
+run = ["sed -i -e 's/^Type=one-shot/Type=oneshot/' -e 's/^TimeoutStartSec=.*/TimeoutStartSec=10/' -e 's/^Enviroment=/Environment=/' report.service"]
+expect_says = "means seconds"
+
+[explain]
+what_changed = "All three settings can now be read by systemd, so they would take effect. Before, each was skipped and the default was used in its place."
+bites = "verify exits with 0 after these complaints, so a script that only tests its exit code misses them. Look at what it prints."

@@ -1,0 +1,106 @@
+format = 1
+id = "git/revert-pushed"
+revision = 1
+title = "Undo a commit that's already pushed"
+order = 280
+chapter = "sharing"
+needs = ["git"]
+teaches = ["revert"]
+goal = "On shop.git, main should undo the change made by 'Raise all prices'. Every commit that was pushed stays in the history, and the delivery page stays."
+brief = """
+'Raise all prices' went out this morning, and it was a mistake. There's a good commit after it, and your
+team has already pulled both. If you remove a commit from shared history, everyone else's copy stops
+matching. So you need a change that undoes it, moving forward. The remote is shop.git, and your clone is
+the folder called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+git init -q --bare shop.git
+git clone -q shop.git shop
+cd shop
+printf 'soup 4\\npie 5\\n' > prices.txt
+git add prices.txt
+git commit -qm 'Add price list'
+printf 'soup 40\\npie 50\\n' > prices.txt
+git commit -qam 'Raise all prices'
+echo 'We deliver' > delivery.txt
+git add delivery.txt
+git commit -qm 'Add delivery page'
+git push -q origin main
+git rev-parse HEAD > "$ATHENA_SECRET/before"
+"""
+
+[[checks]]
+type = "script"
+script = 'git -C /lab/shop.git merge-base --is-ancestor "$(cat /athena-secret/before)" refs/heads/main'
+
+[[checks]]
+type = "git.file_at"
+repo = "shop.git"
+ref = "refs/heads/main"
+path = "prices.txt"
+contains = "soup 4\npie 5"
+
+[[checks]]
+type = "not"
+check = { type = "git.file_at", repo = "shop.git", ref = "refs/heads/main", path = "prices.txt", contains = "soup 40" }
+
+[[checks]]
+type = "git.file_at"
+repo = "shop.git"
+ref = "refs/heads/main"
+path = "delivery.txt"
+contains = "We deliver"
+
+[[feedback]]
+when = { type = "not", check = { type = "script", script = 'git -C /lab/shop.git merge-base --is-ancestor "$(cat /athena-secret/before)" refs/heads/main' } }
+says = "The remote's history was rewritten: what your team already pulled isn't on main now. A force push does that. Use game reset, and undo it with a new commit."
+
+[[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "refs/heads/main", path = "prices.txt", contains = "soup 4\npie 5" }
+unless = { type = "git.file_at", repo = "shop.git", ref = "refs/heads/main", path = "prices.txt", contains = "soup 4\npie 5" }
+says = "Your main has the old prices back, but the remote doesn't yet, so push it."
+
+[hints]
+steps = [
+  "Don't remove the mistake. Add a new commit that does the opposite. History then shows the mistake and its fix.",
+  "git revert takes a commit and makes a new one that undoes it. git log --oneline finds the one you want.",
+  "git revert HEAD~1, then git push",
+]
+
+[[solutions]]
+why = "Make a new commit that does the opposite of the bad one, then push."
+run = ["git revert --no-edit HEAD~1", "git push"]
+
+[[solutions]]
+why = "By hand: bring back the old file and commit it. The result is the same, but revert's message says what it undid."
+run = [
+  "git restore --source=HEAD~2 prices.txt",
+  "git commit -am 'Put the old prices back'",
+  "git push",
+]
+
+[[not_solutions]]
+why = "Removing the commit and force pushing is what the goal rules out, and it also drops the delivery page."
+run = ["git reset --hard HEAD~2", "git push --force"]
+expect_says = "history was rewritten"
+
+[[not_solutions]]
+why = "This keeps the delivery page, but it's still rewriting what people have pulled."
+run = [
+  '''export GIT_SEQUENCE_EDITOR="sed -i '/Raise all prices/d'"''',
+  "git rebase -i HEAD~2",
+  "git push --force",
+]
+expect_says = "history was rewritten"
+
+[[not_solutions]]
+why = "The revert has only happened on your machine."
+run = ["git revert --no-edit HEAD~1"]
+expect_says = "so push it"
+
+[explain]
+what_changed = "main has one more commit, which undoes the price rise. The mistake is still in the history, along with what fixed it."
+bites = "Reverting a merge commit needs -m, and it's harder to bring that work back later. Read the git revert manual before you try it."

@@ -1,0 +1,76 @@
+format = 1
+id = "git/search-commits"
+revision = 1
+title = "Search the commit messages"
+order = 160
+chapter = "search"
+needs = ["git"]
+teaches = ["log --grep", "log --author"]
+goal = "Count the commits by Priya with the word refund in their message, in capitals or not. Say it with: game answer NUMBER"
+brief = """
+Support is asking how much work has gone into refunds lately, and Priya has done most of it. There are
+too many commits to read one by one, and people write Refund and refund both ways. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+pick() { shift $((RANDOM % $#)); picked=$1; }
+lower() { pick 'Fix refund rounding' 'Log each refund' 'Speed up the refund page'; }
+upper() { pick 'Refund emails say who approved them' 'Refund button is bigger' 'Refunds show on the receipt'; }
+plain() { pick 'Tidy the footer' 'Update opening hours' 'Fix a typo on the home page' 'Add a new photo'; }
+commit_as() {
+  GIT_AUTHOR_NAME="$1" GIT_AUTHOR_EMAIL="$1@example.invalid" \\
+  GIT_COMMITTER_NAME="$1" GIT_COMMITTER_EMAIL="$1@example.invalid" \\
+  git commit -q --allow-empty -m "$2"
+}
+# Random, so the number has to be found. Priya always has at least one of each spelling.
+count=2
+lower
+commit_as Priya "$picked"
+upper
+commit_as Priya "$picked"
+for n in $(seq 1 45); do
+  pick Priya Tomas Wen Dana
+  who=$picked
+  case $((RANDOM % 4)) in
+    0) lower ;;
+    1) upper ;;
+    *) plain ;;
+  esac
+  case "$picked" in
+    *[Rr]efund*) if [ "$who" = Priya ]; then count=$((count + 1)); fi ;;
+  esac
+  commit_as "$who" "$picked"
+done
+echo "$count" > "$ATHENA_SECRET/answer"
+"""
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "git log can filter commits before it shows them, so you don't have to read them all.",
+  "git log has --author for the name and --grep for the message. Used together, a commit must match both. -i ignores capitals.",
+  "git log --author=Priya --grep=refund -i --oneline, then count them, by adding | wc -l",
+]
+
+[[solutions]]
+why = "Filter by name and message, ignoring capitals, and count the lines."
+run = ['''game answer "$(git log --author=Priya --grep=refund -i --oneline | wc -l)"''']
+
+[[not_solutions]]
+why = "Without -i, --grep only finds the small-letter spelling, so the count comes out too low."
+run = ['''game answer "$(git log --author=Priya --grep=refund --oneline | wc -l)"''']
+
+[[not_solutions]]
+why = "Without --author, this counts everyone's commits."
+run = ['''game answer "$(git log --grep=refund -i --oneline | wc -l)"''']
+
+[explain]
+what_changed = "Nothing changed. You filtered the history instead of reading it."
+bites = "--author and --grep match part of the text, so --author=Priya also finds Priyanka. Add --all-match if you give --grep more than once and want them all to match."

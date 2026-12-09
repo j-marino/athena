@@ -1,0 +1,94 @@
+format = 1
+id = "sql/restore-update"
+revision = 1
+title = "Undo an UPDATE that lost its WHERE"
+order = 70
+chapter = "upkeep"
+needs = ["python3"]
+teaches = ["UPDATE", "subquery", "backups"]
+goal = "Put back the price of each product the mistake hit, from products_backup. Keep today's stock, product 7's new price and product 11."
+brief = """
+Someone meant to set product 7 to 9.99, and ran UPDATE products SET price = 9.99 with no WHERE. Every product then
+cost 9.99. products_backup has this morning's rows. Stock has changed since, and product 11 was added after the mistake
+at its right price. Columns in both: id, name, price, stock. Use python3 -m sqlite3 shop.db "SQL", or sqlite3 shop.db. The folder is shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import sqlite3
+db = sqlite3.connect("shop/shop.db")
+for table in ("products", "products_backup"):
+    db.execute(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY, name TEXT, price REAL, stock INTEGER)")
+morning = [
+    (1, "Kettle", 24.5, 10), (2, "Toaster", 31.0, 4), (3, "Mug", 6.25, 80), (4, "Teapot", 18.0, 12),
+    (5, "Spoon set", 11.75, 25), (6, "Scales", 27.0, 6), (7, "Jug", 12.0, 15), (8, "Tray", 15.5, 9),
+    (9, "Timer", 8.0, 30), (10, "Bowl", 7.25, 44),
+]
+db.executemany("INSERT INTO products_backup VALUES (?, ?, ?, ?)", morning)
+sold = {1: 8, 3: 71, 5: 25, 7: 13, 9: 22}
+db.executemany(
+    "INSERT INTO products VALUES (?, ?, ?, ?)",
+    [(i, name, 9.99, sold.get(i, stock)) for i, name, _, stock in morning],
+)
+db.execute("INSERT INTO products VALUES (11, ?, 14.5, 20)", ("Coaster set",))
+db.commit()
+'
+'''
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT id, printf('%.2f', price), stock FROM products ORDER BY id"
+output = "1|24.50|8\n2|31.00|4\n3|6.25|71\n4|18.00|12\n5|11.75|25\n6|27.00|6\n7|9.99|13\n8|15.50|9\n9|8.00|22\n10|7.25|44\n11|14.50|20"
+
+[[feedback]]
+says = "Some prices are empty now. A product with no row in the backup got NULL from your subquery. Reset the level, and only update products the backup knows about."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'empty' FROM products WHERE price IS NULL LIMIT 1", contains = "empty" }
+
+[[feedback]]
+says = "Today's stock has gone back to this morning's numbers. The mistake only touched the price, so only put back the price. Reset the level and try again."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'old' WHERE NOT EXISTS (SELECT 1 FROM products WHERE id = 3 AND stock = 71)", contains = "old" }
+
+[[feedback]]
+says = "Product 7 is back at its old price. Its change to 9.99 was the one change that was wanted."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'old' FROM products WHERE id = 7 AND price = 12.0", contains = "old" }
+
+[hints]
+steps = [
+  "Don't swap the whole table back. That would lose today's stock and product 11. You want to change one column, in some rows, using another table.",
+  "A subquery in SET can read from the backup: (SELECT b.price FROM products_backup b WHERE b.id = products.id). It gives NULL if the row isn't there, so the WHERE must leave those rows out, along with product 7.",
+  "UPDATE products SET price = (SELECT b.price FROM products_backup b WHERE b.id = products.id) WHERE id != 7 AND id IN (SELECT id FROM products_backup)",
+]
+
+[[solutions]]
+why = "A subquery fetches each old price, and WHERE limits it to the rows that were hit."
+run = ['''python3 -m sqlite3 shop.db "UPDATE products SET price = (SELECT b.price FROM products_backup b WHERE b.id = products.id) WHERE id != 7 AND id IN (SELECT id FROM products_backup)"''']
+
+[[solutions]]
+why = "UPDATE ... FROM joins the backup in, and rows with no match are left alone."
+run = ['''python3 -m sqlite3 shop.db "UPDATE products SET price = b.price FROM products_backup b WHERE b.id = products.id AND products.id != 7"''']
+
+[[not_solutions]]
+why = "With no match in the backup, the subquery gives NULL, which wipes product 11's price."
+run = ['''python3 -m sqlite3 shop.db "UPDATE products SET price = (SELECT b.price FROM products_backup b WHERE b.id = products.id) WHERE id != 7"''']
+expect_says = "Some prices are empty"
+
+[[not_solutions]]
+why = "Swapping the whole table back loses everything since the backup."
+run = [
+  '''python3 -m sqlite3 shop.db "DROP TABLE products"''',
+  '''python3 -m sqlite3 shop.db "CREATE TABLE products AS SELECT * FROM products_backup"''',
+]
+expect_says = "stock has gone back"
+
+[[not_solutions]]
+why = "Product 7 was the one row meant to change."
+run = ['''python3 -m sqlite3 shop.db "UPDATE products SET price = b.price FROM products_backup b WHERE b.id = products.id"''']
+expect_says = "Product 7 is back"
+
+[explain]
+what_changed = "Nine products went back to this morning's price. Stock, product 7's 9.99 and product 11 stayed as they were."
+bites = "UPDATE ... FROM needs SQLite 3.33 or newer, and other databases write it differently. A subquery in SET gives NULL when there's no match, so always limit it with WHERE. Next time, run the WHERE as a SELECT first."

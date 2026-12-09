@@ -1,0 +1,9 @@
+title = "SSH"
+order = 50
+about = "Log in to other machines with keys, and reach the ones you can't get to directly."
+note = "The machines are private to each level, with no way out to a real network. They share one set of files, and each level says which file belongs to which machine."
+
+[install]
+Fedora = "sudo dnf install openssh-clients openssh-server iproute"
+Debian-or-Ubuntu = "sudo apt install openssh-client openssh-server iproute2"
+Arch = "sudo pacman -S openssh iproute2"

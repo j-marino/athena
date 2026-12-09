@@ -1,0 +1,120 @@
+format = 1
+id = "bash/read-lines"
+revision = 1
+title = "Read a file without damaging its lines"
+order = 20
+chapter = "files"
+needs = ["bash"]
+teaches = ["read", "IFS"]
+goal = "quote.sh should put \"> \" in front of each line and change nothing else about it."
+brief = """
+quote.sh marks up a file for pasting into an email. On sample.txt it loses the indents from code and
+the backslashes from a Windows path. Try it: ./quote.sh sample.txt. The script is in the folder job.
+"""
+
+[setup]
+cwd = "job"
+script = '''
+chmod +x job/quote.sh
+'''
+
+[[setup.files]]
+path = "job/quote.sh"
+text = '''
+#!/bin/bash
+# Put "> " in front of every line of a file.
+# Usage: ./quote.sh FILE
+while read line; do
+  echo "> $line"
+done < "$1"
+'''
+
+[[setup.files]]
+path = "job/sample.txt"
+text = '''
+if ready:
+    start()
+Saved in C:\temp\new
+'''
+
+[[checks]]
+type = "script"
+script = '''
+printf '%s\n' '    indented code' '	starts with a tab' 'ends with spaces   ' 'C:\temp\new' '' '* not a pattern' 'a   b' > /tmp/in.txt
+sed 's/^/> /' /tmp/in.txt > /tmp/want.txt
+bash /lab/job/quote.sh /tmp/in.txt > /tmp/got.txt || exit 1
+cmp -s /tmp/want.txt /tmp/got.txt
+'''
+
+[[feedback]]
+says = "Backslashes survive now, but spaces at the start and end of a line are still lost. read trims them using the IFS variable."
+when = { type = "script", script = '''
+printf '%s\n' 'C:\temp' > /tmp/slash.txt
+printf '%s\n' '    x' > /tmp/space.txt
+[ "$(bash /lab/job/quote.sh /tmp/slash.txt)" = '> C:\temp' ] || exit 1
+[ "$(bash /lab/job/quote.sh /tmp/space.txt)" != '>     x' ]
+''' }
+
+[[feedback]]
+says = "Spaces survive now, but backslashes are still eaten. Plain read treats a backslash as special. Look at its -r option."
+when = { type = "script", script = '''
+printf '%s\n' 'C:\temp' > /tmp/slash.txt
+printf '%s\n' '    x' > /tmp/space.txt
+[ "$(bash /lab/job/quote.sh /tmp/space.txt)" = '>     x' ] || exit 1
+[ "$(bash /lab/job/quote.sh /tmp/slash.txt)" != '> C:\temp' ]
+''' }
+
+[hints]
+steps = [
+  "read looks helpful and does two things you didn't ask for: it trims spaces at each end of the line, and it treats backslashes as special.",
+  "Setting IFS to nothing, for that one command, stops the trimming. The -r option stops the backslash handling.",
+  "while IFS= read -r line; do printf '> %s\\n' \"$line\"; done < \"$1\"",
+]
+
+[[solutions]]
+why = "The usual safe way to read lines in bash."
+run = ['''
+cat > quote.sh <<'EOF'
+#!/bin/bash
+while IFS= read -r line; do
+  printf '> %s\n' "$line"
+done < "$1"
+EOF
+''']
+
+[[solutions]]
+why = "When each line gets the same small change, sed does it without a loop."
+run = ['''
+cat > quote.sh <<'EOF'
+#!/bin/bash
+sed 's/^/> /' "$1"
+EOF
+''']
+
+[[not_solutions]]
+why = "-r alone keeps the backslashes and still trims the spaces."
+run = ['''
+cat > quote.sh <<'EOF'
+#!/bin/bash
+while read -r line; do
+  echo "> $line"
+done < "$1"
+EOF
+''']
+expect_says = "spaces at the start and end"
+
+[[not_solutions]]
+why = "IFS= alone keeps the spaces and still eats the backslashes."
+run = ['''
+cat > quote.sh <<'EOF'
+#!/bin/bash
+while IFS= read line; do
+  echo "> $line"
+done < "$1"
+EOF
+''']
+expect_says = "backslashes are still eaten"
+
+[explain]
+what_changed = "read now hands over each line exactly as it is in the file."
+bites = "If the last line has no newline, read still fails on it and the loop skips it. Write while IFS= read -r line || [ -n \"$line\" ] if your files might end that way."

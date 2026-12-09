@@ -1,0 +1,72 @@
+format = 1
+id = "regex/sum-one-user"
+revision = 1
+title = "Add up one column for one user"
+order = 80
+chapter = "awk"
+needs = ["awk"]
+teaches = ["awk fields", "awk -F", "awk variables"]
+goal = "Say how many megabytes the user sam uploaded in total, according to usage.csv, with game answer NUMBER."
+brief = """
+The storage bill jumped, and your manager wants sam's total. usage.csv has one upload on each line, with the
+columns date, user, megabytes, seconds and approved_by. There's also a user called samantha, and sam's name
+can show up as the approver on other people's uploads, so a plain search for sam won't do.
+"""
+
+[setup]
+script = '''
+total=0
+echo 'date,user,megabytes,seconds,approved_by' > raw.csv
+for n in $(seq 12); do
+  size=$((1 + RANDOM % 900))
+  total=$((total + size))
+  echo "2026-03-$((10 + n)),sam,$size,$((1 + RANDOM % 60)),lee" >> raw.csv
+done
+for n in $(seq 8); do
+  echo "2026-03-$((10 + n)),samantha,$((1 + RANDOM % 900)),$((1 + RANDOM % 60)),lee" >> raw.csv
+done
+for n in $(seq 8); do
+  echo "2026-03-$((10 + n)),lee,$((1 + RANDOM % 900)),$((1 + RANDOM % 60)),sam" >> raw.csv
+done
+for n in $(seq 8); do
+  echo "2026-03-$((10 + n)),ravi,$((1 + RANDOM % 900)),$((1 + RANDOM % 60)),lee" >> raw.csv
+done
+head -n 1 raw.csv > usage.csv
+tail -n +2 raw.csv | shuf >> usage.csv
+rm raw.csv
+echo "$total" > "$ATHENA_SECRET/answer"
+'''
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "This needs a tool that understands columns. It has to compare one whole column with sam, and add up a different column on those lines only.",
+  "awk -F , splits each line at commas, so $2 is the user and $3 is the megabytes. A rule like $2 == \"sam\" { ... } only runs on matching lines, and END { ... } runs once at the finish.",
+  "awk -F , '$2 == \"sam\" { total += $3 } END { print total }' usage.csv, then game answer followed by that number.",
+]
+
+[[solutions]]
+why = "Compare the whole user column, and keep a running total of the megabytes column."
+run = ["awk -F , '$2 == \"sam\" { total += $3 } END { print total }' usage.csv", "game answer \"$(awk -F , '$2 == \"sam\" { total += $3 } END { print total }' usage.csv)\""]
+
+[[solutions]]
+why = "A shell loop can read one column at a time as well. It's slower on big files, but needs only bash."
+run = ["t=0; while IFS=, read -r date user mb rest; do [ \"$user\" = sam ] && t=$((t + mb)); done < usage.csv; game answer \"$t\""]
+
+[[not_solutions]]
+why = "A plain search also finds samantha, and sam as an approver."
+run = ["game answer \"$(grep sam usage.csv | awk -F , '{ total += $3 } END { print total }')\""]
+
+[[not_solutions]]
+why = "The wrong column adds up seconds, not megabytes."
+run = ["game answer \"$(awk -F , '$2 == \"sam\" { total += $4 } END { print total }' usage.csv)\""]
+
+[[not_solutions]]
+why = "Without -F , awk splits at spaces, so it never finds a second column."
+run = ["game answer \"$(awk '$2 == \"sam\" { total += $3 } END { print total + 0 }' usage.csv)\""]
+
+[explain]
+what_changed = "Nothing changed. You have sam's real total, not including samantha or uploads sam only approved."
+bites = "Splitting at commas breaks if a value can contain a comma, like \"Lee, Ming\" in quotes. For CSV files from other people, use a real CSV tool."

@@ -1,0 +1,95 @@
+format = 1
+id = "networking/bind-address"
+revision = 1
+title = "Let another machine reach your service"
+order = 50
+chapter = "ports"
+backend = "netlab"
+needs = ["ss", "python3", "curl", "ip"]
+teaches = ["bind addresses", "127.0.0.1 and 0.0.0.0", "ss -ltn"]
+goal = "Your colleague's machine can fetch the preview site from http://10.43.0.1:8000/."
+brief = """
+You're running a preview of the site from the folder ~/site, and it works when you try it yourself. Your colleague at 10.43.0.2 can't connect.
+Look at how it's listening with ss -ltn. Then start it again so that it can be reached from outside.
+It was started with: python3 -m http.server 8000 --bind 127.0.0.1 --directory ~/site
+"""
+
+[setup]
+boot = """
+lab_host colleague
+lab_wire laptop 10.43.0.1/24 colleague 10.43.0.2/24
+lab_service laptop preview python3 -m http.server 8000 --bind 127.0.0.1 --directory /lab/site
+lab_wait_port laptop 8000
+"""
+
+[[setup.files]]
+path = "site/index.html"
+text = "<h1>Preview of the spring sale page</h1>\n"
+
+[[checks]]
+type = "live.script"
+script = '''. /athena/netlib; lab_on colleague curl -sS --max-time 2 http://10.43.0.1:8000/ | grep -q 'spring sale' '''
+
+[[feedback]]
+when = { type = "live.script", script = '''! ss -ltnH | grep -q ':8000 ' ''' }
+says = "Nothing is listening on port 8000 now. Stopping the old one was the first half. Start it again, with a different address after --bind."
+
+[[feedback]]
+when = { type = "live.script", script = '''! ss -ltnH | grep -q '127.0.0.1:8000 ' && ! { . /athena/netlib; lab_on colleague curl -sS --max-time 2 http://10.43.0.1:8000/ | grep -q 'spring sale'; }''' }
+says = "Your colleague can connect now, but they don't get the preview. Check that the server is serving the ~/site folder."
+
+[[feedback]]
+when = { type = "live.script", script = '''ss -ltnH | grep -v ':8000 ' | grep -q 127.0.0.1''' }
+says = "That's a second copy on another port, also on 127.0.0.1, so it has the same problem. Stop the old one and bind port 8000 to another address."
+
+[hints]
+steps = [
+  "127.0.0.1 is an address that only exists inside each machine. A program listening only there can't be reached from anywhere else.",
+  "Compare the Local Address in ss -ltn with the address your colleague uses. The address given to --bind decides who can connect. 0.0.0.0 means every address this machine has. Only one program can hold port 8000, so stop the old one first.",
+  "pkill -x python3, then python3 -m http.server 8000 --directory ~/site --bind 0.0.0.0 &",
+]
+
+[[solutions]]
+why = "Listen on every address this machine has."
+run = [
+  "pkill -x python3",
+  "sleep 0.3",
+  "python3 -m http.server 8000 --bind 0.0.0.0 --directory ~/site >/dev/null 2>&1 &",
+  "sleep 0.5",
+]
+
+[[solutions]]
+why = "Listen only on the one address your colleague uses, which exposes less."
+run = [
+  "pkill -x python3",
+  "sleep 0.3",
+  "python3 -m http.server 8000 --bind 10.43.0.1 --directory ~/site >/dev/null 2>&1 &",
+  "sleep 0.5",
+]
+
+[[not_solutions]]
+why = "Stopping it isn't enough."
+run = ["pkill -x python3"]
+expect_says = "Nothing is listening on port 8000"
+
+[[not_solutions]]
+why = "It's reachable now, but from the wrong folder."
+run = [
+  "pkill -x python3",
+  "sleep 0.3",
+  "python3 -m http.server 8000 --bind 0.0.0.0 --directory /tmp >/dev/null 2>&1 &",
+  "sleep 0.5",
+]
+expect_says = "they don't get the preview"
+
+[[not_solutions]]
+why = "Another port on 127.0.0.1 has the same problem."
+run = [
+  "python3 -m http.server 8001 --bind 127.0.0.1 --directory ~/site >/dev/null 2>&1 &",
+  "sleep 0.5",
+]
+expect_says = "a second copy on another port"
+
+[explain]
+what_changed = "The server now listens on an address other machines can reach. ss -ltn shows it, in the Local Address column, in place of 127.0.0.1:8000."
+bites = "0.0.0.0 means every network this machine is on, including a cafe's Wi-Fi. http.server has no login and serves every file in its folder. Use it for a quick preview on a network you trust, not as a real server."

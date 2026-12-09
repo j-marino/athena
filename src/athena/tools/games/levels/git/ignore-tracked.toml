@@ -1,0 +1,134 @@
+format = 1
+id = "git/ignore-tracked"
+revision = 1
+title = "Ignore a file that's already tracked"
+order = 60
+chapter = "basics"
+needs = ["git"]
+teaches = ["gitignore", "rm --cached"]
+goal = "Git should stop tracking app.log and ignore it through a committed .gitignore. The file stays in your folder."
+brief = """
+Someone committed app.log long ago. The program adds to it on every run, so it shows up as changed
+all the time, and it clutters every diff. You still want the log on your disk, just not in git. The
+folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+cd shop
+git init -q
+git add name.txt app.log
+git commit -qm 'Add first version'
+git add hours.txt
+git commit -qm 'Add opening hours'
+echo 'started again' >> app.log
+"""
+
+[[setup.files]]
+path = "shop/name.txt"
+text = "The Corner Shop\n"
+
+[[setup.files]]
+path = "shop/hours.txt"
+text = "9 to 5\n"
+
+[[setup.files]]
+path = "shop/app.log"
+text = "started\n"
+
+[[checks]]
+type = "not"
+check = { type = "git.tracked", repo = "shop", path = "app.log" }
+
+[[checks]]
+type = "git.ignored"
+repo = "shop"
+path = "app.log"
+
+[[checks]]
+type = "file.contains"
+path = "shop/app.log"
+text = "started again"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "HEAD"
+path = ".gitignore"
+exists = true
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "HEAD"
+path = "app.log"
+exists = false
+
+[[checks]]
+type = "git.in_history"
+repo = "shop"
+subject = "Add opening hours"
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "file.absent", path = "shop/app.log" }
+says = "app.log is gone from your folder too. You only want git to forget it. git reflog and git restore can help, or use game reset."
+
+[[feedback]]
+when = { type = "file.exists", path = "shop/.gitignore" }
+unless = { type = "not", check = { type = "git.tracked", repo = "shop", path = "app.log" } }
+says = "There's a .gitignore, but git still tracks app.log. Ignore rules only apply to files git isn't already tracking."
+
+[[feedback]]
+when = { type = "not", check = { type = "git.tracked", repo = "shop", path = "app.log" } }
+unless = { type = "git.ignored", repo = "shop", path = "app.log" }
+says = "Git has stopped tracking app.log, but no rule ignores it yet, so a later git add . would bring it back."
+
+[[feedback]]
+when = { type = "git.ignored", repo = "shop", path = "app.log" }
+unless = { type = "git.file_at", repo = "shop", ref = "HEAD", path = "app.log", exists = false }
+says = "This looks right so far, but it isn't committed yet. Commit it so that everyone gets the change."
+
+[hints]
+steps = [
+  ".gitignore only stops git picking up new files. A file it already tracks has to be untracked first.",
+  "git rm removes a file from git. One option makes it leave your own copy alone.",
+  "echo app.log >> .gitignore, then git rm --cached app.log, then git add .gitignore and git commit -m 'Stop tracking the log'",
+]
+
+[[solutions]]
+why = "Tell git to forget the file but leave your copy, add the ignore rule, and commit both."
+run = [
+  "echo app.log >> .gitignore",
+  "git rm --cached app.log",
+  "git add .gitignore",
+  "git commit -m 'Stop tracking the log'",
+]
+
+[[not_solutions]]
+why = "An ignore rule does nothing to a file git already tracks."
+run = ["echo app.log >> .gitignore", "git add .gitignore", "git commit -m 'Ignore the log'"]
+expect_says = "git still tracks app.log"
+
+[[not_solutions]]
+why = "Plain git rm deletes your copy too."
+run = [
+  "echo app.log >> .gitignore",
+  "git rm -f app.log",
+  "git add .gitignore",
+  "git commit -m 'Stop tracking the log'",
+]
+expect_says = "gone from your folder"
+
+[[not_solutions]]
+why = "Without a commit, nobody else gets the change."
+run = ["echo app.log >> .gitignore", "git rm --cached app.log"]
+expect_says = "isn't committed yet"
+
+[explain]
+what_changed = "app.log is still on your disk, and git no longer looks at it. The older commits still contain the old copy."
+bites = "When someone else pulls this commit, git deletes app.log from their folder. It also stays in old history, so this isn't how to remove a secret."

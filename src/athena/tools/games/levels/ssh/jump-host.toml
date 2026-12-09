@@ -1,0 +1,127 @@
+format = 1
+id = "ssh/jump-host"
+revision = 1
+title = "Reach a server through a bastion"
+order = 40
+chapter = "tunnels"
+backend = "netlab"
+needs = ["ssh", "sshd", "ssh-keygen", "ip", "ss"]
+teaches = ["ssh -J", "ProxyJump", "bastion hosts"]
+goal = "You log in to the database server at 10.24.0.2, going through the bastion at 10.23.0.2."
+brief = """
+Your laptop can only reach the bastion, a server whose whole job is to be the one way in. The database server, db, is on a private network behind it.
+Try ssh 10.24.0.2 and you'll see the real failure: there's no path to it from here.
+Both servers already list your key, and you've logged in to both before. Your private key stays on your laptop.
+"""
+
+[setup]
+script = """
+chmod 700 servers servers/bastion servers/db
+mkdir -m 700 .ssh
+ssh-keygen -q -t ed25519 -N '' -f .ssh/id_ed25519
+for host in bastion db; do
+  ssh-keygen -q -t ed25519 -N '' -C "$host-host" -f "servers/$host/host_key"
+  cp .ssh/id_ed25519.pub "servers/$host/authorized_keys"
+  chmod 600 "servers/$host/authorized_keys"
+done
+printf '10.23.0.2 %s\\n' "$(cut -d' ' -f1,2 servers/bastion/host_key.pub)" > .ssh/known_hosts
+printf '10.24.0.2 %s\\n' "$(cut -d' ' -f1,2 servers/db/host_key.pub)" >> .ssh/known_hosts
+# Newer sshd locks out an address after a few failed logins, and failing is the point here.
+if /usr/sbin/sshd -t -f /lab/servers/bastion/sshd_config -o PerSourcePenalties=no 2>/dev/null; then
+  echo 'PerSourcePenalties no' >> /lab/servers/bastion/sshd_config
+fi
+if /usr/sbin/sshd -t -f /lab/servers/db/sshd_config -o PerSourcePenalties=no 2>/dev/null; then
+  echo 'PerSourcePenalties no' >> /lab/servers/db/sshd_config
+fi
+"""
+boot = """
+lab_host bastion
+lab_host db
+lab_wire laptop 10.23.0.1/24 bastion 10.23.0.2/24
+lab_wire bastion 10.24.0.1/24 db 10.24.0.2/24
+lab_on bastion sysctl -qw net.ipv4.ip_forward=0
+lab_service bastion bastion /usr/sbin/sshd -D -e -f /lab/servers/bastion/sshd_config
+lab_service db db /usr/sbin/sshd -D -e -f /lab/servers/db/sshd_config
+lab_wait_port bastion 22
+lab_wait_port db 22
+"""
+
+[[setup.files]]
+path = "servers/bastion/sshd_config"
+text = """
+Port 22
+HostKey /lab/servers/bastion/host_key
+AuthorizedKeysFile /lab/servers/bastion/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+[[setup.files]]
+path = "servers/db/sshd_config"
+text = """
+Port 22
+HostKey /lab/servers/db/host_key
+AuthorizedKeysFile /lab/servers/db/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+# db can only ever be reached from the bastion's side, so its log proves the path taken.
+[[checks]]
+type = "live.script"
+script = "grep -q 'Accepted publickey for learner from 10.24.0.1' /tmp/lab/logs/db.log"
+
+[[feedback]]
+when = { type = "live.script", script = "ip route | grep -q '^10.24.0.0'" }
+says = "A route gets your packets to the bastion, and it stops them there: it doesn't forward traffic, and db has no way back to you. That's on purpose. Let ssh carry the connection instead."
+
+[[feedback]]
+when = { type = "live.script", script = "grep -q 'Accepted publickey' /tmp/lab/logs/bastion.log" }
+says = "You got into the bastion. db is still one hop further. ssh can make both hops in one command: look at -J."
+
+[hints]
+steps = [
+  "You don't need a new network path. You need ssh on your laptop to ask the bastion to connect it onward, with your login still going end to end.",
+  "Look at -J in man ssh, and ProxyJump in man ssh_config for the version you can save.",
+  "ssh -J 10.23.0.2 10.24.0.2 hostname",
+]
+
+[[solutions]]
+why = "Say the hop on the command line, for a one-off."
+run = ["ssh -o BatchMode=yes -J 10.23.0.2 10.24.0.2 hostname"]
+
+[[solutions]]
+why = "Save the hop in your config, so ssh db always takes it."
+run = [
+  """
+cat > ~/.ssh/config <<'EOF'
+Host bastion
+    HostName 10.23.0.2
+
+Host db
+    HostName 10.24.0.2
+    ProxyJump bastion
+EOF
+""",
+  "ssh -o BatchMode=yes db hostname",
+]
+
+[[not_solutions]]
+why = "The bastion is not a router, and db couldn't answer you anyway."
+run = ["ip route add 10.24.0.0/24 via 10.23.0.2", "ssh -o BatchMode=yes -o ConnectTimeout=1 10.24.0.2 hostname || true"]
+expect_says = "doesn't forward traffic"
+
+[[not_solutions]]
+why = "This only makes the first hop."
+run = ["ssh -o BatchMode=yes 10.23.0.2 hostname"]
+expect_says = "db is still one hop further"
+
+[explain]
+what_changed = "Your laptop logged in to db, with the bastion only passing the encrypted connection along. db's log shows it came from the bastion's address, and your key never left your laptop."
+bites = "Hopping by hand, with ssh to the bastion and then ssh again, works here only because the machines share files. On real servers people copy their private key to the bastion to do it. Don't: anyone who breaks in there gets your key. Use -J."

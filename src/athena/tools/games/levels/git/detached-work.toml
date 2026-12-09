@@ -1,0 +1,112 @@
+format = 1
+id = "git/detached-work"
+revision = 1
+title = "Keep commits made with no branch"
+order = 220
+chapter = "history"
+needs = ["git"]
+teaches = ["detached HEAD", "switch -c"]
+goal = "Your two receipt commits should be on a branch called hotfix/receipt. main stays as it is."
+brief = """
+You checked out the tag v1.0 to look at an old bug, then fixed it there with two commits. git status
+says HEAD detached: you're on a commit and not on a branch, so nothing is holding on to your work. If
+you switch away, those commits will have no name. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+echo 'total only' > receipt.txt
+git add receipt.txt
+git commit -qm 'Add receipt'
+git tag v1.0
+echo 'loyalty' > points.txt
+git add points.txt
+git commit -qm 'Add loyalty points'
+git checkout -q v1.0
+echo 'total and tax' > receipt.txt
+git commit -qam 'Show tax on receipt'
+echo 'Thank you' >> receipt.txt
+git commit -qam 'Thank customers on receipt'
+"""
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "hotfix/receipt"
+subject = "Thank customers on receipt"
+
+[[checks]]
+type = "git.in_history"
+repo = "shop"
+ref = "refs/heads/hotfix/receipt"
+subject = "Show tax on receipt"
+
+[[checks]]
+type = "git.is_ancestor"
+repo = "shop"
+ancestor = "refs/tags/v1.0"
+of = "refs/heads/hotfix/receipt"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Add loyalty points"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/main"
+count = 2
+
+[[feedback]]
+when = { type = "git.in_history", repo = "shop", ref = "refs/heads/main", subject = "Show tax on receipt" }
+says = "The receipt commits went into main. They should be on a branch of their own. git reflog main shows where main was."
+
+[[feedback]]
+when = { type = "git.branch_exists", repo = "shop", branch = "hotfix/receipt" }
+unless = { type = "git.in_history", repo = "shop", ref = "refs/heads/hotfix/receipt", subject = "Show tax on receipt" }
+says = "hotfix/receipt exists, but your commits aren't on it. A new branch starts from where you are. git reflog shows where they went."
+
+[[feedback]]
+when = { type = "git.current_branch", repo = "shop", branch = "main" }
+unless = { type = "git.branch_exists", repo = "shop", branch = "hotfix/receipt" }
+says = "You're back on main, and no branch holds your two commits now. They aren't gone yet: git reflog shows them."
+
+[hints]
+steps = [
+  "A branch is a name for a commit. Your commits only need a name before you leave them.",
+  "You can create a branch right where you are. Your files and commits stay the same.",
+  "git switch -c hotfix/receipt",
+]
+
+[[solutions]]
+why = "Make a branch right here. You stay on the same commits, and now they have a name."
+run = ["git switch -c hotfix/receipt"]
+
+[[solutions]]
+why = "If you've already left, git reflog still knows where you were, so you can name that commit afterwards."
+run = ["git switch main", "git branch hotfix/receipt HEAD@{1}"]
+
+[[not_solutions]]
+why = "Leaving without making a branch is how these commits get lost."
+run = ["git switch main"]
+expect_says = "no branch holds your two commits"
+
+[[not_solutions]]
+why = "Merging puts an unreviewed fix straight into main."
+run = ["git branch keep", "git switch main", "git merge --no-edit keep"]
+expect_says = "went into main"
+
+[[not_solutions]]
+why = "A branch made from main doesn't have your commits."
+run = ["git branch hotfix/receipt main"]
+expect_says = "your commits aren't on it"
+
+[explain]
+what_changed = "Your two commits now have a branch name, so they're safe. Nothing about the commits themselves changed."
+bites = "Commits with no name stay in the reflog for a while, and git eventually cleans them up. Don't count on that as a backup."

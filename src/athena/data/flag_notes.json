@@ -5,6 +5,11 @@
     "-el": "read UTF-16 text, as Windows stores it"
   }},
   "grep": {"clusters": true, "flags": {
+    "-o": "print only the matching part",
+    "-w": "match whole words only",
+    "-c": "print a count of matching lines",
+    "-q": "print nothing, just set the exit status",
+    "-F": "treat the pattern as plain text",
     "-i": "ignore upper and lower case",
     "-E": "extended patterns, where | means or",
     "-v": "show lines that don't match"
@@ -32,7 +37,15 @@
   "hashcat": {"flags": {
     "--show": "print passwords already cracked"
   }},
-  "curl": {"flags": {
+  "curl": {"clusters": true, "flags": {
+    "-s": "don't show progress or error messages",
+    "-S": "with -s, still show errors",
+    "-L": "follow redirects",
+    "-H": "add this header to the request",
+    "-d": "send this data in a POST request",
+    "-o": "save the response to this file",
+    "-w": "print this information after the transfer",
+    "--json": "POST this JSON and set the JSON headers",
     "-i": "show the response headers too",
     "-I": "fetch only the headers"
   }},
@@ -44,6 +57,10 @@
     "-l": "list the contents, without extracting"
   }},
   "tar": {"clusters": true, "flags": {
+    "-c": "create a new archive",
+    "-C": "change to this folder first",
+    "-T": "read the names from this file",
+    "--exclude": "leave out names matching this pattern",
     "-t": "list the contents",
     "-x": "extract the contents",
     "-v": "name each file as it goes",
@@ -54,6 +71,17 @@
     "--file": "the program to check"
   }},
   "find": {"flags": {
+    "-maxdepth": "go at most this many folders down",
+    "-name": "match the file name against this pattern",
+    "-exec": "run a command on what's found",
+    "-delete": "delete what it found",
+    "-print0": "end each name with a zero byte",
+    "-mtime": "by age in whole 24-hour days",
+    "-5": "with -mtime: less than 5 days",
+    "-newer": "changed more recently than this file",
+    "-printf": "print each result in this format",
+    "-size": "by size, like +10M for over 10 MB",
+    "-perm": "match by permissions; /077 means any of these bits",
     "-type": "only this kind of thing: f is a file, d a folder"
   }},
   "athena ctf": {"flags": {
@@ -63,6 +91,7 @@
     "-C": "run as if started in this folder"
   }},
   "git commit": {"flags": {
+    "-am": "stage tracked changes, and use this message",
     "-m": "use this as the commit message",
     "--amend": "replace the last commit instead of adding one",
     "--no-edit": "keep the message as it is",
@@ -73,9 +102,11 @@
     "--soft": "keep your changes staged"
   }},
   "git restore": {"flags": {
+    "--source": "take the file from this commit",
     "--staged": "unstage it, leaving your file as it is"
   }},
   "git branch": {"flags": {
+    "-M": "rename a branch, even over an existing one",
     "-f": "move a branch that already exists",
     "-d": "delete a branch that's fully merged",
     "-D": "delete a branch even if it isn't merged"
@@ -87,6 +118,7 @@
     "-b": "create the branch and switch to it"
   }},
   "git rebase": {"flags": {
+    "--autostash": "set uncommitted changes aside, then restore them",
     "-i": "choose what happens to each commit",
     "--onto": "move commits onto this one",
     "--continue": "carry on after fixing a conflict"
@@ -97,10 +129,191 @@
     "--no-edit": "use the suggested message"
   }},
   "git log": {"flags": {
+    "--author": "only commits whose author matches",
+    "--grep": "only commits whose message matches",
+    "-i": "ignore upper and lower case when matching",
+    "--format": "choose how each commit is printed",
     "--all": "include every branch",
     "--oneline": "one short line per commit",
     "--stat": "list the files each commit changed",
     "-p": "show each commit's changes",
     "-S": "find commits that add or remove this text"
+  }},
+  "cp": {"flags": {
+    "-t": "copy into this folder"
+  }},
+  "sort": {"flags": {
+    "-u": "keep only one of each repeated line",
+    "-n": "compare as numbers"
+  }},
+  "set": {"flags": {
+    "-e": "stop when a command fails",
+    "-u": "treat unset variables as an error"
+  }},
+  "[": {"flags": {
+    "-n": "true if the text isn't empty",
+    "-f": "true if it's a regular file",
+    "-eq": "true if the numbers are equal"
+  }},
+  "git add": {"flags": {
+    "-p": "choose which hunks to stage"
+  }},
+  "git rm": {"flags": {
+    "--cached": "remove from git only, keep your file",
+    "--ignore-unmatch": "don't fail if no files match"
+  }},
+  "git stash": {"flags": {
+    "-u": "also stash files git isn't tracking",
+    "--index": "also bring back what was staged"
+  }},
+  "git push": {"flags": {
+    "-u": "remember this remote branch as the upstream",
+    "--set-upstream": "remember this remote branch as the upstream",
+    "--follow-tags": "also send annotated tags on pushed commits"
+  }},
+  "git pull": {"flags": {
+    "--rebase": "put your commits on top of theirs",
+    "--no-rebase": "merge instead of rebasing",
+    "--no-edit": "use the suggested merge message"
+  }},
+  "git revert": {"flags": {
+    "--no-edit": "use the suggested message"
+  }},
+  "git tag": {"flags": {
+    "-a": "make an annotated tag",
+    "-m": "use this as the tag's message"
+  }},
+  "git filter-branch": {"flags": {
+    "--index-filter": "change each commit's files with this command"
+  }},
+  "git update-ref": {"flags": {
+    "-d": "delete this ref"
+  }},
+  "git blame": {"flags": {
+    "-w": "ignore changes that only affect spaces",
+    "-L": "only look at these lines",
+    "--porcelain": "print in a format for scripts"
+  }},
+  "git rev-list": {"flags": {
+    "--count": "print how many commits, not the commits",
+    "--all": "start from every branch and tag"
+  }},
+  "sed": {"flags": {
+    "-i": "edit the file in place",
+    "-n": "print only what's asked for",
+    "-E": "extended patterns: plain ( ) | + and {}",
+    "-e": "add a script of editing commands"
+  }},
+  "wc": {"flags": {
+    "-l": "count lines"
+  }},
+  "ln": {"clusters": true, "flags": {
+    "-s": "make a symlink, not a hard link",
+    "-f": "remove what's already at that name",
+    "-n": "don't follow an existing link to a folder"
+  }},
+  "mkdir": {"flags": {
+    "-p": "also make parent folders; no error if there"
+  }},
+  "xargs": {"flags": {
+    "-0": "names are separated by zero bytes"
+  }},
+  "cut": {"flags": {
+    "-d": "the character between columns",
+    "-f": "which columns to keep"
+  }},
+  "tail": {"flags": {
+    "-n": "how many lines to show from the end"
+  }},
+  "uniq": {"flags": {
+    "-c": "put a count before each line"
+  }},
+  "du": {"flags": {
+    "-a": "list files too, not just folders"
+  }},
+  "ls": {"clusters": true, "flags": {
+    "-l": "long form, with permissions, size and time",
+    "-i": "show each file's inode number",
+    "-d": "show the folder itself, not its contents"
+  }},
+  "ss": {"clusters": true, "flags": {
+    "-l": "show only listening sockets",
+    "-t": "show TCP sockets",
+    "-n": "show port numbers, not service names",
+    "-p": "show the process using each socket",
+    "-H": "leave out the header line"
+  }},
+  "jq": {"flags": {
+    "-r": "print strings without their quotes",
+    "-e": "exit status depends on the last output"
+  }},
+  "nft": {"flags": {
+    "-a": "show each rule's handle",
+    "-f": "read commands from this file"
+  }},
+  "pkill": {"flags": {
+    "-x": "match the exact process name"
+  }},
+  "ps": {"clusters": true, "flags": {
+    "-e": "show every process",
+    "-o": "choose which columns to show",
+    "--sort": "sort by this column, - means highest first"
+  }},
+  "python3": {"flags": {
+    "-m": "run a library module as a script",
+    "--bind": "http.server: listen on this address",
+    "--directory": "http.server: serve this folder"
+  }},
+  "awk": {"flags": {
+    "-F": "the character that separates columns"
+  }},
+  "sha256sum": {"flags": {
+    "-c": "check the files against a list of checksums"
+  }},
+  "head": {"flags": {
+    "-n": "how many lines to print"
+  }},
+  "git grep": {"flags": {
+    "-h": "leave out the file names"
+  }},
+  "openssl x509": {"flags": {
+    "-in": "the certificate file to read",
+    "-noout": "leave out the encoded certificate",
+    "-ext": "print only these extensions",
+    "-checkhost": "check the certificate fits this host name",
+    "-subject": "print the name it was issued to"
+  }},
+  "gpg": {"flags": {
+    "--verify": "check a signature against a file"
+  }},
+  "chmod": {"flags": {
+    "-R": "also change everything inside folders"
+  }},
+  "tr": {"flags": {
+    "-d": "delete these characters"
+  }},
+  "ssh": {"flags": {
+    "-f": "go to the background before running the command",
+    "-J": "connect through this jump host first",
+    "-L": "forward a port on your side to the far side",
+    "-N": "don't run a remote command, just forward",
+    "-o": "set an option, as in the config file",
+    "-i": "use this private key file",
+    "-p": "connect to this port on the server",
+    "-G": "print the settings ssh would use, then exit"
+  }},
+  "ssh-keygen": {"flags": {
+    "-N": "set the key's passphrase",
+    "-R": "remove this host's keys from known_hosts",
+    "-q": "print less",
+    "-t": "the type of key to make",
+    "-f": "the key file to use",
+    "-F": "find this host in known_hosts"
+  }},
+  "ssh-keyscan": {"flags": {
+    "-q": "don't print server name and version lines"
+  }},
+  "systemctl": {"flags": {
+    "--root": "work on unit files in this folder"
   }}
 }

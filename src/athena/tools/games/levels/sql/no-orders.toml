@@ -1,0 +1,64 @@
+format = 1
+id = "sql/no-orders"
+revision = 1
+title = "Find the customers who never ordered"
+order = 50
+chapter = "joins"
+needs = ["python3"]
+teaches = ["LEFT JOIN", "IS NULL"]
+goal = "Say how many customers have no orders at all, with: game answer NUMBER"
+brief = """
+Marketing wants to write to everyone who signed up and never bought. shop.db has two tables. customers has id and
+name. orders has id and customer_id. Guest orders have no customer_id. A plain join can't help, as it only keeps
+rows that match. Ask with: python3 -m sqlite3 shop.db "SELECT ...", or sqlite3 shop.db. The database is in the folder shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import random, sqlite3, sys
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT)")
+db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER)")
+total = random.randint(40, 70)
+idle = random.randint(5, 15)
+db.executemany("INSERT INTO customers (id, name) VALUES (?, ?)", [(n, f"Customer {n}") for n in range(1, total + 1)])
+ids = list(range(1, total + 1))
+random.shuffle(ids)
+buyers = ids[idle:]
+orders = [(buyer,) for buyer in buyers for _ in range(random.randint(1, 4))]
+orders += [(None,)] * random.randint(3, 8)
+random.shuffle(orders)
+db.executemany("INSERT INTO orders (customer_id) VALUES (?)", orders)
+db.commit()
+open(sys.argv[1], "w").write(str(idle))
+' "$ATHENA_SECRET/answer"
+'''
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "A LEFT JOIN keeps every row from the left table, even with no match on the right. Where there's no match, the right table's columns are NULL.",
+  "Join customers to orders with LEFT JOIN, then keep only the rows where the order's id IS NULL. Watch out: NOT IN gives a wrong answer here, because the guest orders have NULL in customer_id.",
+  "SELECT COUNT(*) FROM customers c LEFT JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL",
+]
+
+[[solutions]]
+why = "LEFT JOIN keeps everyone, and IS NULL keeps those with no match."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM customers c LEFT JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL" | tr -d '(),')"''']
+
+[[solutions]]
+why = "NOT EXISTS asks the same question directly, and copes with NULLs."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id)" | tr -d '(),')"''']
+
+[[not_solutions]]
+why = "The guest orders have NULL in customer_id, and one NULL in the list makes NOT IN match nothing."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM customers WHERE id NOT IN (SELECT customer_id FROM orders)" | tr -d '(),')"''']
+
+[explain]
+what_changed = "Nothing in the database changed. The LEFT JOIN kept all customers, and the ones with no order showed up with NULL on the orders side."
+bites = "NOT IN (SELECT ...) returns no rows at all if the list has even one NULL. It's an easy mistake to miss, because an empty answer looks plausible. Test IS NULL on a column that's never empty in a real row, like the id."

@@ -1,0 +1,9 @@
+title = "Networking"
+order = 60
+about = "Find out why a request fails, from the web page down to the wire, and fix it."
+note = "Each level has a small private network with no way out to a real one. There's no name service here, so levels use addresses."
+
+[install]
+Fedora = "sudo dnf install iproute curl jq python3 nftables"
+Debian-or-Ubuntu = "sudo apt install iproute2 curl jq python3 nftables"
+Arch = "sudo pacman -S iproute2 curl jq python nftables"

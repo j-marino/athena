@@ -1,0 +1,107 @@
+format = 1
+id = "git/tag-release"
+revision = 1
+title = "Tag an older commit and share the tag"
+order = 290
+chapter = "sharing"
+needs = ["git"]
+teaches = ["tag -a", "push tags"]
+goal = "shop.git should have an annotated tag v2.3 on the commit 'Prepare release 2.3'. main stays as it is."
+brief = """
+You shipped version 2.3 last week and forgot to mark it, and more commits have landed since. Someone needs
+to find that exact version again. An annotated tag is the right kind for a release, since it records who
+tagged it, when, and a message. The remote is shop.git, and your clone is the folder called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+git init -q --bare shop.git
+git clone -q shop.git shop
+cd shop
+echo 'The Corner Shop' > name.txt
+git add name.txt
+git commit -qm 'Add shop name'
+echo '2.3' > version.txt
+git add version.txt
+git commit -qm 'Prepare release 2.3'
+echo 'photos' > photos.txt
+git add photos.txt
+git commit -qm 'Add photos'
+echo 'map' > map.txt
+git add map.txt
+git commit -qm 'Add map'
+git push -q origin main
+"""
+
+[[checks]]
+type = "git.ref_subject"
+repo = "shop.git"
+ref = "refs/tags/v2.3"
+subject = "Prepare release 2.3"
+
+[[checks]]
+type = "cmd"
+argv = ["git", "-C", "/lab/shop.git", "cat-file", "-t", "refs/tags/v2.3"]
+output = "tag"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop.git"
+branch = "main"
+subject = "Add map"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop.git"
+ref = "refs/heads/main"
+count = 4
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "git.ref_exists", repo = "shop", ref = "refs/tags/v2.3" }, { type = "git.ref_exists", repo = "shop.git", ref = "refs/tags/v2.3" }] }
+unless = { type = "any", checks = [{ type = "git.ref_subject", repo = "shop", ref = "refs/tags/v2.3", subject = "Prepare release 2.3" }, { type = "git.ref_subject", repo = "shop.git", ref = "refs/tags/v2.3", subject = "Prepare release 2.3" }] }
+says = "v2.3 is on the wrong commit. A tag goes where you are unless you name a commit. git tag -d v2.3 removes it locally, and git push origin --delete v2.3 removes it on the remote."
+
+[[feedback]]
+when = { type = "git.ref_exists", repo = "shop", ref = "refs/tags/v2.3" }
+unless = { type = "cmd", argv = ["git", "-C", "/lab/shop", "cat-file", "-t", "refs/tags/v2.3"], output = "tag" }
+says = "That's a lightweight tag: only a name, with no author, date or message. git tag -d v2.3 removes it locally, then make it again with -a. If you pushed it, git push origin --delete v2.3 removes it there too."
+
+[[feedback]]
+when = { type = "git.ref_exists", repo = "shop", ref = "refs/tags/v2.3" }
+unless = { type = "git.ref_exists", repo = "shop.git", ref = "refs/tags/v2.3" }
+says = "The tag is right, but only on your machine. A plain git push doesn't send tags."
+
+[hints]
+steps = [
+  "Tags don't have to go on the newest commit. You can name any commit. And they don't travel unless you send them.",
+  "git log --oneline finds the commit. git tag -a makes an annotated tag, and -m gives it a message. Then push the tag by name.",
+  "git tag -a v2.3 -m 'Version 2.3' HEAD~2, then git push origin v2.3",
+]
+
+[[solutions]]
+why = "Tag that commit with a message, then push the tag by name."
+run = ["git tag -a v2.3 -m 'Version 2.3' HEAD~2", "git push origin v2.3"]
+
+[[solutions]]
+why = "--follow-tags sends annotated tags on commits being pushed, and skips lightweight ones."
+run = ["git tag -a v2.3 -m 'Version 2.3' HEAD~2", "git push --follow-tags"]
+
+[[not_solutions]]
+why = "Without -a or -m this is a lightweight tag."
+run = ["git tag v2.3 HEAD~2", "git push origin v2.3"]
+expect_says = "lightweight tag"
+
+[[not_solutions]]
+why = "With no commit named, the tag goes on the newest one."
+run = ["git tag -a v2.3 -m 'Version 2.3'", "git push origin v2.3"]
+expect_says = "wrong commit"
+
+[[not_solutions]]
+why = "git push on its own leaves tags behind."
+run = ["git tag -a v2.3 -m 'Version 2.3' HEAD~2", "git push"]
+expect_says = "only on your machine"
+
+[explain]
+what_changed = "The remote has a tag object for v2.3, pointing at the release commit. main didn't move, and anyone who fetches gets the tag."
+bites = "Don't move a tag once it's shared. People who already fetched it keep the old one, and git won't update it for them unless they force it."

@@ -1,0 +1,87 @@
+format = 1
+id = "regex/swap-names"
+revision = 1
+title = "Rewrite names with capture groups"
+order = 60
+chapter = "sed"
+needs = ["sed"]
+teaches = ["sed -E", "capture groups", "\\1 and \\2"]
+goal = "fixed.txt has each name in names.txt written as First Last. Names with no comma stay as they are."
+brief = """
+A mailing list needs names in the order people say them, and the old system exported them as Last, First.
+People's names are varied, so be careful about what you assume: surnames can have several words and
+hyphens, some people have one name, and some lines have extra spaces after the comma.
+"""
+
+[[setup.files]]
+path = "names.txt"
+text = """
+Okafor, Ada
+van der Berg, Anna
+Garcia-Lopez, Ana Maria
+O'Brien, Sean
+Anjali
+Lee,  Ming
+"""
+
+[[checks]]
+type = "file.equals"
+path = "fixed.txt"
+text = """
+Ada Okafor
+Anna van der Berg
+Ana Maria Garcia-Lopez
+Sean O'Brien
+Anjali
+Ming Lee
+"""
+
+[[feedback]]
+when = { type = "file.contains", path = "fixed.txt", text = "van der Anna" }
+says = "Anna ended up in the middle of her surname. \\w+ only takes one word, and a surname can be several. Capture everything before the comma with [^,]*."
+
+[[feedback]]
+when = { type = "file.contains", path = "fixed.txt", text = " Ming Lee" }
+says = "One line had two spaces after the comma, and the extra one was kept. Allow any number of spaces after the comma with ' *'."
+
+[[feedback]]
+when = { type = "file.contains", path = "fixed.txt", text = "Okafor Ada" }
+says = "The comma has gone, but the names are still in the same order. In the replacement, put the second group first: \\2 \\1."
+
+[[feedback]]
+when = { type = "file.contains", path = "fixed.txt", text = "Okafor, Ada" }
+says = "Okafor, Ada wasn't changed, so the pattern didn't match. Without -E, sed needs \\( and \\) for groups."
+
+[hints]
+steps = [
+  "A capture group remembers part of a match, so you can put it back in a different place. Here that's what comes before the comma and what comes after it.",
+  "sed -E lets you write groups with plain ( and ), and \\1 and \\2 bring them back. [^,]* means everything up to a comma, and a line with no comma won't match, so it stays as it is.",
+  "sed -E 's/^([^,]*), *(.*)$/\\2 \\1/' names.txt > fixed.txt",
+]
+
+[[solutions]]
+why = "Capture each side of the comma, then write them in the other order."
+run = ["sed -E 's/^([^,]*), *(.*)$/\\2 \\1/' names.txt > fixed.txt"]
+
+[[solutions]]
+why = "awk can split at the comma instead. The first pattern only runs on lines with two parts."
+run = ["awk -F ', *' 'NF == 2 { print $2, $1; next } { print }' names.txt > fixed.txt"]
+
+[[not_solutions]]
+why = "\\w+ takes single words, so it breaks up a long surname."
+run = ["sed -E 's/(\\w+), *(\\w+)/\\2 \\1/' names.txt > fixed.txt"]
+expect_says = "middle of her surname"
+
+[[not_solutions]]
+why = "Exactly one space leaves the extra one in place."
+run = ["sed -E 's/^([^,]*), (.*)$/\\2 \\1/' names.txt > fixed.txt"]
+expect_says = "two spaces after the comma"
+
+[[not_solutions]]
+why = "The groups are put back in the same order."
+run = ["sed -E 's/^([^,]*), *(.*)$/\\1 \\2/' names.txt > fixed.txt"]
+expect_says = "same order"
+
+[explain]
+what_changed = "fixed.txt has each name in First Last order. Anjali had no comma, so her line was left as it was."
+bites = "Names don't follow rules. Not everyone's family name comes last, and data like this often has lines with two commas, such as 'King, Martin, Jr'. Read the result."

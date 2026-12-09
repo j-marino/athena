@@ -1,0 +1,115 @@
+format = 1
+id = "git/restore-old-file"
+revision = 1
+title = "Bring back one file from an older commit"
+order = 70
+chapter = "basics"
+needs = ["git"]
+teaches = ["restore --source", "log -- path"]
+goal = "main should end with a new commit in which menu.txt is as it was in 'Add winter menu'. Every commit so far stays."
+brief = """
+Two later commits made menu.txt worse. Another commit in between added the opening hours, and those
+are fine. So you can't just move the branch back: you want one file from the past, as a new commit.
+The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+cd shop
+git init -q
+git add name.txt
+git commit -qm 'Add shop name'
+printf 'soup 4\\npie 5\\ntea 2\\n' > menu.txt
+git add menu.txt
+git commit -qm 'Add winter menu'
+printf 'SOUP....4\\nPIE.....5\\nTEA.....2\\n' > menu.txt
+git commit -qam 'Reformat menu'
+echo '9 to 5' > hours.txt
+git add hours.txt
+git commit -qm 'Add opening hours'
+printf 'SOUP....9\\nPIE.....9\\nTEA.....9\\n' > menu.txt
+git commit -qam 'Try new menu prices'
+git rev-parse HEAD > "$ATHENA_SECRET/before"
+"""
+
+[[setup.files]]
+path = "shop/name.txt"
+text = "The Corner Shop\n"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/main"
+path = "menu.txt"
+contains = "soup 4\npie 5\ntea 2"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/main"
+path = "hours.txt"
+contains = "9 to 5"
+
+[[checks]]
+type = "script"
+script = 'git -C /lab/shop merge-base --is-ancestor "$(cat /athena-secret/before)" refs/heads/main'
+
+[[checks]]
+type = "git.current_branch"
+repo = "shop"
+branch = "main"
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "not", check = { type = "git.in_history", repo = "shop", ref = "refs/heads/main", subject = "Try new menu prices" } }
+says = "main moved back, so commits you wanted to keep aren't on it. git reflog shows where it was, and git reset --hard takes it back there."
+
+[[feedback]]
+when = { type = "not", check = { type = "git.current_branch", repo = "shop", branch = "main" } }
+says = "You've left main, so you're looking at an old commit while main hasn't changed. git switch main goes back."
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "git.path_status", repo = "shop", path = "menu.txt", status = " M" }, { type = "git.path_status", repo = "shop", path = "menu.txt", status = "M " }] }
+says = "menu.txt has changes that aren't committed yet. If it looks right, commit it."
+
+[hints]
+steps = [
+  "git can copy one file out of any older commit into your folder, without moving the branch.",
+  "git log --oneline -- menu.txt lists the commits that touched the file. Then look at the --source option of git restore.",
+  "git restore --source=HEAD~3 menu.txt, then git add menu.txt and git commit -m 'Go back to the winter menu'",
+]
+
+[[solutions]]
+why = "Copy the old version into your folder, then commit it as a new change."
+run = [
+  "git restore --source=HEAD~3 menu.txt",
+  "git add menu.txt",
+  "git commit -m 'Go back to the winter menu'",
+]
+
+[[solutions]]
+why = "The older form of the same thing. It stages the file for you."
+run = ["git checkout HEAD~3 -- menu.txt", "git commit -m 'Go back to the winter menu'"]
+
+[[not_solutions]]
+why = "This moves the branch back, and drops the opening hours commit too."
+run = ["git reset --hard HEAD~3"]
+expect_says = "main moved back"
+
+[[not_solutions]]
+why = "Without a file name, checkout moves you to the old commit and leaves main where it was."
+run = ["git checkout HEAD~3"]
+expect_says = "You've left main"
+
+[[not_solutions]]
+why = "The file is right, but only in your folder."
+run = ["git restore --source=HEAD~3 menu.txt"]
+expect_says = "aren't committed yet"
+
+[explain]
+what_changed = "main has one new commit on top, in which menu.txt matches the winter menu. The commits before it are all still there."
+bites = "Restoring a file overwrites your uncommitted changes to it with no warning, and git can't bring those back."

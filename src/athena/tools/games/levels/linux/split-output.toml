@@ -1,0 +1,89 @@
+format = 1
+id = "linux/split-output"
+revision = 1
+title = "Split a program's output and errors"
+order = 100
+chapter = "everyday"
+needs = ["bash"]
+teaches = ["> and 2>", "stdout and stderr"]
+goal = "report.txt holds only audit.sh's normal output, and errors.txt holds only its error messages."
+brief = """
+./audit.sh prints a report and complains about what it can't read, and it all lands on your screen
+mixed up. You want to send the report to your manager and the errors to whoever can fix them. Its text
+doesn't say which line is which, but programs send the two kinds down separate channels.
+"""
+
+[setup]
+script = '''
+cat > audit.sh <<'EOF'
+#!/bin/bash
+echo 'checked /etc/hosts: fine'
+echo 'cannot read /srv/keys' >&2
+echo 'checked the error pages: fine'
+echo 'cannot open /data/old.db' >&2
+echo 'checked /var/www: fine'
+echo 'no such folder: /mnt/share' >&2
+EOF
+chmod +x audit.sh
+'''
+
+[[checks]]
+type = "file.equals"
+path = "report.txt"
+text = """
+checked /etc/hosts: fine
+checked the error pages: fine
+checked /var/www: fine
+"""
+
+[[checks]]
+type = "file.equals"
+path = "errors.txt"
+text = """
+cannot read /srv/keys
+cannot open /data/old.db
+no such folder: /mnt/share
+"""
+
+[[feedback]]
+when = { type = "file.contains", path = "errors.txt", text = "checked" }
+says = "errors.txt has report lines in it. > or 1> is normal output, and 2> is errors. Check which file each one points at."
+
+[[feedback]]
+when = { type = "file.contains", path = "report.txt", text = "cannot" }
+says = "report.txt has error messages in it. 2>&1 joins errors onto normal output, which is the opposite of what you need here."
+
+[[feedback]]
+when = { type = "file.exists", path = "report.txt" }
+unless = { type = "file.exists", path = "errors.txt" }
+says = "report.txt looks at the normal output. The errors still went to your screen, so they need a file of their own."
+
+[hints]
+steps = [
+  "Programs have two output channels: stdout (number 1) for results and stderr (number 2) for problems. On a screen they look the same.",
+  "> sends stdout to a file. 2> sends stderr to a file. You can use both in one command.",
+  "./audit.sh > report.txt 2> errors.txt",
+]
+
+[[solutions]]
+why = "Give each channel its own file."
+run = ["./audit.sh > report.txt 2> errors.txt"]
+
+[[not_solutions]]
+why = "2>&1 joins the channels, which is the opposite of splitting them."
+run = ["./audit.sh > report.txt 2>&1"]
+expect_says = "2>&1 joins"
+
+[[not_solutions]]
+why = "These point the wrong way round."
+run = ["./audit.sh > errors.txt 2> report.txt"]
+expect_says = "errors.txt has report lines"
+
+[[not_solutions]]
+why = "Only normal output was saved."
+run = ["./audit.sh > report.txt"]
+expect_says = "need a file of their own"
+
+[explain]
+what_changed = "The report and the errors are in separate files, and your screen stayed quiet."
+bites = "A program decides for itself which channel to use, and some write ordinary messages to stderr. And > empties its file before the program starts, so use >> if you want to add to one."

@@ -1,0 +1,72 @@
+format = 1
+id = "git/who-set-price"
+revision = 1
+title = "Find out who changed a line"
+order = 150
+chapter = "search"
+needs = ["git"]
+teaches = ["blame", "log -S"]
+goal = "Find who set the delivery price to 12.50 in rates.txt, and say their name with: game answer NAME"
+brief = """
+A customer is asking why delivery costs 12.50, and you want to ask the person who chose that price.
+Format Bot later tidied the spacing of every line in the file, but it didn't choose any prices, so
+its name isn't the answer. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+commit_as() {
+  GIT_AUTHOR_NAME="$1" GIT_AUTHOR_EMAIL="$1@example.invalid" \\
+  GIT_COMMITTER_NAME="$1" GIT_COMMITTER_EMAIL="$1@example.invalid" \\
+  git commit -qam "$2"
+}
+# Who does what changes each time, so the answer has to be found in the history.
+set -- Priya Tomas Wen Dana Priya Tomas Wen
+shift $((RANDOM % 4))
+first=$1
+second=$2
+third=$3
+fourth=$4
+printf 'delivery 9.75\\nwrapping 2.00\\nreturns 5.00\\n' > rates.txt
+git add rates.txt
+commit_as "$first" 'Add rates'
+sed -i 's/^wrapping 2.00/wrapping 2.50/' rates.txt
+commit_as "$third" 'Raise wrapping'
+sed -i 's/^delivery 9.75/delivery 12.50/' rates.txt
+commit_as "$second" 'Update prices for the new courier'
+sed -i 's/^returns 5.00/returns 4.00/' rates.txt
+commit_as "$fourth" 'Lower returns'
+sed -i 's/ /      /' rates.txt
+commit_as 'Format Bot' 'Tidy spacing'
+echo "$second" > "$ATHENA_SECRET/answer"
+"""
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "git blame names the last commit to touch each line. Here that's the bot, for every line. You need to look past commits that only change spaces.",
+  "git blame -w ignores changes to spaces. git log -S finds commits where a piece of text appeared or disappeared, and tidying doesn't do that.",
+  "git blame -w rates.txt, or git log -S 12.50 -- rates.txt, then game answer with the name it shows.",
+]
+
+[[solutions]]
+why = "blame, told to ignore changes that only affect spaces."
+run = ['''game answer "$(git blame -w -L 1,1 --porcelain rates.txt | sed -n 's/^author //p')"''']
+
+[[solutions]]
+why = "Ask the log which commit added the text 12.50. Tidying the spaces doesn't count, so only one commit matches."
+run = ['''game answer "$(git log -S 12.50 --format=%an -- rates.txt)"''']
+
+[[not_solutions]]
+why = "Plain blame only sees the last commit to touch the line, and that was the bot."
+run = ['''game answer "Format Bot"''']
+
+[explain]
+what_changed = "Nothing changed. You read the history, and found the person behind the line and not the last one to touch it."
+bites = "blame names who made the commit, not who had the idea. If someone committed for a colleague, or a file moved, the name can mislead you. Read the commit too."

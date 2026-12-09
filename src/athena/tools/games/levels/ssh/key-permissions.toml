@@ -1,0 +1,120 @@
+format = 1
+id = "ssh/key-permissions"
+revision = 1
+title = "Fix the permissions ssh refuses to work with"
+order = 20
+chapter = "keys"
+backend = "netlab"
+needs = ["ssh", "sshd", "ssh-keygen", "ip", "ss"]
+teaches = ["chmod", "StrictModes", "reading the server's log"]
+goal = "ssh 10.21.0.2 hostname logs in with your existing key and prints web."
+brief = """
+Someone restored your files and web's files from a backup, and the permissions came back wrong. The key itself is fine.
+Run ssh 10.21.0.2 hostname. All it says is Permission denied, because a server doesn't tell strangers why it refused them. Its log does: /tmp/lab/logs/web.log.
+web's own folder is ~/servers/web, which on a real server would be ~/.ssh. There's more than one problem, and each error only shows you the next one.
+"""
+
+[setup]
+script = """
+chmod 700 servers
+ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
+mkdir -m 700 .ssh
+ssh-keygen -q -t ed25519 -N '' -f .ssh/id_ed25519
+cp .ssh/id_ed25519.pub servers/web/authorized_keys
+printf '10.21.0.2 %s\\n' "$(cut -d' ' -f1,2 servers/web/host_key.pub)" > .ssh/known_hosts
+chmod 644 .ssh/id_ed25519
+chmod 666 servers/web/authorized_keys
+chmod 777 servers/web
+# Newer sshd locks out an address after a few failed logins, and failing is the point here.
+if /usr/sbin/sshd -t -f /lab/servers/web/sshd_config -o PerSourcePenalties=no 2>/dev/null; then
+  echo 'PerSourcePenalties no' >> /lab/servers/web/sshd_config
+fi
+"""
+boot = """
+lab_host web
+lab_wire laptop 10.21.0.1/24 web 10.21.0.2/24
+lab_service web web /usr/sbin/sshd -D -e -f /lab/servers/web/sshd_config
+lab_wait_port web 22
+"""
+
+[[setup.files]]
+path = "servers/web/sshd_config"
+text = """
+Port 22
+HostKey /lab/servers/web/host_key
+AuthorizedKeysFile /lab/servers/web/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+[[checks]]
+type = "live.script"
+script = "ssh -o BatchMode=yes -o ConnectTimeout=2 10.21.0.2 hostname 2>/dev/null"
+output = "web"
+
+[[checks]]
+type = "not"
+check = { type = "file.contains", path = "servers/web/sshd_config", text = "StrictModes no" }
+
+[[feedback]]
+when = { type = "file.contains", path = "servers/web/sshd_config", text = "StrictModes no" }
+says = "That turns off the check instead of fixing the problem. Take StrictModes no back out and fix the permissions."
+
+[[feedback]]
+when = { type = "live.script", script = '''! grep -qF "$(cut -d' ' -f2 ~/.ssh/id_ed25519.pub)" ~/servers/web/authorized_keys''' }
+says = "web doesn't list this key. If you made a new one, web still only knows the old one. The old key was fine: only its permissions were wrong."
+
+[[feedback]]
+when = { type = "live.script", script = '''[ -z "$(find ~/.ssh/id_ed25519 -perm /077)" ]''' }
+unless = { type = "live.script", script = '''[ -z "$(find ~/servers/web/authorized_keys ~/servers/web -maxdepth 0 -perm /022)" ]''' }
+says = "Your key file is right now, and web still refuses. Its log says why: look for 'Authentication refused'. It names one path at a time."
+
+[[feedback]]
+when = { type = "live.script", script = '''[ -z "$(find ~/servers/web/authorized_keys ~/servers/web -maxdepth 0 -perm /022)" ]''' }
+unless = { type = "live.script", script = '''[ -z "$(find ~/.ssh/id_ed25519 -perm /077)" ]''' }
+says = "web's side is right now. Run ssh again: this time it gets as far as using your key, and it prints a warning about the key file."
+
+[hints]
+steps = [
+  "There are problems at both ends. sshd won't trust a list of keys that other people can change, and ssh won't use a private key that other people can read.",
+  "grep refused /tmp/lab/logs/web.log names the path sshd won't trust. Compare it with ls -l ~/.ssh/id_ed25519 ~/servers/web/authorized_keys and ls -ld ~/servers/web.",
+  "chmod 600 ~/.ssh/id_ed25519, then chmod 600 ~/servers/web/authorized_keys, then chmod 700 ~/servers/web",
+]
+
+[[solutions]]
+why = "Only you can read the private key, and only you can change the server's folder and list."
+run = [
+  "chmod 600 ~/.ssh/id_ed25519",
+  "chmod 600 ~/servers/web/authorized_keys",
+  "chmod 700 ~/servers/web",
+]
+
+[[solutions]]
+why = "sshd only minds others being able to write, so 644 and 755 are also accepted on the server's side."
+run = [
+  "chmod 400 ~/.ssh/id_ed25519",
+  "chmod 644 ~/servers/web/authorized_keys",
+  "chmod 755 ~/servers/web",
+]
+
+[[not_solutions]]
+why = "This fixes your end only."
+run = ["chmod 600 ~/.ssh/id_ed25519"]
+expect_says = "look for 'Authentication refused'"
+
+[[not_solutions]]
+why = "This fixes the server's end only."
+run = ["chmod 600 ~/servers/web/authorized_keys", "chmod 700 ~/servers/web"]
+expect_says = "it prints a warning about the key file"
+
+[[not_solutions]]
+why = "A new key has good permissions, but web doesn't list it."
+run = ["rm -f ~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub", "ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519"]
+expect_says = "web doesn't list this key"
+
+[explain]
+what_changed = "Your private key can be read only by you, and only you can change web's list and its folder. Those are the two things ssh insists on, one at each end."
+bites = "On a real server, a group-writable home folder causes the same refusal, and it's easy to miss. The client only ever says 'Permission denied', so read the server's log. On most systems that's journalctl -u sshd, or -u ssh on Debian and Ubuntu."

@@ -1,0 +1,114 @@
+format = 1
+id = "git/abort-merge"
+revision = 1
+title = "Back out of a merge"
+order = 100
+chapter = "branches"
+needs = ["git"]
+teaches = ["merge --abort"]
+goal = "Stop the merge. main should be just as it was before you started, and old-layout should be left alone."
+brief = """
+You meant to merge new-layout into main, but you typed old-layout. Now git has stopped with conflicts
+in the middle of the merge. There's nothing here worth fixing, because it's the wrong branch. The
+folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+printf 'Welcome\\nOpen today\\n' > page.txt
+echo 'plain' > style.txt
+git add .
+git commit -qm 'Add first page'
+git branch new-layout
+git switch -qc old-layout
+printf 'WELCOME\\nOPEN\\n' > page.txt
+echo 'boxes' > style.txt
+git commit -qam 'Try the old layout'
+git switch -q main
+printf 'Welcome to the shop\\nOpen every day\\n' > page.txt
+echo 'clean' > style.txt
+git commit -qam 'Improve the page'
+git merge old-layout > /dev/null 2>&1 || true
+"""
+
+[[checks]]
+type = "not"
+check = { type = "git.ref_exists", repo = "shop", ref = "MERGE_HEAD" }
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Improve the page"
+
+[[checks]]
+type = "git.merge_count"
+repo = "shop"
+ref = "refs/heads/main"
+count = 0
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "old-layout"
+subject = "Try the old layout"
+
+[[checks]]
+type = "git.current_branch"
+repo = "shop"
+branch = "main"
+
+[[checks]]
+type = "file.contains"
+path = "shop/page.txt"
+text = "Welcome to the shop"
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "git.merge_count", repo = "shop", ref = "refs/heads/main", count = 1 }
+says = "The merge went ahead, so main has old-layout in it now, maybe with conflict markers too. git reset --hard HEAD~1 removes that merge commit."
+
+[[feedback]]
+when = { type = "not", check = { type = "git.branch_exists", repo = "shop", branch = "old-layout" } }
+says = "The old-layout branch is gone. Stopping a merge shouldn't need that. git reflog can help you find it again, or use game reset."
+
+[[feedback]]
+when = { type = "git.no_conflict", repo = "shop" }
+unless = { type = "not", check = { type = "git.ref_exists", repo = "shop", ref = "MERGE_HEAD" } }
+says = "The conflicts are marked as sorted out, but the merge is still under way. Git is waiting for you to finish it or cancel it."
+
+[hints]
+steps = [
+  "A merge that stops for conflicts hasn't made a commit yet, so there's nothing to undo. You only need to cancel it.",
+  "git status says what's going on, and it names the command that cancels this.",
+  "git merge --abort",
+]
+
+[[solutions]]
+why = "Tell git to give up on the merge. It puts things back as they were."
+run = ["git merge --abort"]
+
+[[solutions]]
+why = "Reset the files and index to the last commit, which also ends the merge. This one would lose any other uncommitted work."
+run = ["git reset --hard"]
+
+[[not_solutions]]
+why = "This records the conflict markers in a merge commit."
+run = ["git add .", "git commit --no-edit"]
+expect_says = "The merge went ahead"
+
+[[not_solutions]]
+why = "Staging tells git the conflicts are fixed. It doesn't end the merge."
+run = ["git add ."]
+expect_says = "still under way"
+
+[explain]
+what_changed = "No commit was made. main and your files are as they were, and git is no longer in the middle of a merge."
+bites = "If you had uncommitted changes when the merge started, git's manual warns that --abort may not be able to rebuild them. Commit or stash first."

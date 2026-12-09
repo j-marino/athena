@@ -1,0 +1,104 @@
+format = 1
+id = "linux/rename-nested"
+revision = 1
+title = "Rename files across nested folders"
+order = 70
+chapter = "finding"
+needs = ["find", "mv"]
+teaches = ["find -exec", "basename", "dirname"]
+goal = "Every file ending in .jpeg under photos now ends in .jpg, in the same folder. Other files keep their names."
+brief = """
+The new photo gallery only accepts the .jpg ending. The photos are spread out over folders, and two of
+them have the same name in different folders. A caption file has .jpeg in the middle of its name, but it
+isn't a photo. You're in the photos folder.
+"""
+
+[setup]
+cwd = "photos"
+script = '''
+mkdir -p photos/2023 photos/2024/captions
+cd photos
+for name in top.jpeg 2023/beach.jpeg 2023/cover.jpeg 2024/cover.jpeg '2024/school trip.jpeg' \
+  2024/done.jpg 2023/notes.txt 2024/captions/beach.jpeg.txt; do
+  echo "this is $name" > "$name"
+done
+'''
+
+[[checks]]
+type = "script"
+output = '''
+./2023/beach.jpg
+./2023/cover.jpg
+./2023/notes.txt
+./2024/captions/beach.jpeg.txt
+./2024/cover.jpg
+./2024/done.jpg
+./2024/school trip.jpg
+./top.jpg
+'''
+script = '''cd /lab/photos && find . -type f | LC_ALL=C sort'''
+
+[[checks]]
+type = "file.equals"
+path = "photos/2023/cover.jpg"
+text = "this is 2023/cover.jpeg"
+
+[[checks]]
+type = "file.equals"
+path = "photos/2024/cover.jpg"
+text = "this is 2024/cover.jpeg"
+
+[[feedback]]
+when = { type = "script", script = '''find /lab/photos -name '*.jpeg.jpg' | grep -q .''' }
+says = "Some names now end in .jpeg.jpg. {} is the whole old name, so the old ending has to be cut off before you add the new one."
+
+[[feedback]]
+when = { type = "file.absent", path = "photos/2024/captions/beach.jpeg.txt" }
+says = "The caption file was renamed. It has .jpeg in the middle of its name, and should stay as it was. Match names that end in .jpeg, and use game reset."
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "file.exists", path = "photos/cover.jpg" }, { type = "file.exists", path = "photos/beach.jpg" }] }
+says = "Files were moved up out of their folders. Keep the folder part of the name when you build the new one. Use game reset, since one cover may have replaced the other."
+
+[[feedback]]
+when = { type = "file.exists", path = "photos/top.jpg" }
+unless = { type = "file.exists", path = "photos/2023/beach.jpg" }
+says = "The top folder is done, but the folders below it aren't. A wildcard like *.jpeg only looks in one folder. find goes down through all of them."
+
+[[feedback]]
+when = { type = "script", script = '''find /lab/photos -name '*.jpeg' | grep -q . && find /lab/photos -name '*.jpg' | grep -qv done.jpg''' }
+says = "Some files still end in .jpeg. Look for names with spaces in them: quote each name in your command."
+
+[hints]
+steps = [
+  "This takes two steps for each file: find every .jpeg file below here, then work out each file's new name from its old one.",
+  "find . -type f -name '*.jpeg' finds them. -exec runs a command on each. dirname gives a path's folder, and basename NAME .jpeg gives its file name without that ending. Quote everything, for the name with a space.",
+  "find . -type f -name '*.jpeg' -exec bash -c 'mv -- \"$1\" \"$(dirname \"$1\")/$(basename \"$1\" .jpeg).jpg\"' _ {} \\;",
+]
+
+[[solutions]]
+why = "find starts a small shell for each file, and that works out the new name."
+run = ["find . -type f -name '*.jpeg' -exec bash -c 'mv -- \"$1\" \"$(dirname \"$1\")/$(basename \"$1\" .jpeg).jpg\"' _ {} \\;"]
+
+[[solutions]]
+why = "A loop that reads what find prints. Separating names with a zero byte is safe for any name."
+run = ["find . -type f -name '*.jpeg' -print0 | while IFS= read -r -d '' f; do mv -- \"$f\" \"$(dirname \"$f\")/$(basename \"$f\" .jpeg).jpg\"; done"]
+
+[[not_solutions]]
+why = "This adds .jpg to the whole name, leaving .jpeg in it."
+run = ["find . -type f -name '*.jpeg' -exec mv {} {}.jpg \\;"]
+expect_says = ".jpeg.jpg"
+
+[[not_solutions]]
+why = "A wildcard doesn't look in the folders below."
+run = ["for f in *.jpeg; do mv -- \"$f\" \"$(basename \"$f\" .jpeg).jpg\"; done"]
+expect_says = "only looks in one folder"
+
+[[not_solutions]]
+why = "Without the end of the name fixed in the pattern, the caption gets renamed too."
+run = ["find . -type f -name '*.jpeg*' -exec bash -c 'mv -- \"$1\" \"$(dirname \"$1\")/$(basename \"$1\" .jpeg).jpg\"' _ {} \\;"]
+expect_says = "caption file was renamed"
+
+[explain]
+what_changed = "Each photo has a new ending in the same folder, and its contents are the same. The caption file is untouched."
+bites = "mv replaces a file that's already there, with no warning. If both photo.jpeg and photo.jpg exist, one is lost. Use mv -n to refuse, or look with find first."

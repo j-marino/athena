@@ -1,0 +1,86 @@
+format = 1
+id = "security/read-certificate"
+revision = 1
+title = "Which certificate covers this site?"
+order = 50
+chapter = "certificates"
+needs = ["openssl", "shuf"]
+teaches = ["openssl x509", "subjectAltName"]
+goal = "Say which certificate is valid for pay.shop.example, with its file name: game answer cert-N.pem"
+brief = """
+Someone left three certificates on the server, and only one will work for the payment site. A certificate lists the names it
+covers, in a part called the Subject Alternative Name, or SAN for short. Browsers only look there.
+The files are in the folder called certs.
+"""
+
+[setup]
+cwd = "certs"
+script = '''
+mkdir certs
+make_cert() {
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout /dev/null \
+    -days 3650 -subj "/CN=$2" -addext "subjectAltName=$3" -out "$1" 2> /dev/null
+}
+set -- $(printf '1\n2\n3\n' | shuf)
+# Right, through a wildcard that covers one level of name.
+make_cert "certs/cert-$1.pem" shop.example 'DNS:shop.example,DNS:*.shop.example'
+# The common name fits, and the SAN that browsers read doesn't.
+make_cert "certs/cert-$2.pem" pay.shop.example 'DNS:old.shop.example'
+# A wildcard covers names below this one, and not the name itself.
+make_cert "certs/cert-$3.pem" api.shop.example 'DNS:*.pay.shop.example'
+echo "cert-$1.pem" > "$ATHENA_SECRET/answer"
+'''
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "Look inside each file. The name at the top, the common name, may mislead: browsers ignore it, and read only the SAN. A * stands for exactly one part of a name.",
+  "openssl x509 reads a certificate. -noout leaves out the encoded blob, and -ext subjectAltName prints the names. -checkhost asks directly whether a name fits.",
+  "openssl x509 -in cert-1.pem -noout -ext subjectAltName -checkhost pay.shop.example, and the same for the other two.",
+]
+
+[[solutions]]
+why = "Ask openssl whether the name fits each certificate."
+run = ['''
+for f in *.pem; do
+  if openssl x509 -in "$f" -noout -checkhost pay.shop.example | grep -q 'does match'; then
+    game answer "$f"
+  fi
+done
+''']
+
+[[solutions]]
+why = "Read the names yourself: *.shop.example covers pay.shop.example."
+run = ['''
+for f in *.pem; do
+  if openssl x509 -in "$f" -noout -ext subjectAltName | grep -qF '*.shop.example'; then
+    game answer "$f"
+  fi
+done
+''']
+
+[[not_solutions]]
+why = "The common name fits, but browsers ignore it, and this certificate's SAN doesn't."
+run = ['''
+for f in *.pem; do
+  if openssl x509 -in "$f" -noout -subject | grep -q 'pay.shop.example'; then
+    game answer "$f"
+  fi
+done
+''']
+
+[[not_solutions]]
+why = "*.pay.shop.example covers names below pay.shop.example, not that name itself."
+run = ['''
+for f in *.pem; do
+  if openssl x509 -in "$f" -noout -ext subjectAltName | grep -q 'pay.shop.example'; then
+    game answer "$f"
+  fi
+done
+''']
+
+[explain]
+what_changed = "Nothing changed. The right certificate covers pay.shop.example through its wildcard, *.shop.example."
+bites = "Covering the name is only one test. A browser also checks the dates, and that a trusted authority signed it. These three are self-signed, so a browser would still warn about all of them."
