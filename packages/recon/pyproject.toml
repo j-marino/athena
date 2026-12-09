@@ -3,8 +3,8 @@ name = "athena-recon"
 version = "0.1.0"
 description = "What's plugged in, what this machine talks to, and what's around you. Only listens."
 requires-python = ">=3.13"
-# httpx is for the public lookup only (tools/recon/public.py), which isn't built yet.
-dependencies = ["athena==0.1.0"]
+# httpx is for the public lookup only (tools/recon/public.py), the one network code in recon.
+dependencies = ["athena==0.1.0", "httpx>=0.28"]
 
 [tool.uv.sources]
 athena = { workspace = true }

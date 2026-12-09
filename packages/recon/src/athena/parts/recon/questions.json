@@ -1,0 +1,18 @@
+{
+ "questions": [
+  {
+   "id": "recon.public",
+   "question": "What does the internet see of my connection?",
+   "ask": [
+    "what is my public ip",
+    "what is my ip address",
+    "what can websites see about me",
+    "who owns my ip address",
+    "is my vpn working",
+    "is my vpn hiding my ip",
+    "what does the internet see"
+   ],
+   "says": "Run 'athena recon public', or press p on the Recon page. It asks stat.ripe.net which address your connection comes from and who owns it, and asks your DNS server for the address's name. It asks you first every time, because it contacts a service, and it keeps nothing. If a VPN is up but the address belongs to your normal provider, it warns that the VPN may not be carrying your traffic."
+  }
+ ]
+}
