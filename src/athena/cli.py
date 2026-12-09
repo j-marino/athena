@@ -9,8 +9,8 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from athena.contract import EXIT_FAILED, SCHEMA
-from athena.core import root_guard
+from athena.contract import EXIT_FAILED, EXIT_MISSING_CAPABILITY, SCHEMA
+from athena.core import parts, root_guard
 from athena.core.registry import Discovery, discover
 
 ROOT_HELP = """\
@@ -37,7 +37,13 @@ A opens the assistant. Every command has its own --help, like: athena ctf analyz
 
 
 # Commands that live here rather than in a tool's folder.
-_OWN_COMMANDS = ("assist", "explain", "update", "writeup")
+_OWN_COMMANDS = ("assist", "explain", "parts", "update", "writeup")
+
+
+def _root_help() -> str:
+    """The help, naming parts that aren't installed. It never pushes them any harder than that."""
+    absent = parts.absent()
+    return ROOT_HELP + (f"\n\nAlso available: {', '.join(absent)} (athena parts)" if absent else "")
 
 
 def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
@@ -48,7 +54,7 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
     """
     # athena --help is the full manual, like a man page. Each command keeps its own --help.
     root = typer.Typer(
-        add_completion=False, help=ROOT_HELP, epilog=ROOT_EPILOG, add_help_option=False
+        add_completion=False, help=_root_help(), epilog=ROOT_EPILOG, add_help_option=False
     )
 
     def show_manual(value: bool) -> None:
@@ -189,6 +195,43 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
         output.expanduser().write_text(text, encoding="utf-8")
         typer.echo(f"Saved to {output}")
 
+    @root.command("parts")
+    def list_parts(
+        as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+    ) -> None:
+        """List the parts of Athena: what's installed, and what else there is."""
+        found = parts.installed()
+        rows = [
+            {
+                "name": name,
+                "title": entry["title"],
+                "summary": entry["summary"],
+                "installed": found.get(name) is not None,
+            }
+            for name, entry in parts.catalogue().items()
+        ]
+        known = set(parts.catalogue())
+        rows += [
+            {
+                "name": p.name,
+                "title": p.title,
+                "summary": p.summary,
+                "installed": True,
+                "own": False,
+            }
+            for p in found.parts
+            if p.name not in known
+        ]
+        if as_json:
+            print(json.dumps({"parts": rows, "failures": found.failures}, indent=2, sort_keys=True))
+            return
+        for row in rows:
+            mark = "x" if row["installed"] else " "
+            note = "  (not from Athena)" if row.get("own") is False else ""
+            print(f"[{mark}] {row['name']:8} {row['summary']}{note}")
+        for name, reason in found.failures.items():
+            err_console.print(Text(f"Couldn't load part '{name}': {reason}", "yellow"))
+
     failures = dict(discovery.failures)
     for tool in discovery.tools:
         if tool.cli is None or only not in (None, tool.name):
@@ -219,6 +262,15 @@ def _refuse(problem: str, arguments: list[str]) -> None:
     raise SystemExit(EXIT_FAILED)
 
 
+def _not_installed(part: str, arguments: list[str]) -> None:
+    message = parts.not_installed_message(part)
+    if "--json" in arguments:
+        print(json.dumps({"schema": SCHEMA, "status": "error", "errors": [message]}))
+    else:
+        Console(stderr=True).print(Text(message, style="yellow"))
+    raise SystemExit(EXIT_MISSING_CAPABILITY)
+
+
 class _App:
     """The `athena` command. It only builds what this run needs, when it's run."""
 
@@ -230,6 +282,10 @@ class _App:
         if arguments[:1] == [root_guard.ALLOW_FLAG]:
             arguments = arguments[1:]
         discovery = discover()
+        if arguments and arguments[0] not in {tool.name for tool in discovery.tools}:
+            missing = parts.missing_part_for(arguments[0])
+            if missing:
+                _not_installed(missing, arguments)
         return build_app(discovery, _wanted(arguments, discovery))(*args, **kwargs)
 
 

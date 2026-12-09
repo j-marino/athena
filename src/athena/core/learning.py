@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from athena.core import parts
 from athena.core.findings import Finding
 
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "learning.json"
@@ -120,15 +121,16 @@ LESSONS_FILE = DATA_FILE.parent / "lessons.json"
 @functools.cache
 def lessons() -> dict[str, tuple[str, str]]:
     """Short built-in lessons by topic: (title, text). They work offline."""
-    try:
-        data = json.loads(LESSONS_FILE.read_text(encoding="utf-8"))["lessons"]
-    except (OSError, ValueError, KeyError):
-        return {}
-    return {
-        topic: (item["title"], item["text"])
-        for topic, item in data.items()
-        if isinstance(item, dict) and isinstance(item.get("title"), str)
-    }
+    found: dict[str, tuple[str, str]] = {}
+    for file in (LESSONS_FILE, *parts.data_files("lessons.json")):
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))["lessons"]
+        except (OSError, ValueError, KeyError):
+            continue
+        for topic, item in data.items():
+            if isinstance(item, dict) and isinstance(item.get("title"), str):
+                found.setdefault(topic, (item["title"], item["text"]))
+    return found
 
 
 def lesson_for(finding: Finding) -> tuple[str, str, str] | None:
