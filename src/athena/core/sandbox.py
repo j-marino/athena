@@ -467,16 +467,24 @@ def run_in_lab(
     stop: threading.Event | None = None,
     secret: Path | None = None,
     secret_writable: bool = False,
+    extra: list[str] | None = None,
 ) -> RunResult:
-    """Run something in a level's sandbox without a terminal: setup, a check or a solution."""
-    arguments = lab_arguments(
-        lab,
-        read_only=read_only,
-        workdir=workdir,
-        env=env,
-        secret=secret,
-        secret_writable=secret_writable,
-    )
+    """Run something in a level's sandbox without a terminal: setup, a check or a solution.
+
+    `extra` is more bubblewrap options, like a read-only bind of a compiler's folder. It can add to
+    what the sandbox holds, so only a caller's fixed words belong in it, never a level's text.
+    """
+    arguments = [
+        *lab_arguments(
+            lab,
+            read_only=read_only,
+            workdir=workdir,
+            env=env,
+            secret=secret,
+            secret_writable=secret_writable,
+        ),
+        *(extra or []),
+    ]
     limit = max(1, min(timeout, MAX_TIMEOUT))
     if read_only:
         return _run([*arguments, *lab_limits(), *command], limit, stop)

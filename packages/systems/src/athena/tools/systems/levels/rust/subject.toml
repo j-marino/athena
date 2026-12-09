@@ -1,0 +1,179 @@
+title = "Rust"
+order = 10
+about = "Follows the chapters of The Rust Programming Language, with problems from real programs."
+error_link = "https://doc.rust-lang.org/error_codes/{code}.html"
+
+# Levels use only Rust's standard library, because the sandbox has no network to fetch crates with.
+# cargo and rustc are found by asking rustc for its toolchain folder, shown read-only in the
+# sandbox. Everything cargo writes stays in the level's build folder.
+[toolchain]
+locate = "rustc-sysroot"
+programs = ["cargo", "rustc", "cc"]
+
+[toolchain.env]
+CARGO_HOME = "/lab/.cargo"
+CARGO_TARGET_DIR = "/lab/target"
+CARGO_NET_OFFLINE = "true"
+CARGO_BUILD_JOBS = "2"
+CARGO_INCREMENTAL = "0"
+CARGO_TERM_COLOR = "never"
+RUST_BACKTRACE = "0"
+
+[install]
+rustup = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
+Fedora = "sudo dnf install rust cargo clippy rustfmt gcc"
+Debian-or-Ubuntu = "sudo apt install rustc cargo rust-clippy rustfmt gcc"
+Arch = "sudo pacman -S rust gcc"
+
+[steps.build]
+run = ["cargo", "test", "--no-run", "--message-format=json"]
+diagnostics = "cargo-json"
+timeout = 120
+
+[steps.test]
+run = ["cargo", "test", "--no-fail-fast"]
+results = "libtest"
+timeout = 60
+
+[steps.lint]
+run = ["cargo", "clippy", "--all-targets", "--message-format=json", "--", "-D", "warnings"]
+diagnostics = "cargo-json"
+programs = ["cargo-clippy"]
+timeout = 120
+
+[steps.format]
+run = ["cargo", "fmt", "--check"]
+programs = ["cargo-fmt"]
+timeout = 30
+
+[steps.trace]
+run = ["cargo", "run", "--quiet"]
+timeout = 60
+
+[[template]]
+path = "Cargo.toml"
+text = '''
+[package]
+name = "level"
+version = "0.1.0"
+edition = "2024"
+'''
+
+[[template]]
+path = ".gitignore"
+text = "target/\n"
+
+[[chapters]]
+id = "ch01"
+title = "1. Getting Started"
+link = "https://doc.rust-lang.org/book/ch01-00-getting-started.html"
+
+[[chapters]]
+id = "ch02"
+title = "2. Programming a Guessing Game"
+link = "https://doc.rust-lang.org/book/ch02-00-guessing-game-tutorial.html"
+
+[[chapters]]
+id = "ch03"
+title = "3. Common Programming Concepts"
+link = "https://doc.rust-lang.org/book/ch03-00-common-programming-concepts.html"
+
+[[chapters]]
+id = "ch04"
+title = "4. Understanding Ownership"
+link = "https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html"
+
+[[chapters]]
+id = "ch05"
+title = "5. Using Structs"
+link = "https://doc.rust-lang.org/book/ch05-00-structs.html"
+
+[[chapters]]
+id = "ch06"
+title = "6. Enums and Pattern Matching"
+link = "https://doc.rust-lang.org/book/ch06-00-enums.html"
+
+[[chapters]]
+id = "ch07"
+title = "7. Packages, Crates, and Modules"
+link = "https://doc.rust-lang.org/book/ch07-00-managing-growing-projects-with-packages-crates-and-modules.html"
+
+[[chapters]]
+id = "ch08"
+title = "8. Common Collections"
+link = "https://doc.rust-lang.org/book/ch08-00-common-collections.html"
+
+[[chapters]]
+id = "ch09"
+title = "9. Error Handling"
+link = "https://doc.rust-lang.org/book/ch09-00-error-handling.html"
+
+[[chapters]]
+id = "ch10"
+title = "10. Generics, Traits, and Lifetimes"
+link = "https://doc.rust-lang.org/book/ch10-00-generics.html"
+
+[[chapters]]
+id = "ch11"
+title = "11. Writing Automated Tests"
+link = "https://doc.rust-lang.org/book/ch11-00-testing.html"
+
+[[chapters]]
+id = "ch12"
+title = "12. A Command Line Program (project: tally)"
+link = "https://doc.rust-lang.org/book/ch12-00-an-io-project.html"
+
+[[chapters]]
+id = "ch13"
+title = "13. Iterators and Closures"
+link = "https://doc.rust-lang.org/book/ch13-00-functional-features.html"
+
+[[chapters]]
+id = "ch14"
+title = "14. More about Cargo"
+link = "https://doc.rust-lang.org/book/ch14-00-more-about-cargo.html"
+
+[[chapters]]
+id = "ch15"
+title = "15. Smart Pointers"
+link = "https://doc.rust-lang.org/book/ch15-00-smart-pointers.html"
+
+[[chapters]]
+id = "ch16"
+title = "16. Fearless Concurrency"
+link = "https://doc.rust-lang.org/book/ch16-00-concurrency.html"
+
+[[chapters]]
+id = "ch17"
+title = "17. Async and Futures"
+link = "https://doc.rust-lang.org/book/ch17-00-async-await.html"
+
+[[chapters]]
+id = "ch18"
+title = "18. Object Oriented Features"
+link = "https://doc.rust-lang.org/book/ch18-00-oop.html"
+
+[[chapters]]
+id = "ch19"
+title = "19. Patterns and Matching"
+link = "https://doc.rust-lang.org/book/ch19-00-patterns.html"
+
+[[chapters]]
+id = "ch20"
+title = "20. Advanced Features: Unsafe"
+link = "https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html"
+
+[[chapters]]
+id = "ch21"
+title = "21. Final Project: Servers"
+link = "https://doc.rust-lang.org/book/ch21-00-final-project-a-web-server.html"
+
+[[chapters]]
+id = "real"
+title = "Beyond the book: real practice"
+link = "https://doc.rust-lang.org/book/appendix-04-useful-development-tools.html"
+
+[[chapters]]
+id = "port"
+title = "Rewrite this C in Rust"
+link = "https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html"

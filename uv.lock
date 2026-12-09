@@ -10,6 +10,7 @@ members = [
     "athena-linux",
     "athena-osint",
     "athena-screen",
+    "athena-systems",
 ]
 
 [[package]]
@@ -60,6 +61,7 @@ all = [
     { name = "athena-linux" },
     { name = "athena-osint" },
     { name = "athena-screen" },
+    { name = "athena-systems" },
 ]
 ctf = [
     { name = "athena-ctf" },
@@ -82,6 +84,10 @@ snip = [
     { name = "athena-linux" },
     { name = "athena-osint" },
     { name = "athena-screen", extra = ["snip"] },
+    { name = "athena-systems" },
+]
+systems = [
+    { name = "athena-systems" },
 ]
 
 [package.dev-dependencies]
@@ -91,6 +97,7 @@ dev = [
     { name = "athena-linux" },
     { name = "athena-osint" },
     { name = "athena-screen" },
+    { name = "athena-systems" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "qrcode" },
@@ -114,11 +121,14 @@ requires-dist = [
     { name = "athena-screen", marker = "extra == 'all'", editable = "packages/screen" },
     { name = "athena-screen", marker = "extra == 'screen'", editable = "packages/screen" },
     { name = "athena-screen", extras = ["snip"], marker = "extra == 'snip'", editable = "packages/screen" },
+    { name = "athena-systems", marker = "extra == 'all'", editable = "packages/systems" },
+    { name = "athena-systems", marker = "extra == 'snip'", editable = "packages/systems" },
+    { name = "athena-systems", marker = "extra == 'systems'", editable = "packages/systems" },
     { name = "rich", specifier = ">=13" },
     { name = "textual", specifier = ">=1.0" },
     { name = "typer", specifier = ">=0.15" },
 ]
-provides-extras = ["ctf", "osint", "screen", "linux", "games", "all", "snip"]
+provides-extras = ["ctf", "osint", "screen", "linux", "games", "systems", "all", "snip"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -127,6 +137,7 @@ dev = [
     { name = "athena-linux", editable = "packages/linux" },
     { name = "athena-osint", editable = "packages/osint" },
     { name = "athena-screen", editable = "packages/screen" },
+    { name = "athena-systems", editable = "packages/systems" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-asyncio", specifier = ">=0.25" },
     { name = "qrcode", specifier = ">=8" },
@@ -218,6 +229,17 @@ requires-dist = [
     { name = "zxing-cpp", specifier = ">=3.0" },
 ]
 provides-extras = ["snip"]
+
+[[package]]
+name = "athena-systems"
+version = "0.1.0"
+source = { editable = "packages/systems" }
+dependencies = [
+    { name = "athena" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "athena", editable = "." }]
 
 [[package]]
 name = "certifi"
