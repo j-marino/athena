@@ -63,6 +63,7 @@ Flags ────────────────────────�
 | **Screen** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
 | **Games** | Teaches git by fixing real problems with the real program, in a sandbox | `athena games play git` |
 | **Ask** | Plain-English questions, matched to written answers, without AI | `athena ask "is this wifi safe"` |
+| **Packages** | Security updates, leftovers and broken packages. It changes nothing | `athena packages` |
 | **Overview** | Your machine on one screen: who can get in, and what to improve. It only reads | `athena overview` |
 | **System** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
 
@@ -100,6 +101,8 @@ It only reads. It changes nothing, sends nothing, never scans your network, and 
 **Wi-Fi.** A password-protected network gets no warning. Open networks and ones with broken encryption do. If you trust one of those, `athena overview trust add NAME` softens the warning. Only you add to that list, and Athena doesn't keep a record of networks you've been on.
 
 **Attempts against your machine.** `athena overview activity` shows failed SSH logins and sudo attempts from the last 7 days, and takes a login that worked after failures seriously. `athena overview watch` warns about new ones while it runs. Neither blocks anything: a wrong block can lock you out, so Athena suggests what to do, and you decide. Firewalls don't log what they block by default, so seeing port scans needs `sudo firewall-cmd --set-log-denied=unicast`, and Athena says so rather than reporting all clear.
+
+**Packages.** `athena packages` shows security fixes, updates, leftovers from old system versions, and duplicates. `--deep` also looks for broken dependencies, which takes about a minute. It only uses what dnf has already downloaded, says how old that is, and goes nowhere near the network. Only dnf is understood so far.
 
 **Some answers need root.** Who can really log in over SSH depends on settings only root can read. To include them:
 

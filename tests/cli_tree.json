@@ -207,6 +207,13 @@
   "--stable"
  ],
  "overview watch": [],
+ "packages": [
+  "--deep",
+  "--from-snapshot",
+  "--json",
+  "--save-snapshot",
+  "--stable"
+ ],
  "parts": [
   "--json"
  ],

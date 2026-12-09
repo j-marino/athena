@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024
@@ -129,6 +130,40 @@ def run(argv: tuple[str, ...], timeout: int = DEFAULT_TIMEOUT) -> ProbeResult:
     if argv not in ALLOWED:
         raise NotAllowed(" ".join(argv))
     return _execute(argv, timeout)
+
+
+# What dnf is asked, from its existing cache only. -C stops it using the network.
+DNF_QUERIES: dict[str, tuple[str, ...]] = {
+    "security": ("advisory", "list", "--security", "--updates"),
+    "upgrades": ("check-upgrade",),
+    "unneeded": ("repoquery", "--unneeded"),
+    "extras": ("repoquery", "--extras"),
+    "duplicates": ("repoquery", "--duplicates"),
+    "check": ("check",),
+}
+_DNF_TIMEOUTS = {"check": 180}
+
+
+def run_dnf(query: str) -> ProbeResult:
+    """Ask dnf something from a fixed list.
+
+    It would otherwise write to, and rotate, your ~/.local/state/dnf5.log each time. Its log goes to
+    a private folder that's thrown away, so asking it leaves nothing changed. As a normal user it
+    also has no cache of its own, so it's pointed at the system's, which it only reads.
+    """
+    with tempfile.TemporaryDirectory(prefix="athena-dnf-") as logs:
+        argv = (
+            "dnf",
+            "-C",
+            "-q",
+            "--setopt=cachedir=/var/cache/libdnf5",
+            f"--setopt=logdir={logs}",
+            *DNF_QUERIES[query],
+        )
+        result = _execute(argv, _DNF_TIMEOUTS.get(query, DEFAULT_TIMEOUT))
+    # The folder's name changes every time, and means nothing to anyone reading a report.
+    clean = (*argv[:4], "--setopt=logdir=(temporary)", *argv[5:])
+    return ProbeResult(clean, result.stdout, result.exit_code, result.failure, result.truncated)
 
 
 def run_as_root(argv: tuple[str, ...], timeout: int = DEFAULT_TIMEOUT) -> ProbeResult:

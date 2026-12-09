@@ -18,6 +18,7 @@ _SAFE_WITHOUT_SANDBOX = {
     "indicators",
     "osint",
     "overview",
+    "packages",
     "system",
     "update",
     "web",

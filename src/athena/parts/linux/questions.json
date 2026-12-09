@@ -400,20 +400,6 @@
    ]
   },
   {
-   "id": "updates.reboot",
-   "question": "Do I need to restart?",
-   "ask": [
-    "do i need to reboot",
-    "should i restart my computer",
-    "is a reboot needed",
-    "is my kernel up to date",
-    "is there a new kernel"
-   ],
-   "sections": [
-    "updates"
-   ]
-  },
-  {
    "id": "recovery.backups",
    "question": "Do I have backups?",
    "ask": [
@@ -496,6 +482,63 @@
     "ports"
    ],
    "lesson": "attacks"
+  },
+  {
+   "id": "updates.reboot",
+   "question": "Do I need to restart?",
+   "ask": [
+    "do i need to reboot",
+    "should i restart my computer",
+    "is a reboot needed",
+    "is my kernel up to date",
+    "is there a new kernel"
+   ],
+   "sections": [
+    "updates"
+   ],
+   "rules": [
+    "updates.reboot_kernel",
+    "updates.long_uptime"
+   ]
+  },
+  {
+   "id": "updates.security",
+   "question": "Are there security updates waiting?",
+   "ask": [
+    "do i have security updates",
+    "are there any updates",
+    "is my system up to date",
+    "what updates are available",
+    "should i update",
+    "am i missing patches"
+   ],
+   "sections": [
+    "updates"
+   ],
+   "rules": [
+    "updates.security",
+    "updates.no_security",
+    "updates.available",
+    "updates.replaced",
+    "updates.stale_data"
+   ],
+   "lesson": "packages"
+  },
+  {
+   "id": "packages.health",
+   "question": "Are any of my packages broken or left over?",
+   "ask": [
+    "do i have broken packages",
+    "are any packages erroneous",
+    "what packages are orphaned",
+    "what packages can i remove",
+    "which packages are unneeded",
+    "are there leftover packages",
+    "what can i uninstall",
+    "run athena packages"
+   ],
+   "says": "athena packages lists updates, leftovers and duplicates. Add --deep to look for broken dependencies too, which takes about a minute.",
+   "lesson": "packages"
   }
  ]
 }

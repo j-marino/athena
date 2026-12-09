@@ -81,6 +81,7 @@ def snapshot(**stdout):
             "pressure_io": "some avg10=0.0 avg60=0.00 avg300=0.0 total=1\n",
             "nsswitch": "passwd: files systemd\n",
         },
+        "packages": {"cache_updated": NOW, "sources": {}},
         "authorized_keys": [],
         "screen_lock": "",
         "backup_tools": ["restic"],

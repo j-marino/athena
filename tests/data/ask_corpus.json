@@ -76,7 +76,10 @@
   "any failed logins recently": "attacks.tried",
   "has someone tried to hack my computer": "attacks.tried",
   "how do i defend against attacks": "attacks.defend",
-  "is this public wifi ok": "network.safe"
+  "is this public wifi ok": "network.safe",
+  "any updates waiting": "updates.security",
+  "are there broken packages": "packages.health",
+  "which packages can be removed": "packages.health"
  },
  "refuse": [
   "what's the weather",

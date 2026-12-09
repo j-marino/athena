@@ -91,6 +91,9 @@
   "systemctl disable": {"flags": {
     "--now": "also stop it right away"
   }},
+  "dnf upgrade": {"flags": {
+    "--security": "only updates that fix security problems"
+  }},
   "git commit": {"flags": {
     "-m": "use this as the commit message",
     "--amend": "replace the last commit instead of adding one",

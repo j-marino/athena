@@ -58,7 +58,8 @@
    "summary": "See how your machine is doing, why, and how to improve and secure it.",
    "tools": [
     "system",
-    "overview"
+    "overview",
+    "packages"
    ],
    "commands": [
     "collect"
@@ -75,7 +76,12 @@
     "boot",
     "sudo",
     "secure",
-    "slow"
+    "slow",
+    "package",
+    "packages",
+    "dnf",
+    "update",
+    "updates"
    ]
   },
   "games": {
