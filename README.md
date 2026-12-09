@@ -108,23 +108,25 @@ Flags ────────────────────────�
 
 ## Tools
 
-| Tool | What it does | Command line |
+The sidebar names each page by what it does, and the commands keep their short names.
+
+| Page | What it does | Command line |
 |---|---|---|
-| **CTF** | Reads challenge files for flags and clues, and says how it found them | `athena ctf analyze PATH` |
-| **Steg** | Looks for hidden data in images, audio and video | `athena steg analyze PATH` |
-| **Decode** | Decodes base64, hex, base32 and more, through every layer, and identifies hashes | `athena decode auto TEXT` |
-| **Web** | Finds clues and unlinked pages on websites you're allowed to test | `athena web inspect URL` |
+| **Analyze challenge** | Reads challenge files for flags and clues, and says how it found them | `athena ctf analyze PATH` |
+| **Hidden data (steg)** | Looks for hidden data in images, audio and video | `athena steg analyze PATH` |
+| **Decode text** | Decodes base64, hex, base32 and more, through every layer, and identifies hashes | `athena decode auto TEXT` |
+| **Web challenges** | Finds clues and unlinked pages on websites you're allowed to test | `athena web inspect URL` |
 | **Wordlists** | Downloads and chooses wordlists for passwords, web paths and fuzzing | `athena wordlists get rockyou` |
-| **Links & IPs** | Finds links, IPs, domains and CVE numbers in text, and cleans them up | `athena indicators scan TEXT` |
-| **OSINT** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
-| **Screen** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
-| **Games** | Teaches git, Linux, SQL, networking and more by fixing real problems with the real programs, in a sandbox | `athena games play git` |
-| **Systems** | Teaches Rust in the order of the book, by writing real code, with pictures of memory | `athena systems play rust` |
-| **Ask** | Plain-English questions, matched to written answers, without AI | `athena ask "is this wifi safe"` |
-| **Packages** | Security updates, leftovers and broken packages. It changes nothing | `athena packages` |
-| **Tips** | Where your own commands could be shorter. Off until you turn it on | `athena tips` |
-| **Overview** | Your machine on one screen: who can get in, and what to improve. It only reads | `athena overview` |
-| **System** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
+| **Links, IPs & CVEs** | Finds links, IPs, domains and CVE numbers in text, and cleans them up | `athena indicators scan TEXT` |
+| **Username search** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
+| **Screen text & QR** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
+| **Practice games** | Teaches git, Linux, SQL, networking and more by fixing real problems with the real programs, in a sandbox | `athena games play git` |
+| **Rust practice** | Teaches Rust in the order of the book, by writing real code, with pictures of memory | `athena systems play rust` |
+| **Ask a question** | Plain-English questions, matched to written answers, without AI | `athena ask "is this wifi safe"` |
+| **Package health** | Security updates, leftovers and broken packages. It changes nothing | `athena packages` |
+| **Shell tips** | Where your own commands could be shorter. Off until you turn it on | `athena tips` |
+| **Machine overview** | Your machine on one screen: who can get in, and what to improve. It only reads | `athena overview` |
+| **Boot time** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
 
 ## Systems
 
