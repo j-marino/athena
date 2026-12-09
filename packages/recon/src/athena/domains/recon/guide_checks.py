@@ -18,6 +18,7 @@ import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from athena.domains.recon import mounts
 from athena.safety import probe
 
 SYS_ROOT = Path("/sys")
@@ -163,8 +164,14 @@ def _class_members(sys_root: Path, kind: str, pattern: re.Pattern | None = None)
     ]
 
 
-def read_state(sys_root: Path = SYS_ROOT, home: Path | None = None, gnome: bool = True) -> dict:
+def read_state(
+    sys_root: Path = SYS_ROOT,
+    home: Path | None = None,
+    gnome: bool = True,
+    proc_root: Path | None = None,
+) -> dict:
     """What the guide's checks need, as plain data: controllers, devices, disks and settings."""
+    mount_table: dict | None = None
     devices_dir = sys_root / "bus" / "usb" / "devices"
     state: dict = {"controllers": [], "devices": [], "disks": {}, "read": True}
     try:
@@ -224,7 +231,10 @@ def read_state(sys_root: Path = SYS_ROOT, home: Path | None = None, gnome: bool 
         for disk in own_disks:
             disk_path = sys_root / "class" / "block" / disk
             size = _text(disk_path / "size")
+            if mount_table is None:
+                mount_table = mounts.table(proc_root or mounts.PROC_ROOT)
             state["disks"][disk] = {
+                "mounts": mounts.disk(disk, mount_table, sys_root),
                 "ro": _text(disk_path / "ro"),
                 "bytes": int(size) * 512 if size.isdigit() else None,
                 "partitions": {
@@ -535,7 +545,7 @@ def check(
     """Athena's check of one step, from what read_state saw."""
     if not state.get("read"):
         return Result(step, "unknown", ["Couldn't read /sys/bus/usb/devices, so nothing is known."])
-    return {
+    result = {
         "a": _check_a,
         "b": _check_b,
         "c": _check_c,
@@ -544,6 +554,33 @@ def check(
         "f": _check_f,
         "g": _check_g,
     }[step](state, stick, baseline, image, before)
+    if step in "bcde":
+        result.lines += mounted_note(state, result.stick)
+    return result
+
+
+def mounted_note(state: dict, stick: str) -> list[str]:
+    """A warning when the stick's files are already open on this computer, with how to close them.
+
+    The partition's name in the command is a checked kernel name. The mount point is only shown,
+    since it can hold the stick's own label.
+    """
+    device = next((d for d in state.get("devices", []) if d["name"] == stick), None)
+    if not stick or device is None:
+        return []
+    lines = []
+    for disk in device["disks"]:
+        info = state.get("disks", {}).get(disk, {}).get("mounts", {})
+        if not info.get("read"):
+            lines.append(f"Couldn't read whether {disk} is mounted.")
+            continue
+        for part, points in mounts.mounted(info).items():
+            lines.append(
+                f"{part} is mounted at {', '.join(points)}. Your computer has already opened the "
+                "stick's files, which these steps are meant to avoid. Close any window showing "
+                f"them, then unmount it: udisksctl unmount -b /dev/{shlex.quote(part)}"
+            )
+    return lines
 
 
 def _check_a(state, _stick, _baseline, _image, _before) -> Result:
@@ -589,7 +626,20 @@ def _check_b(state, stick, baseline, _image, _before) -> Result:
             return Result(
                 "b", "unknown", [f"More than one device is waiting ({names}). Unplug the others."]
             )
-        return Result("b", "not_yet", ["No new device is waiting yet. Plug the stick in."])
+        already = [
+            d["name"]
+            for d in state["devices"]
+            if d["disks"] and d["authorized"] != "0" and d["removable"] != "fixed"
+        ]
+        lines = ["No new device is waiting yet. Plug the stick in."]
+        if len(already) == 1:
+            lines = [
+                f"No device is waiting, but {already[0]} is already plugged in with a disk. If "
+                "it's the stick, it was let in at once. Unplug it, finish step a, and plug it in "
+                "again. To have Athena follow it as it is: "
+                f"athena recon usb found --device {already[0]}"
+            ]
+        return Result("b", "not_yet", lines)
     if device["authorized"] != "0" and not any(b["authorized"] == "0" for b in device["bound"]):
         return Result(
             "b",

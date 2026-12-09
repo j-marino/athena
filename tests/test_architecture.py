@@ -102,6 +102,23 @@ def test_only_the_public_lookup_may_use_the_network_in_recon():
             assert module.split(".")[0] not in NETWORK_MODULES, f"{path}: {module}"
 
 
+def test_only_the_bluetooth_search_may_use_d_bus_in_recon():
+    """The one time recon transmits is a Bluetooth search a person asked for, in bluetooth_scan.py.
+
+    It talks to BlueZ over the system D-Bus with jeepney, holding one connection for the whole
+    search, because BlueZ ends a search when the connection that started it closes. That's also
+    why it isn't a probe: `busctl call` would close its connection, and stop the search, at once.
+    It starts no processes either. What it reads goes through safety.probe, and the commands that
+    change state (starting the service, unblocking the radio) are only shown for a person to run.
+    """
+    for path in [*source_files("tools", "recon"), *source_files("domains", "recon")]:
+        modules = {module.split(".")[0] for module in imported_modules(path)}
+        if path.parts[-3:] == ("tools", "recon", "bluetooth_scan.py"):
+            assert "subprocess" not in modules and "socket" not in modules, path
+            continue
+        assert "jeepney" not in modules, f"{path} uses D-Bus directly"
+
+
 def test_domains_do_not_import_each_other():
     domains = [
         entry

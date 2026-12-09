@@ -1,6 +1,7 @@
 """Record recon's test fixtures from this machine, with other people's identifiers replaced.
 
     uv run python scripts/record_recon_fixtures.py [--out tests/recon/fixtures]
+    uv run python scripts/record_recon_fixtures.py --usb-only --out tests/recon/fixtures/plain-stick
 
 It reads as a plain user, with no root, no Wi-Fi rescan and no network traffic. Commands go through
 `athena.safety.probe`, so only ones on its fixed list can run. The sysfs USB tree is copied file by
@@ -15,6 +16,11 @@ What it replaces, consistently across every file, so the same thing keeps the sa
 - Link-local IPv6 addresses: `fe80::5e:N`.
 - Wi-Fi names: `Home-Network` for the one in use, `Nearby-NN` for the rest. Hidden ones stay empty.
 - The username, hostname and machine id, if they appear: `user`, `host`, and zeros.
+- A USB device's serial number: `SERIAL-REDACTED`. A controller's "serial" is its PCI address, and
+  stays. A serial can tell one stick from every other, so it's never kept.
+
+`--usb-only` records just the USB tree and its disks, for a fixture of one device, like a stick
+plugged in for the recording.
 
 Read every file before committing it. `tests/recon/test_fixtures.py` fails on any hardware address
 outside the placeholder ranges.
@@ -131,6 +137,10 @@ USB_ATTRIBUTES = {
     "version",
 }
 PORT_ATTRIBUTES = {"connect_type", "state", "location"}
+# What the found-stick guide reads from a disk and its partitions.
+BLOCK_ATTRIBUTES = {"dev", "ro", "size", "removable", "partition"}
+SERIAL_PLACEHOLDER = "SERIAL-REDACTED\n"
+_CONTROLLER = re.compile(r"^usb\d+$")
 MAC = re.compile(r"(?i)\b[0-9a-f]{2}(?P<sep>\\?[:-])[0-9a-f]{2}(?:(?P=sep)[0-9a-f]{2}){4}\b")
 WLX = re.compile(r"\bwlx[0-9a-f]{12}\b")
 IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
@@ -280,7 +290,9 @@ def record_usb(out: Path, redactor: Redactor) -> None:
                     data = attribute.read_bytes()
                 except OSError:
                     continue
-                if attribute.name != "descriptors":
+                if attribute.name == "serial" and not _CONTROLLER.fullmatch(real.name):
+                    data = SERIAL_PLACEHOLDER.encode()
+                elif attribute.name != "descriptors":
                     data = redactor.text(data.decode("utf-8", "replace")).encode()
                 (target / attribute.name).write_bytes(data)
             elif attribute.name == "driver" and attribute.is_symlink():
@@ -316,6 +328,12 @@ def record_usb(out: Path, redactor: Redactor) -> None:
                 continue
             target = sys_root / real.relative_to("/sys")
             target.mkdir(parents=True, exist_ok=True)
+            if kind == "block":
+                for name in BLOCK_ATTRIBUTES:
+                    try:
+                        (target / name).write_bytes((real / name).read_bytes())
+                    except OSError:
+                        pass
             link = sys_root / "class" / kind / entry.name
             link.parent.mkdir(parents=True, exist_ok=True)
             link.unlink(missing_ok=True)
@@ -337,15 +355,20 @@ def record_files(out: Path, redactor: Redactor) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
-    out = parser.parse_args().out
+    parser.add_argument("--usb-only", action="store_true", help="Record only the USB tree.")
+    arguments = parser.parse_args()
+    out = arguments.out
     if out.exists():
         shutil.rmtree(out)
-    (out / "commands").mkdir(parents=True)
+    out.mkdir(parents=True)
     redactor = Redactor()
-    own_prefixes(redactor)
-    record_commands(out, redactor)
+    if not arguments.usb_only:
+        (out / "commands").mkdir()
+        own_prefixes(redactor)
+        record_commands(out, redactor)
     record_usb(out, redactor)
-    record_files(out, redactor)
+    if not arguments.usb_only:
+        record_files(out, redactor)
     # git keeps no empty folders, and a folder like class/iommu/ivhd0 means something.
     for folder in sorted(out.rglob("*")):
         if folder.is_dir() and not folder.is_symlink() and not any(folder.iterdir()):
