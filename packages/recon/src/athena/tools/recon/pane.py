@@ -19,7 +19,7 @@ from athena.contract import SEVERITY_ORDER, Check, Finding
 from athena.core.sanitize import sanitize
 from athena.domains.recon import render, report, section
 from athena.domains.recon.sections import DEFAULT, SECTIONS
-from athena.tools.recon import guide, public_page
+from athena.tools.recon import bluetooth_page, guide, public_page
 from athena.tui.pane import ToolPane
 
 STATUS = (
@@ -68,6 +68,8 @@ class ReconPane(ToolPane):
         Binding("p", "public_lookup", "Public lookup", show=False),
         # The Radio card names this key. Names are shown on the page only, never kept.
         Binding("n", "toggle_names", "Nearby names", show=False),
+        # The Radio card names this key too. It transmits, so it always asks first.
+        Binding("b", "bluetooth_scan", "Bluetooth search", show=False),
     ]
 
     def __init__(self) -> None:
@@ -81,6 +83,9 @@ class ReconPane(ToolPane):
 
     def action_public_lookup(self) -> None:
         public_page.ask(self)
+
+    def action_bluetooth_scan(self) -> None:
+        bluetooth_page.ask(self)
 
     def compose(self) -> ComposeResult:
         with Grid(id="recon-cards"):

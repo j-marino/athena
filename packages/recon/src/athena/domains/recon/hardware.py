@@ -26,7 +26,7 @@ from pathlib import Path
 
 from athena.contract import Action, Check, Finding
 from athena.core.parsing import json_or
-from athena.domains.recon import section, usb_ids, usb_rules, usb_sysfs
+from athena.domains.recon import mounts, section, usb_ids, usb_rules, usb_sysfs
 from athena.safety import probe
 
 NAME = "hardware"
@@ -237,9 +237,24 @@ def collect(
         "thunderbolt": {"domains": _list(sys_root / "bus" / "thunderbolt" / "devices", "domain")},
         "iommu": {"units": _list(sys_root / "class" / "iommu")},
         "input": _inputs(proc_root),
+        "mounts": _mounts(usb, sys_root, proc_root),
         "desktop": desktop,
         "probes": _probes(wanted, key),
     }
+
+
+def _mounts(usb: dict, sys_root: Path, proc_root: Path) -> dict[str, dict]:
+    """Where each USB disk's partitions are mounted, read from the kernel's mount list."""
+    disks = [
+        item["name"]
+        for device in usb["devices"]
+        for item in usb_rules.made(device)
+        if item["kind"] == "disk" and mounts.PART.fullmatch(item["name"])
+    ]
+    if not disks:
+        return {}
+    found = mounts.table(proc_root)
+    return {disk: mounts.disk(disk, found, sys_root) for disk in disks}
 
 
 # ---- Judging ---------------------------------------------------------------------------------
@@ -297,7 +312,9 @@ def plug_events(text: str) -> list[dict]:
     return found
 
 
-def _inventory(usb: dict, inputs: dict, events: list[dict] | None) -> Finding:
+def _inventory(
+    usb: dict, inputs: dict, events: list[dict] | None, mounted: dict | None = None
+) -> Finding:
     devices = usb["devices"]
     plugged = [device for device in devices if not usb_rules.built_in(device)]
     if not devices:
@@ -314,6 +331,9 @@ def _inventory(usb: dict, inputs: dict, events: list[dict] | None) -> Finding:
         turned = usb_rules.made_text(device)
         if turned:
             line += f". It made {turned}"
+        for item in usb_rules.made(device):
+            if item["kind"] == "disk" and item["name"] in (mounted or {}):
+                line += f". {item['name']}: {mounts.text(mounted[item['name']])}"
         if device.get("authorized") is False:
             line += ". Blocked (authorized is 0)"
         lines.append(line + ".")
@@ -359,7 +379,9 @@ def _inventory(usb: dict, inputs: dict, events: list[dict] | None) -> Finding:
         '"Built in" means wired inside the computer, like a laptop\'s Bluetooth.\n'
         "Do: Nothing, if you know every device. To see them as a tree yourself:",
         Action("tree", "See the USB devices as a tree", ("lsusb", "-t")),
-        external=any(device.get("product") or device.get("manufacturer") for device in devices),
+        # A mount point can hold the stick's own label, so it counts as text a device chose.
+        external=any(device.get("product") or device.get("manufacturer") for device in devices)
+        or any(mounts.mounted(info) for info in (mounted or {}).values()),
     )
 
 
@@ -862,7 +884,20 @@ def judge(data: dict) -> tuple[list[Finding], list[Check]]:
                 "group. To look yourself: journalctl -k -b -g 'New USB device'",
             )
         )
-    findings.append(_inventory(usb, inputs, events))
+    mounted = data.get("mounts") or {}
+    findings.append(_inventory(usb, inputs, events, mounted))
+    if mounted:
+        unread = [disk for disk, info in mounted.items() if not info.get("read")]
+        checks.append(
+            _check(
+                "mounts",
+                "failed" if unread else "ran",
+                "Couldn't read /proc/self/mountinfo or /proc/mounts, so Athena can't say whether "
+                "a USB disk is mounted."
+                if unread
+                else "",
+            )
+        )
     default_devices = _default_devices(probes)
     networked = [
         device
