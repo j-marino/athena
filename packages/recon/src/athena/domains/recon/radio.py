@@ -16,7 +16,6 @@ you've been, which is exactly what Athena never keeps.
 """
 
 import re
-import shlex
 from pathlib import Path
 
 from athena.contract import Action, Check, Evidence, Finding
@@ -959,9 +958,9 @@ def _keep_off(bt: dict, blocked: bool) -> list[Finding]:
             "nearby can reach this machine over it. Disabling the service stops it now and at "
             "every start. Blocking the radio with rfkill powers the radio itself down. "
             f"{_lasts_text(bt.get('block_lasts'))} rfkill needs no sudo on most desktops.\n"
-            "Do: only if you want Bluetooth off, copy these. To undo them: "
-            + " and ".join(shlex.join(action.undo) for action in actions)
-            + ". To search for devices later without leaving it on, run athena recon radio "
+            # Each action's undo is shown under its command, so it isn't repeated here.
+            "Do: only if you want Bluetooth off, copy these. Each says how to undo it. "
+            "To search for devices later without leaving it on, run athena recon radio "
             "--bluetooth-scan. It asks first, and offers to put things back after.",
             *actions,
         )
