@@ -275,7 +275,8 @@ def test_bluetooth_with_the_service_running(fake, machine):
     assert nearby.title == "1 Bluetooth device heard nearby"
     assert "Someone's Phone" not in json.dumps(data) and "Someone's Phone" not in nearby.detail
     assert "00:00:5E" not in json.dumps(data)
-    assert "AirTag" in nearby.detail and nearby.actions[0].argv[0] == "bluetoothctl"
+    assert "AirTag" in nearby.detail and nearby.actions[0].argv == radio.SCAN_COMMAND
+    assert not nearby.actions[0].safe_to_run
     assert rules["recon.bt.radio"].title == "Bluetooth is on"
 
 
@@ -375,7 +376,7 @@ def test_the_card(fake, machine):
     assert radio.card(findings, checks) == [
         "13 networks near you. n: names",
         "Yours: WPA2, channel 100",
-        "Bluetooth: on",
+        "Bluetooth: on. b: search",
     ]
     _wifi(outputs, lambda t: t.replace(":WPA2:82:", "::82:", 1))
     _set(outputs, radio.BT_SERVICE, "active\n")
@@ -383,7 +384,7 @@ def test_the_card(fake, machine):
     assert radio.card(findings, checks) == [
         "13 networks near you, names shown",
         "Yours: WPA2, channel 100, twin",
-        "Bluetooth: 1 heard",
+        "Bluetooth: 1 heard. b: search",
     ]
     assert section.state(checks) == section.CHECKED
 

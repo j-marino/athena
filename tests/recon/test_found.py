@@ -277,7 +277,7 @@ def test_descriptors_are_read_safely_when_cut_short_or_looping():
 
 def test_the_cli_guide_is_short_and_says_once_what_it_leaves_open(sys_root, monkeypatch):
     monkeypatch.setattr(guide, "SYS_ROOT", sys_root)
-    monkeypatch.setattr(guide.read_state, "__defaults__", (sys_root, None, False))
+    monkeypatch.setattr(guide.read_state, "__defaults__", (sys_root, None, False, None))
     result = runner.invoke(build_app(discover()), ["recon", "usb", "found"])
     assert result.exit_code == 0, result.output
     text = " ".join(result.stdout.split())
@@ -291,7 +291,7 @@ def test_the_cli_guide_is_short_and_says_once_what_it_leaves_open(sys_root, monk
 
 
 def test_the_cli_guide_as_json_never_marks_a_command_safe_to_run(sys_root, monkeypatch):
-    monkeypatch.setattr(guide.read_state, "__defaults__", (sys_root, None, False))
+    monkeypatch.setattr(guide.read_state, "__defaults__", (sys_root, None, False, None))
     result = runner.invoke(build_app(discover()), ["recon", "usb", "found", "--json"])
     data = json.loads(result.stdout)
     assert [check["id"] for check in data["checks"]] == [f"recon.found.{k}" for k in "abcdefg"]

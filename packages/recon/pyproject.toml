@@ -1,10 +1,11 @@
 [project]
 name = "athena-recon"
 version = "0.1.0"
-description = "What's plugged in, what this machine talks to, and what's around you. Only listens."
+description = "What's plugged in, what this machine talks to, and what's around you."
 requires-python = ">=3.13"
 # httpx is for the public lookup only (tools/recon/public.py), the one network code in recon.
-dependencies = ["athena==0.1.0", "httpx>=0.28"]
+# jeepney is for the Bluetooth search only (tools/recon/bluetooth_scan.py), over the system D-Bus.
+dependencies = ["athena==0.1.0", "httpx>=0.28", "jeepney>=0.9"]
 
 [tool.uv.sources]
 athena = { workspace = true }
