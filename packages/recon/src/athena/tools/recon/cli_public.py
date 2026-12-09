@@ -56,6 +56,7 @@ def register(app: typer.Typer) -> None:
         as_json: output.JsonOption = False,
         stable: output.StableOption = False,
         yes: YesOption = False,
+        brief: output.BriefOption = False,
     ) -> None:
         """What the internet sees of this connection. Asks stat.ripe.net, after you say yes."""
         if not agreed(yes, as_json):
@@ -66,4 +67,4 @@ def register(app: typer.Typer) -> None:
         output.err_console.print(Text(f"Asking {HOST}...", style="dim"))
         fetched = lookup.lookup()
         options = {"public": {"fetched": fetched}}
-        output.show(("public",), "public", as_json, stable, options=options)
+        output.show(("public",), "public", as_json, stable, options=options, brief=brief)

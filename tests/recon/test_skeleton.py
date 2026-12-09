@@ -142,7 +142,8 @@ def test_rendered_finding_text_is_never_markup():
     )
     lines = list(render.finding_lines(finding))
     assert all(isinstance(line, Text) for line in lines)
-    assert lines[0].plain == "[bold]USB DISK" and "[red]x" in lines[1].plain
+    assert lines[0].plain.split(maxsplit=1) == ["URGENT", "[bold]USB DISK"]
+    assert "[red]x" in lines[1].plain
 
 
 def _host():

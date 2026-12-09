@@ -62,7 +62,9 @@ def test_text_says_what_it_saw_and_what_it_could_not_check(reads):
     reads(SYNTHETIC / "badusb" / "sys")
     text = runner.invoke(build_app(discover()), ["recon", "usb"]).stdout
     assert "A drive that can also type" in text and "Saw: " in text
-    assert "What I couldn't check" in text and "systemctl isn't installed" in text
+    assert "couldn't check." in text.splitlines()[0]
+    assert "UNKNOWN  Whether USBGuard is on" in text
+    assert "systemctl isn't installed" in " ".join(text.split())
     assert "athena recon usb found" in text
 
 

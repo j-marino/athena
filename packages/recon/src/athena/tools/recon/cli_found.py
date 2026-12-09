@@ -209,10 +209,12 @@ def register(usb_app: typer.Typer) -> None:
         output.console.print(Text(f"Reading {sanitize(path.name)}", style="bold underline"))
         output.console.print(Text(image_run.NEVER_MOUNTED, style="dim"))
         output.console.print("")
-        for finding in report.ordered_findings():
-            for line in render.finding_lines(finding):
-                output.console.print(line)
-            output.console.print("")
+        view = render.image_view(report)
+        for part in render.rv.summary(view):
+            output.console.print(part)
+        for part in render.rv.body(view, details=True):
+            output.console.print(part)
+        output.console.print("")
         for source in result.sources:
             output.console.print(Text(sanitize(source["title"]), style="bold"))
             for line in sanitize(source["output"]).splitlines()[:40]:
@@ -220,5 +222,3 @@ def register(usb_app: typer.Typer) -> None:
             if source["output"].count("\n") > 40:
                 output.console.print(Text("  ... more with --json", style="dim"))
             output.console.print("")
-        for line in render.unchecked_lines(list(result.checks)):
-            output.console.print(line)

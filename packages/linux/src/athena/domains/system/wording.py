@@ -1,0 +1,86 @@
+"""How the system checks are named, in words a beginner knows. The layout itself is core's.
+
+The overview and the system tool both print through `athena.core.report_view`, so a finding reads
+the same everywhere. What's left here is what only the linux part knows: what each of its checks
+looks at, why one might not run, and a read-only way to check some of them yourself.
+"""
+
+from athena.core.report_view import Words
+
+# What each check looks at, in words a beginner knows. A check missing from here is still shown,
+# just less precisely: its internal id never is.
+CHECK_NAMES = {
+    "activity.logs": "who tried to log in, from the system logs",
+    "activity.firewall_blocks": "what your firewall turned away",
+    "ssh.server": "whether an SSH server is running",
+    "ssh.your_keys": "which SSH keys can log in as you",
+    "ssh.settings": "how the SSH server is set up, such as password and root login",
+    "ssh.other_keys": "which SSH keys can log in as other accounts",
+    "ssh.sessions": "who is logged in now",
+    "accounts.list": "which accounts exist",
+    "accounts.sudo_self": "whether you can use sudo without a password",
+    "accounts.empty_passwords": "whether any account has no password",
+    "network.wifi": "the Wi-Fi network you're on",
+    "ports.listening": "which ports are open",
+    "bluetooth.state": "whether Bluetooth is on",
+    "bluetooth.devices": "what's connected over Bluetooth",
+    "security.firewall": "whether the firewall is on",
+    "security.mac": "whether SELinux or AppArmor is on",
+    "security.secure_boot": "whether Secure Boot is on",
+    "security.disk_encryption": "whether your disk is encrypted",
+    "updates.kernel": "whether a newer kernel is waiting for a restart",
+    "updates.packages": "which updates are waiting",
+    "updates.security": "which security updates are waiting",
+    "updates.upgrades": "which ordinary updates are waiting",
+    "recovery.tools": "which backup tools are set up",
+    "health.memory": "how much memory is free",
+    "health.pressure_cpu": "how often programs wait for the processor",
+    "health.pressure_memory": "how often programs wait for memory",
+    "health.pressure_io": "how often programs wait for the disk",
+    "health.failed_system": "which system services failed",
+    "health.failed_user": "which of your services failed",
+    "health.disks": "how full your disks are",
+    "improve.journal": "how much space the system logs take",
+    "improve.trim": "whether your SSD is trimmed each week",
+    "sys.boot.phases": "how long each stage of the boot took",
+    "sys.boot.units": "which services slowed the boot",
+    "bottleneck.pressure_cpu": "how often programs wait for the processor",
+    "bottleneck.pressure_memory": "how often programs wait for memory",
+    "bottleneck.pressure_io": "how often programs wait for the disk",
+    "bottleneck.cpu_use": "what's using the processor",
+    "bottleneck.disks": "how busy your disks are",
+}
+# Why a check didn't run, finishing "because ...".
+REASONS = {
+    "needs_root": "it needs root",
+    "missing_program": "the program for it isn't installed",
+    "not_built_yet": "Athena can't check this yet",
+    "cannot_read_logs": "your account can't read the system logs",
+    "firewall_not_logging": "your firewall doesn't keep a log of what it blocks",
+    "timeout": "it took too long",
+    "failed": "the command for it failed",
+    "unreadable": "the answer couldn't be read",
+    "not_in_this_kernel": "this kernel doesn't report it",
+    "not_asked": "it wasn't read this time",
+    "no_ssd_or_unknown": "there's no SSD, or Athena couldn't tell",
+    "empty": "nothing came back",
+    "slow_add_deep": "it's slow, so it only runs when you ask for a deep check",
+}
+# Read-only ways to check it yourself, or to make Athena able to next time.
+CHECK_YOURSELF = {
+    "firewall_not_logging": (
+        "To have the firewall log what it blocks",
+        "sudo firewall-cmd --set-log-denied=unicast",
+    ),
+}
+CHECK_COMMANDS = {
+    "bluetooth.devices": ("To see what's connected", "bluetoothctl devices Connected"),
+    "security.secure_boot": ("To check it yourself", "mokutil --sb-state"),
+}
+
+WORDS = Words(
+    names=CHECK_NAMES,
+    reasons=REASONS,
+    check_yourself=CHECK_YOURSELF,
+    check_commands=CHECK_COMMANDS,
+)

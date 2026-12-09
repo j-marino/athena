@@ -17,6 +17,8 @@ athena recon usb found        steps for a USB stick you found
 athena recon connections      what this machine talks to
 athena recon radio            Wi-Fi and Bluetooth around you
 athena recon public           what the internet sees of this connection
+athena recon --details        every explanation and command
+athena recon --brief          only what needs attention, or couldn't be checked
 athena recon --json           the same, for a script to read
 
 Recon only listens. It reads what this machine already knows, and never scans a network, rescans
@@ -34,10 +36,14 @@ def main(
     stable: output.StableOption = False,
     save_snapshot: output.SaveOption = None,
     from_snapshot: output.FromOption = None,
+    details: output.DetailsOption = False,
+    brief: output.BriefOption = False,
 ) -> None:
     """What's plugged in, what this machine talks to, and what's around you. It only listens."""
     if ctx.invoked_subcommand is None:
-        output.show(DEFAULT, "all", as_json, stable, save_snapshot, from_snapshot)
+        output.show(
+            DEFAULT, "all", as_json, stable, save_snapshot, from_snapshot, None, details, brief
+        )
 
 
 usb_app = cli_usb.register(app)
