@@ -383,6 +383,41 @@
   "--stable",
   "--watch"
  ],
+ "recon network": [],
+ "recon network devices": [
+  "--json"
+ ],
+ "recon network forget": [
+  "--all",
+  "target"
+ ],
+ "recon network name": [
+  "label",
+  "mac"
+ ],
+ "recon network scan": [
+  "--brief",
+  "--details",
+  "--graph",
+  "--json",
+  "--rate",
+  "--stable",
+  "--time-limit",
+  "--yes",
+  "-y",
+  "value"
+ ],
+ "recon network scope": [],
+ "recon network scope add": [
+  "--interface",
+  "value"
+ ],
+ "recon network scope list": [
+  "--json"
+ ],
+ "recon network scope remove": [
+  "value"
+ ],
  "recon public": [
   "--brief",
   "--json",

@@ -1,0 +1,1208 @@
+"""Network discovery: which devices are on your own network, what they are, and what to check.
+
+This is the one part of recon that probes other devices, so it has rules of its own (decision 55,
+as changed by the owner, in docs/recon-plan.md):
+
+- It only ever looks at a range a person added with `athena recon network scope add`. A range
+  must be private (RFC 1918, link-local, IPv6 ULA or link-local), at most a /22 for IPv4, and a
+  network this machine is directly connected to. Nothing adds one automatically.
+- It only runs when a person asks, `athena recon network scan`, after saying yes that time.
+- The sending lives in `tools/recon/lan_scan.py`. This module stays pure, apart from reading this
+  machine's own addresses and neighbour table through `safety.probe` and the maker list from disk.
+  `judge` and `graph` take plain data and return plain data, with no clock read.
+
+Everything a device says about itself (mDNS names, UPnP descriptions, web page titles, NetBIOS
+names) is untrusted text. It's cleaned where it's read, and again here, and never goes into a
+command. Commands only ever hold addresses that `ipaddress` accepted.
+"""
+
+import ipaddress
+import json
+import re
+from collections import Counter
+
+from athena.contract import Action, Check, Finding
+from athena.core.sanitize import sanitize, strip_ansi
+from athena.domains.recon import radio, section
+from athena.safety import probe
+
+NAME = "network"
+TITLE = "Network"
+ADDRESSES = ("ip", "-j", "addr", "show")
+ROUTES = ("ip", "-j", "route", "show")
+NEIGHBOURS = ("ip", "-j", "neigh")
+MAX_IPV4_PREFIX = 22  # A /22 is 1,022 addresses: about 20 seconds of pings at the default rate.
+PRIVATE = tuple(
+    ipaddress.ip_network(n)
+    for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")
+) + tuple(ipaddress.ip_network(n) for n in ("fc00::/7", "fe80::/10"))
+# Interfaces made by containers and virtual machines. Their ranges only count when named.
+BRIDGES = re.compile(r"(docker\d+|br-[0-9a-f]{6,}|veth.*|virbr\d+|podman\d+|cni\d+|lxcbr\d+)")
+# Ports checked on each device found: remote shells, name servers, web pages, file sharing, video
+# streams, printers, MQTT and a few that say clearly what a device is (Chromecast's 8009, an
+# iPhone's 62078).
+PORTS = (22, 23, 53, 80, 443, 445, 554, 631, 1883, 5000, 8000, 8009, 8080, 8443, 9100, 62078)
+DISCOVERY_PORTS = (80, 443)
+WEB_PORTS = {80: "http", 8000: "http", 8080: "http", 443: "https", 8443: "https"}
+RATE = 50  # Probes a second: one ping, one connection attempt, one query or one web request each.
+MAX_RATE = 200
+LIMIT = 120  # Seconds for the whole scan, after which it stops and says so.
+MAX_LIMIT = 300
+KINDS = {
+    "router": ("router", "routers"),
+    "phone": ("phone or tablet", "phones or tablets"),
+    "computer": ("computer", "computers"),
+    "tv": ("TV or streamer", "TVs or streamers"),
+    "speaker": ("speaker", "speakers"),
+    "camera": ("camera or video recorder", "cameras or video recorders"),
+    "printer": ("printer", "printers"),
+    "smart_home": ("smart plug, bulb or sensor", "smart plugs, bulbs or sensors"),
+    "nas": ("network storage (NAS)", "network storage devices (NAS)"),
+    "console": ("game console", "game consoles"),
+    "unknown": ("unknown device", "unknown devices"),
+}
+# Example names in the hint to name a device, so it reads as something a person would type.
+EXAMPLES = {
+    "router": "Home router",
+    "phone": "My phone",
+    "computer": "Work laptop",
+    "tv": "Living room TV",
+    "speaker": "Kitchen speaker",
+    "camera": "Front door camera",
+    "printer": "Office printer",
+    "smart_home": "Hall light",
+    "nas": "Backup drive",
+    "console": "Games console",
+    "unknown": "What it is",
+}
+_MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
+_GOOD_NEIGHBOUR = {"REACHABLE", "STALE", "DELAY", "PROBE", "PERMANENT", "NOARP"}
+
+
+class ScopeRefused(ValueError):
+    """A range that can't be added to the scope, with the reason in plain words."""
+
+
+def text(value: object, cap: int = 80) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(sanitize(strip_ansi(value)).split())[:cap]
+
+
+# ---- This machine's own networks. Read through safety.probe only.
+
+
+def local() -> dict:
+    """This machine's interfaces, their networks, and its routers. Sends nothing."""
+    addresses, routes = probe.run(ADDRESSES), probe.run(ROUTES)
+    if not addresses.ok:
+        return {"failure": addresses.failure or "failed", "interfaces": [], "gateways": {}}
+    return {
+        "failure": "",
+        "interfaces": interfaces(addresses.stdout),
+        "gateways": gateways(routes.stdout if routes.ok else ""),
+    }
+
+
+def interfaces(output: str) -> list[dict]:
+    """Each interface from `ip -j addr show`: its name, whether it's a bridge, and its networks."""
+    try:
+        data = json.loads(output or "[]")
+    except ValueError:
+        return []
+    found = []
+    for link in data if isinstance(data, list) else []:
+        if not isinstance(link, dict) or not isinstance(link.get("ifname"), str):
+            continue
+        name = link["ifname"]
+        if name == "lo" or not re.fullmatch(r"[A-Za-z0-9_.@-]{1,32}", name):
+            continue
+        networks, own = [], []
+        for item in link.get("addr_info") or []:
+            if not isinstance(item, dict):
+                continue
+            try:
+                face = ipaddress.ip_interface(f"{item.get('local')}/{item.get('prefixlen')}")
+            except ValueError:
+                continue
+            networks.append(str(face.network))
+            own.append(str(face.ip))
+        found.append(
+            {
+                "name": name,
+                "bridge": bool(BRIDGES.fullmatch(name)),
+                "up": "UP" in (link.get("flags") or []),
+                "networks": networks,
+                "addresses": own,
+            }
+        )
+    return found
+
+
+def gateways(output: str) -> dict[str, str]:
+    """Each interface's default router, from `ip -j route show`."""
+    try:
+        data = json.loads(output or "[]")
+    except ValueError:
+        return {}
+    found = {}
+    for route in data if isinstance(data, list) else []:
+        if isinstance(route, dict) and route.get("dst") == "default":
+            try:
+                address = str(ipaddress.ip_address(route.get("gateway")))
+            except ValueError:
+                continue
+            found.setdefault(str(route.get("dev", "")), address)
+    return found
+
+
+def neighbours(network: str) -> dict[str, dict]:
+    """The kernel's neighbour table, inside one range: address to hardware address and state."""
+    result = probe.run(NEIGHBOURS)
+    if not result.ok:
+        return {}
+    return neighbours_in(result.stdout, network)
+
+
+def neighbours_in(output: str, network: str) -> dict[str, dict]:
+    try:
+        data, net = json.loads(output or "[]"), ipaddress.ip_network(network)
+    except ValueError:
+        return {}
+    found = {}
+    for entry in data if isinstance(data, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            address = ipaddress.ip_address(entry.get("dst"))
+        except ValueError:
+            continue
+        if address.version != net.version or address not in net:
+            continue
+        states = entry.get("state") if isinstance(entry.get("state"), list) else []
+        mac = str(entry.get("lladdr", "")).casefold()
+        found[str(address)] = {
+            "mac": mac if _MAC.fullmatch(mac) else "",
+            "state": next((s for s in states if isinstance(s, str)), ""),
+        }
+    return found
+
+
+def present(neighbour: dict) -> bool:
+    return bool(neighbour.get("mac")) and neighbour.get("state") in _GOOD_NEIGHBOUR
+
+
+def makers(macs: set[str]) -> dict[str, str]:
+    """Makers from the system's hardware-address list, as the radio section reads them."""
+    found = radio.makers(macs)
+    return {mac: radio.maker_of(mac, found) for mac in macs}
+
+
+# ---- The scope's rules. Pure.
+
+
+def parse_range(value: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
+    try:
+        return ipaddress.ip_network(value.strip(), strict=False)
+    except ValueError as exc:
+        raise ScopeRefused(
+            f"{text(value, 60)!r} isn't a network range, like 192.168.1.0/24."
+        ) from exc
+
+
+def check_range(value: str, found: list[dict], interface: str = "") -> dict:
+    """The scope entry for a range, or ScopeRefused saying why it can't be added.
+
+    It must be private, small enough, and inside a network one of this machine's interfaces is on.
+    A container bridge's range only counts when that interface is named, since scanning one by
+    mistake would probe containers rather than your home network.
+    """
+    network = parse_range(value)
+    if not any(network.version == p.version and network.subnet_of(p) for p in PRIVATE):
+        raise ScopeRefused(
+            f"{network} isn't a private range, so Athena won't scan it. Only home and office "
+            "ranges can be added: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, link-local, and "
+            "IPv6 ULA (fc00::/7) or link-local (fe80::/10). Scanning other people's networks needs "
+            "their permission."
+        )
+    if network.version == 4 and network.prefixlen < MAX_IPV4_PREFIX:
+        raise ScopeRefused(
+            f"{network} has {network.num_addresses:,} addresses, which is more than Athena will "
+            f"scan. Add a /{MAX_IPV4_PREFIX} or smaller, like the /24 your machine is on."
+        )
+    for face in found:
+        if interface and face["name"] != interface:
+            continue
+        if face["bridge"] and face["name"] != interface:
+            continue
+        for own in face["networks"]:
+            net = ipaddress.ip_network(own)
+            if net.version == network.version and network.subnet_of(net):
+                return {"range": str(network), "interface": face["name"]}
+    where = f" on {interface}" if interface else ""
+    raise ScopeRefused(
+        f"This machine isn't directly connected to {network}{where}, so Athena won't scan it. "
+        "Only a network one of your interfaces is on can be added. Container bridges, like "
+        "docker0, only count with --interface NAME."
+    )
+
+
+def suggestions(found: list[dict]) -> list[str]:
+    """Ranges a person could add, as text to copy. Never added by Athena."""
+    out = []
+    for face in found:
+        if face["bridge"] or not face["up"]:
+            continue
+        for own, address in zip(face["networks"], face["addresses"], strict=False):
+            net = ipaddress.ip_network(own)
+            if net.version != 4 or not any(net.subnet_of(p) for p in PRIVATE[:4]):
+                continue
+            if net.prefixlen < MAX_IPV4_PREFIX:
+                net = ipaddress.ip_network(f"{address}/24", strict=False)
+            if str(net) not in out:
+                out.append(str(net))
+    return out
+
+
+def targets(network: str, own: list[str]) -> list[str]:
+    """Every address a sweep pings. IPv6 ranges are far too big to sweep, so they get none."""
+    net = ipaddress.ip_network(network)
+    if net.version == 6:
+        return []
+    return [str(a) for a in net.hosts() if str(a) not in own]
+
+
+def estimate(network: str, rate: int = RATE, limit: int = LIMIT) -> dict:
+    """Roughly what a scan sends and how long it takes, before anything is sent."""
+    net = ipaddress.ip_network(network)
+    sweep = 0 if net.version == 6 else max(net.num_addresses - 2, 1)
+    fixed = 2 + 5 + 3  # Waiting for answers: after the pings, mDNS and SSDP.
+    seconds = min(limit, round(sweep / rate + fixed + 20 * (len(PORTS) + 3) / rate))
+    return {"addresses": sweep, "seconds": seconds, "rate": rate, "limit": limit}
+
+
+def what_is_sent(network: str, rate: int = RATE, limit: int = LIMIT) -> str:
+    """What the question before a scan says, so a person knows what they're agreeing to."""
+    guess = estimate(network, rate, limit)
+    sweep = (
+        f"a ping to each of its {guess['addresses']:,} addresses, "
+        if guess["addresses"]
+        else "a ping to every device at once (IPv6 is too big to try address by address), "
+    )
+    return (
+        f"This scans {network}, and only {network}. It sends {sweep}then asks devices to "
+        "describe themselves (mDNS on 224.0.0.251, SSDP on 239.255.255.250 and NetBIOS), tries "
+        f"{len(PORTS)} common ports on each device found, and reads web pages' titles and UPnP "
+        f"descriptions from devices in the range. At most {rate} probes a second, and it stops "
+        f"after {limit} seconds. It usually takes about {guess['seconds']} seconds. Ctrl+C stops "
+        "it. It needs no root, and changes nothing on any device."
+    )
+
+
+# ---- What each device is. Pure.
+
+# (pattern, kind, weight). A weight of 3 or more on its own makes a guess "likely".
+_SERVICES = (
+    (
+        r"_ipps?\._tcp|_printer\._tcp|_pdl-datastream\._tcp|_scanner\._tcp|_uscan\._tcp",
+        "printer",
+        3,
+    ),
+    (r"_googlecast\._tcp", "tv", 3),
+    (r"_amzn-wplay\._tcp", "tv", 3),
+    (r"_airplay\._tcp", "tv", 2),
+    (r"_raop\._tcp", "speaker", 2),
+    (r"_spotify-connect\._tcp", "speaker", 2),
+    (r"_sonos\._tcp", "speaker", 3),
+    (r"_hap\._tcp|_homekit\._tcp|_matter\._tcp|_matterc\._udp", "smart_home", 2),
+    (r"_hue\._tcp|_esphomelib\._tcp", "smart_home", 3),
+    (r"_smb\._tcp|_afpovertcp\._tcp|_adisk\._tcp", "nas", 1),
+    (r"_smb\._tcp|_afpovertcp\._tcp|_rfb\._tcp", "computer", 1),
+    (r"_ssh\._tcp|_sftp-ssh\._tcp|_workstation\._tcp", "computer", 2),
+    (r"_companion-link\._tcp|_apple-mobdev2\._tcp", "phone", 2),
+    # Android's Nearby Share and Quick Share.
+    (r"_nearbypresence\._tcp|_nearby\._tcp", "phone", 2),
+    (r"_rtsp\._tcp", "camera", 2),
+    (r"_mqtt\._tcp", "smart_home", 1),
+)
+_MODELS = (
+    (r"iphone|ipad|ipod|pixel|galaxy|sm-[a-z]\d", "phone", 3),
+    (r"macbook|imac|mac(mini|pro)|thinkpad|laptop|desktop", "computer", 3),
+    (r"appletv|chromecast|google tv|fire ?tv|roku|bravia|shield|smart ?tv|webos|tizen", "tv", 3),
+    (r"audioaccessory|homepod|google home|nest (mini|audio|hub)|echo|sonos|speaker", "speaker", 3),
+    (
+        r"officejet|laserjet|deskjet|envy|pixma|ecotank|workforce|mfc-|hl-|dcp-|printer",
+        "printer",
+        3,
+    ),
+    (r"diskstation|synology|qnap|readynas|my ?cloud|truenas|nas\b", "nas", 3),
+    (r"camera|ipcam|nvr|dvr|doorbell|hikvision|dahua|reolink|tapo c\d", "camera", 3),
+    (
+        r"plug|bulb|light|switch|thermostat|sensor|hue bridge|shelly|kasa|tasmota|esphome",
+        "smart_home",
+        3,
+    ),
+    (r"playstation|xbox|nintendo|switch console|steam ?deck", "console", 3),
+    (r"router|gateway|hub\b|modem|livebox|fritz|smart hub|access point", "router", 2),
+)
+_MAKERS = (
+    (
+        r"hikvision|dahua|reolink|amcrest|axis comm|wyze|arlo|ring llc|foscam|lorex|swann|"
+        r"uniview|hanwha",
+        "camera",
+        2,
+    ),
+    (
+        r"espressif|tuya|shelly|allterco|signify|philips lighting|lifx|wiz connected|sengled|"
+        r"ecobee|nest labs|lumi united|itead|meross|govee|belkin",
+        "smart_home",
+        2,
+    ),
+    (r"roku|vizio|hisense|tcl|sky uk|nvidia|vestel|funai", "tv", 2),
+    (r"samsung|lg electronics|lg innotek|sony", "tv", 1),
+    (r"sonos|bose|harman|bang & olufsen", "speaker", 3),
+    (r"amazon", "speaker", 1),
+    (r"amazon", "tv", 1),
+    (r"hewlett|hp inc|brother|canon|seiko epson|epson|xerox|lexmark|kyocera|ricoh", "printer", 2),
+    (r"synology|qnap|asustor", "nas", 3),
+    (r"western digital|buffalo", "nas", 1),
+    (r"nintendo|sony interactive|valve", "console", 3),
+    (
+        r"sagemcom|technicolor|arris|zyxel|mikrotik|avm|eero|linksys|ubiquiti|netgear|tp-link|asustek|d-link|huawei|nokia|askey|sercomm|draytek",
+        "router",
+        1,
+    ),
+    (r"apple", "phone", 1),
+    (r"oneplus|xiaomi|motorola|oppo|vivo|realme|honor|google|samsung|huawei", "phone", 1),
+    (
+        r"intel|liteon|azurewave|dell|lenovo|hon hai|micro-star|gigabyte|framework|raspberry|"
+        r"apple|asustek|realtek",
+        "computer",
+        1,
+    ),
+)
+_PORT_KINDS = (
+    ((9100,), "printer", 2),
+    ((631,), "printer", 1),
+    ((554,), "camera", 2),
+    ((8009,), "tv", 2),
+    ((62078,), "phone", 3),
+    ((1883,), "smart_home", 1),
+    ((445, 5000), "nas", 2),
+    ((22,), "computer", 1),
+    ((445,), "computer", 1),
+)
+_SSDP_TYPES = (
+    (r"InternetGatewayDevice|WANDevice|WFADevice", "router", 3),
+    (r"MediaRenderer|dial-multiscreen", "tv", 2),
+    (r"ZonePlayer", "speaker", 3),
+    (r"MediaServer", "nas", 1),
+    (r"device:Printer", "printer", 3),
+    (r"DigitalSecurityCamera|NetworkCamera", "camera", 3),
+)
+
+
+def classify(device: dict) -> dict:
+    """A device's kind, how sure that is, and why. A guess from what it said, so never certain."""
+    if device.get("gateway"):
+        return {"kind": "router", "confidence": "likely", "why": ["it's your default router"]}
+    score: Counter = Counter()
+    why: dict[str, list[str]] = {}
+
+    def add(kind: str, weight: int, reason: str) -> None:
+        score[kind] += weight
+        if reason not in why.setdefault(kind, []):
+            why[kind].append(reason)
+
+    for service in device.get("services", []):
+        for pattern, kind, weight in _SERVICES:
+            if re.fullmatch(pattern, service):
+                add(kind, weight, f"it offers {service}")
+    model_text = " ".join(
+        [*device.get("models", []), *(device.get("names", [])[:3]), device.get("title", "")]
+    ).casefold()
+    for pattern, kind, weight in _MODELS:
+        if re.search(pattern, model_text):
+            add(kind, weight, "its model or name says so")
+            break
+    maker = device.get("maker", "").casefold()
+    for pattern, kind, weight in _MAKERS:
+        if maker and re.search(pattern, maker):
+            add(kind, weight, f"{device['maker']} makes them")
+    ports = set(device.get("ports", []))
+    for needed, kind, weight in _PORT_KINDS:
+        if set(needed) <= ports:
+            add(kind, weight, f"port {'+'.join(map(str, needed))} is open")
+    for pattern, kind, weight in _SSDP_TYPES:
+        if any(re.search(pattern, t) for t in device.get("upnp_types", [])):
+            add(kind, weight, "its UPnP description says so")
+    if device.get("igd"):
+        add("router", 3, "it offers UPnP port forwarding")
+    if device.get("random_mac"):
+        add("phone", 1, "it uses a private (random) hardware address, as phones do")
+    if device.get("netbios"):
+        add("computer", 1, "it has a Windows network name")
+    if not score:
+        return {"kind": "unknown", "confidence": "possible", "why": []}
+    order = list(KINDS)
+    kind, best = min(score.items(), key=lambda item: (-item[1], order.index(item[0])))
+    confidence = "likely" if best >= 3 else "possible"
+    return {"kind": kind, "confidence": confidence, "why": why[kind]}
+
+
+# ---- Judging a scan. Pure.
+
+
+def devices(data: dict) -> list[dict]:
+    """Every device found, checked again and classified, in address order."""
+    try:
+        network = ipaddress.ip_network(data.get("range", ""))
+    except ValueError:
+        return []
+    own = set(data.get("self", []))
+    gateway = data.get("gateway", "")
+    known = data.get("known") if isinstance(data.get("known"), dict) else {}
+    previous = int(data.get("previous_scans", 0) or 0)
+    found = []
+    hosts = data.get("hosts") if isinstance(data.get("hosts"), dict) else {}
+    for address, raw in hosts.items():
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            continue
+        if ip not in network or address in own or not isinstance(raw, dict):
+            continue
+        device = _device(address, raw, address == gateway)
+        remembered = known.get(device["mac"]) if device["mac"] else None
+        device["label"] = text(remembered.get("label", ""), 60) if remembered else ""
+        device["new"] = bool(previous and device["mac"] and not remembered)
+        device.update(classify(device))
+        found.append(device)
+    return sorted(found, key=lambda d: ipaddress.ip_address(d["address"]))
+
+
+def _device(address: str, raw: dict, gateway: bool) -> dict:
+    mac = str(raw.get("mac", "")).casefold()
+    mac = mac if _MAC.fullmatch(mac) else ""
+    upnp = raw.get("upnp") if isinstance(raw.get("upnp"), dict) else {}
+    mdns = raw.get("mdns") if isinstance(raw.get("mdns"), dict) else {}
+    web = raw.get("web") if isinstance(raw.get("web"), dict) else {}
+    # Best first: what a service calls itself, then UPnP's friendly name, then host names.
+    names = [text(n, 60) for n in _strings(mdns.get("names"))]
+    if upnp.get("friendly_name"):
+        names.append(text(upnp["friendly_name"], 60))
+    names += [text(n, 60) for n in _strings(mdns.get("hosts"))]
+    if raw.get("netbios"):
+        names.append(text(raw["netbios"], 15))
+    txt = mdns.get("txt") if isinstance(mdns.get("txt"), dict) else {}
+    models = [text(v, 60) for k, v in txt.items() if k in ("md", "model", "am", "rpmd", "ty")]
+    models += [text(upnp.get(k, ""), 60) for k in ("model", "description") if upnp.get(k)]
+    models = [m for m in dict.fromkeys(models) if re.search(r"[A-Za-z0-9]", m)]
+    services = []
+    for item in mdns.get("services", []) if isinstance(mdns.get("services"), list) else []:
+        kind = item.get("type") if isinstance(item, dict) else None
+        if isinstance(kind, str) and re.fullmatch(r"_[a-z0-9-]{1,30}\._(tcp|udp)", kind):
+            services.append(kind)
+    ports = sorted({p for p in raw.get("ports", []) if isinstance(p, int) and 0 < p < 65536})
+    pages = {}
+    for port, page in web.items():
+        if str(port).isdigit() and isinstance(page, dict):
+            pages[int(port)] = {
+                "scheme": "https" if page.get("scheme") == "https" else "http",
+                "status": page.get("status") if isinstance(page.get("status"), int) else None,
+                "server": text(page.get("server", ""), 60),
+                "title": text(page.get("title", ""), 80),
+            }
+    maker = text(raw.get("maker", ""), 60) or text(upnp.get("manufacturer", ""), 60)
+    return {
+        "address": address,
+        "mac": mac,
+        "random_mac": bool(mac) and bool(int(mac[:2], 16) & 0x02),
+        "maker": maker,
+        # Some devices put their address in their name. It's taken out, so the remembered
+        # names never hold an address.
+        "names": _readable_first(
+            [re.sub(rf"\s*[-:]?\s*{re.escape(address)}\s*", "", n).strip() for n in names]
+        )[:6],
+        "models": [m for m in models if m][:4],
+        "services": sorted(set(services)),
+        "ports": ports,
+        "web": pages,
+        "title": next((p["title"] for p in pages.values() if p["title"]), ""),
+        "upnp_types": [text(t, 120) for t in _strings(upnp.get("device_types"))][:10],
+        "igd": upnp.get("igd") is True,
+        "upnp_name": text(upnp.get("friendly_name", ""), 60),
+        "netbios": text(raw.get("netbios", ""), 15),
+        "gateway": gateway,
+        "ping": raw.get("ping") is True,
+    }
+
+
+# Names a phone makes up for a service, like a UUID or "_!@#$%_runestone_...". Kept, but shown
+# after a name a person might recognise.
+_GENERATED = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}|[0-9a-f]{16,}|^[^A-Za-z0-9]", re.IGNORECASE)
+
+
+def _readable_first(names: list[str]) -> list[str]:
+    seen: dict[str, str] = {}
+    for name in names:
+        if name and name.casefold() not in seen:
+            seen[name.casefold()] = name
+    unique = list(seen.values())
+    return [n for n in unique if not _GENERATED.search(n)] + [
+        n for n in unique if _GENERATED.search(n)
+    ]
+
+
+def _strings(value: object) -> list[str]:
+    return [v for v in value if isinstance(v, str)][:20] if isinstance(value, list) else []
+
+
+def shown_name(device: dict) -> str:
+    """How a device is named on screen: your label, else the name it gave, else its address."""
+    return device.get("label") or (device["names"][0] if device["names"] else device["address"])
+
+
+def judge(data: dict) -> tuple[list[Finding], list[Check]]:
+    found = devices(data)
+    checks = _checks(data)
+    findings = [_device_finding(d) for d in found]
+    findings += _summary(data, found)
+    findings += _camera(found) + _telnet(found) + _plain_web(found) + _upnp(found)
+    findings += _mqtt(found) + _unknown(found) + _new(found)
+    findings.append(_sent(data))
+    return findings, checks
+
+
+_STEP_NAMES = {
+    "ping": "a ping to each address",
+    "neighbours": "the neighbour table's hardware addresses",
+    "tcp": "connection attempts to find devices that don't answer pings",
+    "mdns": "names and services from mDNS",
+    "ssdp": "UPnP devices, from SSDP",
+    "upnp": "UPnP descriptions",
+    "netbios": "Windows network names",
+    "ports": "open ports",
+    "web": "web page titles",
+    "makers": "the makers' names",
+}
+CHECK_NAMES = {f"recon.network.{step}": words for step, words in _STEP_NAMES.items()} | {
+    "recon.network.time": "the whole range, before the scan stopped"
+}
+
+
+def _checks(data: dict) -> list[Check]:
+    steps = data.get("steps") if isinstance(data.get("steps"), dict) else {}
+    checks = []
+    for step in _STEP_NAMES:
+        entry = steps.get(step)
+        if not isinstance(entry, dict):
+            checks.append(Check(f"recon.network.{step}", "skipped", "It didn't run."))
+            continue
+        status = (
+            entry.get("status") if entry.get("status") in ("ran", "skipped", "failed") else "failed"
+        )
+        checks.append(Check(f"recon.network.{step}", status, text(entry.get("reason", ""), 300)))
+    stopped = data.get("stopped", "")
+    if stopped:
+        reason = (
+            "You stopped it with Ctrl+C, so some devices or ports may be missing."
+            if stopped == "interrupted"
+            else f"It reached its {data.get('limit', LIMIT)}-second limit, so some devices or "
+            "ports may be missing. Add --time-limit to give it longer."
+        )
+        checks.append(Check("recon.network.time", "failed", reason))
+    else:
+        checks.append(Check("recon.network.time", "ran"))
+    return checks
+
+
+def _kind_word(device: dict) -> str:
+    return KINDS[device["kind"]][0]
+
+
+def _device_finding(device: dict) -> Finding:
+    kind = _kind_word(device)
+    sure = "" if device["kind"] == "unknown" else f", {device['confidence']}"
+    name = shown_name(device)
+    head = name if name == device["address"] else f"{name} ({device['address']})"
+    title = f"{head}: {kind}{sure}" + (f", {device['maker']}" if device["maker"] else "")
+    if device["new"]:
+        title += ", new since your last scan"
+    saw = [f"Saw: {device['address']}"]
+    if device["mac"]:
+        made = device["maker"] or (
+            "a private (random) address, so no maker" if device["random_mac"] else "maker unknown"
+        )
+        saw[0] += f", hardware address {device['mac']} ({made})"
+    if device["names"]:
+        saw.append(f"  Names it gave: {'; '.join(device['names'])}")
+    if device["models"]:
+        saw.append(f"  Model: {'; '.join(device['models'])}")
+    if device["services"]:
+        saw.append(f"  Services (mDNS): {', '.join(device['services'])}")
+    if device["ports"]:
+        saw.append(f"  Open ports: {', '.join(map(str, device['ports']))}")
+    for port, page in sorted(device["web"].items()):
+        bits = [b for b in (page["title"] and f"title {page['title']!r}", page["server"]) if b]
+        if bits:
+            saw.append(f"  Web page on {port}: {', '.join(bits)}")
+    if device["kind"] == "unknown":
+        means = "Means: Athena couldn't tell what this is. It said nothing that names a kind."
+    else:
+        means = f"Means: probably a {kind}, because {', '.join(device['why'])}. This is a guess."
+    do = (
+        "Do: if you know what it is, give it a name, so later scans show it: "
+        f'athena recon network name {device["mac"]} "{EXAMPLES[device["kind"]]}".'
+        if device["mac"]
+        else "Do: nothing, unless you don't recognise it."
+    )
+    actions = [_look(device["address"])]
+    return section.finding(
+        "recon.network.device",
+        device["mac"] or device["address"],
+        "info",
+        device["confidence"],
+        "From what the device said about itself, its maker and its open ports.",
+        title,
+        "\n".join([*saw, means, do]),
+        *actions,
+        external=True,
+    )
+
+
+def _look(address: str) -> Action:
+    ip = str(ipaddress.ip_address(address))
+    return Action(
+        "ports",
+        "Check its ports yourself",
+        ("nmap", "-sT", "-Pn", "-p", ",".join(map(str, PORTS)), ip),
+        needs_network=True,
+    )
+
+
+def _summary(data: dict, found: list[dict]) -> list[Finding]:
+    counts = Counter(d["kind"] for d in found)
+    parts = [f"{n} {KINDS[k][0] if n == 1 else KINDS[k][1]}" for k in KINDS if (n := counts.get(k))]
+    network = data.get("range", "")
+    saw = (
+        f"Saw: {len(found)} devices on {network}, besides this machine: {', '.join(parts)}."
+        if found
+        else f"Saw: no devices on {network} besides this machine."
+    )
+    return [
+        section.finding(
+            "recon.network.devices",
+            network or "network",
+            "info",
+            "possible",
+            "Kinds are guessed from makers, services and open ports.",
+            f"{len(found)} {'device' if len(found) == 1 else 'devices'} on your network",
+            "\n".join(
+                [
+                    saw,
+                    "Means: each kind is a guess from what the device said about itself, its maker "
+                    "and its open ports. Phones often hide their maker behind a random address.",
+                    "Do: go through the list and check you recognise each one. Name the ones you "
+                    "know, so a new one stands out next time.",
+                ]
+            ),
+            Action(
+                "devices", "See what Athena remembers", ("athena", "recon", "network", "devices")
+            ),
+            Action("neigh", "See the devices this machine has talked to", ("ip", "neigh")),
+        )
+    ]
+
+
+def called(device: dict) -> str:
+    """A device's name and address, or just its address when it gave no name."""
+    name = shown_name(device)
+    return name if name == device["address"] else f"{name} ({device['address']})"
+
+
+def _who(devices: list[dict]) -> str:
+    return "; ".join(called(d) for d in devices[:10])
+
+
+def _camera(found: list[dict]) -> list[Finding]:
+    out = []
+    for device in found:
+        if device["kind"] != "camera":
+            continue
+        open_ports = [p for p in (23, 554) if p in device["ports"]]
+        if not open_ports:
+            continue
+        ip = device["address"]
+        telnet = 23 in open_ports
+        what = " and ".join({23: "telnet (23)", 554: "RTSP video (554)"}[p] for p in open_ports)
+        out.append(
+            section.finding(
+                "recon.network.camera_open",
+                device["mac"] or ip,
+                "high" if telnet else "medium",
+                device["confidence"],
+                "The kind is guessed; the open ports were checked.",
+                f"A camera, {shown_name(device)}, has {what} open",
+                "\n".join(
+                    [
+                        f"Saw: {called(device)} looks like a camera or video "
+                        f"recorder, and answers on {what}.",
+                        "Means: "
+                        + (
+                            "telnet is an old remote login with no encryption. Cameras with it "
+                            "open are a favourite target of botnets like Mirai, which log in "
+                            "with factory passwords. "
+                            if telnet
+                            else ""
+                        )
+                        + (
+                            "RTSP serves the video stream. Many cameras let anyone on the "
+                            "network watch it without a password, or with a default one."
+                            if 554 in open_ports
+                            else ""
+                        ),
+                        "Do: open the camera's app or web page, change any default password, "
+                        "update its firmware, and turn off telnet and RTSP if you don't use them. "
+                        "If it can't be fixed, put it on a guest network.",
+                    ]
+                ),
+                Action(
+                    "rtsp",
+                    "Check whether the stream needs a password",
+                    ("ffprobe", f"rtsp://{ip}:554/"),
+                    needs_network=True,
+                ),
+                _look(ip),
+            )
+        )
+    return out
+
+
+def _telnet(found: list[dict]) -> list[Finding]:
+    devices = [d for d in found if 23 in d["ports"] and d["kind"] != "camera"]
+    if not devices:
+        return []
+    return [
+        section.finding(
+            "recon.network.telnet",
+            ",".join(d["address"] for d in devices),
+            "medium",
+            "certain",
+            "A connection to port 23 was accepted.",
+            f"{len(devices)} {'device has' if len(devices) == 1 else 'devices have'} telnet open",
+            "\n".join(
+                [
+                    f"Saw: telnet (port 23) open on {_who(devices)}.",
+                    "Means: telnet is a remote login with no encryption, so its password crosses "
+                    "the network as plain text. Botnets try factory passwords on it.",
+                    "Do: turn telnet off in the device's settings, or update its firmware. If it "
+                    "can't be turned off, keep the device on a guest network.",
+                ]
+            ),
+            *[_look(d["address"]) for d in devices[:3]],
+        )
+    ]
+
+
+def _plain_web(found: list[dict]) -> list[Finding]:
+    plain = [
+        d
+        for d in found
+        if any(page["scheme"] == "http" and page["status"] for page in d["web"].values())
+    ]
+    if not plain:
+        return []
+    lines = []
+    for device in plain[:12]:
+        ports = [
+            p for p, page in device["web"].items() if page["scheme"] == "http" and page["status"]
+        ]
+        secure = any(
+            page["scheme"] == "https" and page["status"] for page in device["web"].values()
+        )
+        lines.append(
+            f"  {shown_name(device)} ({device['address']}): HTTP on {', '.join(map(str, ports))}"
+            + ("; it has HTTPS too" if secure else "; no HTTPS")
+        )
+    first = plain[0]
+    port = next(p for p, page in first["web"].items() if page["scheme"] == "http")
+    return [
+        section.finding(
+            "recon.network.plain_web",
+            ",".join(d["address"] for d in plain),
+            "low",
+            "certain",
+            "A web page answered over plain HTTP.",
+            f"{len(plain)} {'device has' if len(plain) == 1 else 'devices have'} a web page over "
+            "plain HTTP",
+            "\n".join(
+                [
+                    "Saw: these answer web requests without encryption:",
+                    *lines,
+                    "Means: if it's a settings page, the password you type there crosses your "
+                    "network as plain text, so anything else on the Wi-Fi could read it. Most "
+                    "home routers and smart devices work this way.",
+                    "Do: use the HTTPS address where there is one. Give each device its own "
+                    "strong password, and don't log in to them over a network you don't trust.",
+                ]
+            ),
+            Action(
+                "head",
+                "See what the page says about itself",
+                ("curl", "-sI", f"http://{_url_host(first['address'])}:{port}/"),
+                needs_network=True,
+            ),
+        )
+    ]
+
+
+def _url_host(address: str) -> str:
+    ip = ipaddress.ip_address(address)
+    return f"[{ip}]" if ip.version == 6 else str(ip)
+
+
+def _upnp(found: list[dict]) -> list[Finding]:
+    routers = [d for d in found if d["igd"]]
+    if not routers:
+        return []
+    router = routers[0]
+    ip = router["address"]
+    return [
+        section.finding(
+            "recon.network.upnp_igd",
+            router["mac"] or ip,
+            "low",
+            "likely",
+            "Its UPnP description lists port forwarding.",
+            f"{shown_name(router)} lets devices open ports through UPnP",
+            "\n".join(
+                [
+                    f"Saw: {called(router)} offers UPnP port forwarding (an "
+                    "Internet Gateway Device).",
+                    "Means: any device on your network can ask it to open a port from the "
+                    "internet to itself, without a password. Games consoles and video calls use "
+                    "this. So does malware on a hacked camera or plug.",
+                    "Do: if nothing you use needs it, turn UPnP off in the router's settings. "
+                    "To see what it has opened now, list its forwards with upnpc (from the "
+                    "miniupnpc package). If something needs a port later, add that one by hand.",
+                ]
+            ),
+            Action("open", "Open the router's settings", ("xdg-open", f"http://{_url_host(ip)}/")),
+            Action("list", "List the ports UPnP opened", ("upnpc", "-l"), needs_network=True),
+        )
+    ]
+
+
+def _mqtt(found: list[dict]) -> list[Finding]:
+    out = []
+    for device in found:
+        if 1883 not in device["ports"]:
+            continue
+        ip = device["address"]
+        out.append(
+            section.finding(
+                "recon.network.mqtt",
+                device["mac"] or ip,
+                "medium",
+                "certain",
+                "A connection to port 1883 was accepted.",
+                f"{shown_name(device)} runs MQTT without encryption",
+                "\n".join(
+                    [
+                        f"Saw: {called(device)} accepts connections on 1883, MQTT's plain port.",
+                        "Means: MQTT is how many smart home devices send readings and take "
+                        "orders. On 1883 nothing is encrypted, and many brokers let anyone "
+                        "connect with no password, read every message and send commands.",
+                        "Do: check whether it asks for a password, with the command below. If "
+                        "anything prints, set a username and password on the broker, or move it "
+                        "to 8883 with TLS.",
+                    ]
+                ),
+                Action(
+                    "subscribe",
+                    "See if it shares messages without a password",
+                    ("mosquitto_sub", "-h", ip, "-t", "#", "-v", "-C", "5", "-W", "5"),
+                    needs_network=True,
+                ),
+            )
+        )
+    return out
+
+
+def _unknown(found: list[dict]) -> list[Finding]:
+    random_ones = [d for d in found if d["mac"] and d["random_mac"] and not d["maker"]]
+    unlisted = [d for d in found if d["mac"] and not d["random_mac"] and not d["maker"]]
+    out = []
+    if unlisted:
+        out.append(
+            section.finding(
+                "recon.network.unknown_maker",
+                ",".join(d["mac"] for d in unlisted),
+                "low",
+                "certain",
+                "The address's first half isn't in the system's maker list.",
+                f"{len(unlisted)} {'device has' if len(unlisted) == 1 else 'devices have'} a maker "
+                "Athena couldn't name",
+                "\n".join(
+                    [
+                        f"Saw: {_who(unlisted)}. Their hardware addresses aren't in your "
+                        "system's maker list (hwdata's oui.txt).",
+                        "Means: usually a small or new maker, or an old list. Rarely, a device "
+                        "that made its address up.",
+                        "Do: check you recognise each one: its web page or name may say what it "
+                        "is. Updating hwdata gets a newer list.",
+                    ]
+                ),
+                Action(
+                    "update",
+                    "Update the maker list",
+                    ("sudo", "dnf", "upgrade", "hwdata"),
+                    effect="system_change",
+                    needs_root=True,
+                ),
+            )
+        )
+    if random_ones:
+        out.append(
+            section.finding(
+                "recon.network.private_address",
+                ",".join(d["mac"] for d in random_ones),
+                "info",
+                "certain",
+                "The address's locally administered bit is set.",
+                f"{len(random_ones)} {'device uses' if len(random_ones) == 1 else 'devices use'} a "
+                "private Wi-Fi address",
+                "\n".join(
+                    [
+                        f"Saw: {_who(random_ones)} use made-up hardware addresses.",
+                        "Means: phones, tablets and laptops do this on purpose, so networks can't "
+                        "follow them around. So the maker can't be named. It's normal.",
+                        "Do: check you recognise them. A phone's settings show its private "
+                        "address for this network, so you can match it and name it.",
+                    ]
+                ),
+            )
+        )
+    return out
+
+
+def _new(found: list[dict]) -> list[Finding]:
+    fresh = [d for d in found if d["new"]]
+    if not fresh:
+        return []
+    return [
+        section.finding(
+            "recon.network.new_device",
+            ",".join(d["mac"] for d in fresh),
+            "low",
+            "certain",
+            "Its hardware address wasn't in any earlier scan of this range.",
+            f"{len(fresh)} new {'device' if len(fresh) == 1 else 'devices'} since your last scan",
+            "\n".join(
+                [
+                    f"Saw: {_who(fresh)} weren't there in earlier scans.",
+                    "Means: something joined your network: a guest's phone, a new gadget, or a "
+                    "phone that changed its private address. Rarely, someone who shouldn't be "
+                    "there.",
+                    "Do: check you know what each one is, and name it. If you don't, change your "
+                    "Wi-Fi password: everything you own will need it again, and nothing else "
+                    "gets back in.",
+                ]
+            ),
+            Action(
+                "devices",
+                "See every device Athena remembers",
+                ("athena", "recon", "network", "devices"),
+            ),
+        )
+    ]
+
+
+def _sent(data: dict) -> Finding:
+    sent = data.get("sent") if isinstance(data.get("sent"), dict) else {}
+    words = {
+        "ping": "pings",
+        "tcp": "connection attempts",
+        "mdns": "mDNS queries",
+        "ssdp": "SSDP searches",
+        "netbios": "NetBIOS name queries",
+        "http": "web requests",
+    }
+    parts = [
+        f"{int(n)} {words[k]}" for k, n in sent.items() if k in words and isinstance(n, int) and n
+    ]
+    total = sum(n for n in sent.values() if isinstance(n, int))
+    refused = [text(r, 120) for r in _strings(data.get("refused"))][:5]
+    lines = [
+        f"Saw: Athena sent {', '.join(parts) or 'nothing'}, {total} in all, only to "
+        f"{data.get('range', 'your range')} and its multicast groups, at most "
+        f"{data.get('rate', RATE)} a second, in {data.get('seconds', 0)} seconds.",
+    ]
+    if refused:
+        lines.append(
+            "  It refused to contact these, because they're outside your scope: "
+            + "; ".join(refused)
+        )
+    lines += [
+        "Means: devices on your network saw these. Nothing was changed on any of them, and no "
+        "password was tried.",
+        "Do: nothing. Run it again later to see what's new.",
+    ]
+    return section.finding(
+        "recon.network.sent",
+        data.get("range", "network") or "network",
+        "info",
+        "certain",
+        "Athena counted what it sent.",
+        "What the scan sent",
+        "\n".join(lines),
+    )
+
+
+# ---- Remembering devices. Pure: the tool reads and writes the file.
+
+MEMORY_SCHEMA = "athena.recon-network/1"
+
+
+def empty_memory() -> dict:
+    return {"schema": MEMORY_SCHEMA, "ranges": {}}
+
+
+def checked_memory(data: object, scope: list[str]) -> dict:
+    """A memory file, with anything odd dropped, and only the ranges still in the scope."""
+    memory = empty_memory()
+    if not isinstance(data, dict) or data.get("schema") != MEMORY_SCHEMA:
+        return memory
+    ranges = data.get("ranges") if isinstance(data.get("ranges"), dict) else {}
+    for network, entry in ranges.items():
+        if network not in scope or not isinstance(entry, dict):
+            continue
+        kept = {}
+        stored = entry.get("devices") if isinstance(entry.get("devices"), dict) else {}
+        for mac, device in stored.items():
+            if not isinstance(mac, str) or not _MAC.fullmatch(mac) or not isinstance(device, dict):
+                continue
+            kept[mac] = {
+                "maker": text(device.get("maker", ""), 60),
+                "names": [text(n, 60) for n in _strings(device.get("names"))][:5],
+                "kind": device.get("kind") if device.get("kind") in KINDS else "unknown",
+                "label": text(device.get("label", ""), 60),
+                "first_seen": text(device.get("first_seen", ""), 30),
+                "last_seen": text(device.get("last_seen", ""), 30),
+                "scans": _count(device.get("scans")),
+            }
+        memory["ranges"][network] = {
+            "scans": _count(entry.get("scans")),
+            "last_scan": text(entry.get("last_scan", ""), 30),
+            "devices": kept,
+        }
+    return memory
+
+
+def _count(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def remember(memory: dict, network: str, found: list[dict], now: str) -> dict:
+    """Memory after one finished scan. Keeps only what the plan lists: no address, no SSID."""
+    entry = memory["ranges"].setdefault(network, {"scans": 0, "last_scan": "", "devices": {}})
+    entry["scans"] += 1
+    entry["last_scan"] = now
+    for device in found:
+        mac = device.get("mac")
+        if not mac:
+            continue
+        old = entry["devices"].get(mac, {})
+        entry["devices"][mac] = {
+            "maker": device.get("maker", "") or old.get("maker", ""),
+            "names": _readable_first([*device.get("names", []), *old.get("names", [])])[:5],
+            "kind": device.get("kind", "unknown"),
+            "label": old.get("label", ""),
+            "first_seen": old.get("first_seen") or now,
+            "last_seen": now,
+            "scans": old.get("scans", 0) + 1,
+        }
+    return memory
+
+
+def label(memory: dict, mac: str, name: str) -> int:
+    """Name a remembered device in every range it's in. Returns how many entries changed."""
+    clean_name = text(name, 60)
+    changed = 0
+    for entry in memory["ranges"].values():
+        if mac in entry["devices"]:
+            entry["devices"][mac]["label"] = clean_name
+            changed += 1
+    return changed
+
+
+def forget(memory: dict, target: str) -> int:
+    """Drop one device (by hardware address) or one range. Returns how many were dropped."""
+    if target in memory["ranges"]:
+        return len(memory["ranges"].pop(target)["devices"]) or 1
+    dropped = 0
+    for entry in memory["ranges"].values():
+        if entry["devices"].pop(target, None) is not None:
+            dropped += 1
+    return dropped
+
+
+def normal_mac(value: str) -> str:
+    mac = value.strip().casefold().replace("-", ":")
+    return mac if _MAC.fullmatch(mac) else ""
+
+
+# ---- A map's data. Pure.
+
+GRAPH_SCHEMA = "athena.recon-network-graph/1"
+
+
+def graph(data: dict) -> dict:
+    """Nodes and edges for a map of the network: this machine, the router and each device.
+
+    Same data as `judge` takes. Every node has `id`, `role` ("this machine", "router" or
+    "device"), `kind`, `label` and `address`. Device and router nodes add `mac`, `maker`,
+    `confidence`, `services`, `ports` and `new`. Edges join this machine to the router, and the
+    router to every device, since on a home network everything goes through it. Without a router
+    found, devices join this machine directly.
+    """
+    found = devices(data)
+    own = [a for a in _strings(data.get("self"))][:1]
+    nodes = [
+        {
+            "id": "self",
+            "role": "this machine",
+            "kind": "computer",
+            "label": "This machine",
+            "address": own[0] if own else "",
+        }
+    ]
+    edges = []
+    hub = "self"
+    for device in found:
+        node_id = f"device:{device['address']}"
+        role = "router" if device["gateway"] else "device"
+        nodes.append(
+            {
+                "id": node_id,
+                "role": role,
+                "kind": device["kind"],
+                "confidence": device["confidence"],
+                "label": shown_name(device),
+                "address": device["address"],
+                "mac": device["mac"],
+                "maker": device["maker"],
+                "services": device["services"],
+                "ports": device["ports"],
+                "new": device["new"],
+            }
+        )
+        if role == "router":
+            hub = node_id
+    if hub != "self":
+        edges.append({"from": "self", "to": hub, "kind": "gateway"})
+    for node in nodes[1:]:
+        if node["id"] != hub:
+            edges.append({"from": hub, "to": node["id"], "kind": "same network"})
+    return {"schema": GRAPH_SCHEMA, "range": data.get("range", ""), "nodes": nodes, "edges": edges}
