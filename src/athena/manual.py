@@ -52,6 +52,10 @@ FILES = (
     ("~/.cache/athena/games/run/", "your work on game levels"),
     ("~/.local/share/athena/systems/", "your code for systems levels, and which you solved"),
     ("~/.cache/athena/systems", "build folders for systems levels. Safe to delete"),
+    (
+        "~/.cache/athena/flag-notes/",
+        "meanings read from manual pages, never commands. Safe to delete",
+    ),
 )
 
 
