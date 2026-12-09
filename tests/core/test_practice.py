@@ -92,10 +92,10 @@ def test_a_renamed_level_is_skipped_not_shown_broken(monkeypatch):
 
 
 def test_suggestions_appear_in_text_and_json():
-    from athena.domains.system.overview.render import lines
+    from athena.domains.system.overview.render import text as plain
 
     found = practice.added_to(report(finding("ssh.password_login")))
-    text = "\n".join(line for _indent, line, _style in lines(found))
+    text = plain(found)
     assert "Practise this" in text and "athena games play ssh/first-key" in text
     assert json.loads(found.to_json())["practice"][0]["level"] == "ssh/first-key"
 
