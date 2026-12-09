@@ -86,6 +86,7 @@ def extension_mismatch(path: PurePath, relative: str, kind: str, data: bytes) ->
                 f"{NAMES[expected]} starts. The header may have been damaged on purpose. Compare "
                 "it with a real file's first bytes, and fix them in a hex editor.",
                 (f"xxd {_q(path)} | head -4",),
+                rule="ctf.file.bad_header",
             )
         ]
     rename = RENAME.get(kind)
@@ -103,6 +104,7 @@ def extension_mismatch(path: PurePath, relative: str, kind: str, data: bytes) ->
             "An extension is only part of the name, and tools like 'file' read these \"magic "
             'bytes" instead. Treat it as what it really is.',
             tuple(commands),
+            rule="ctf.file.disguised",
         )
     ]
 
@@ -141,6 +143,7 @@ def layered_text(relative: str, data: bytes, prefix: str) -> list[Finding]:
                     f"Decodes through {len(steps)} layers",
                     sanitize(layers.describe(steps))
                     + "\nThe last layer didn't decode further. It may be a cipher next.",
+                    rule="ctf.decode.layers",
                 )
             )
         shifts = layers.shifted_flag(steps[-1].text if steps else candidate)
@@ -155,6 +158,7 @@ def layered_text(relative: str, data: bytes, prefix: str) -> list[Finding]:
                     f"{sanitize(steps[-1].text if steps else candidate)[:200]}\nThe braces and "
                     "digits are in place but the letters are scrambled, which is what ROT13 or a "
                     f"Caesar shift does. Each shift of the first word: {sanitize(listing)}",
+                    rule="ctf.decode.shifted_flag",
                 )
             )
     return results
