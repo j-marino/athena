@@ -1,4 +1,8 @@
-"""`athena recon usb`: what's plugged in, and anything odd about it. Owned by phase R1."""
+"""`athena recon usb`: what's plugged in, and anything odd about it (phase R1).
+
+It reads sysfs and a few fixed commands, and changes nothing. The found-stick commands (R2) join
+the group this returns.
+"""
 
 import typer
 
@@ -16,7 +20,7 @@ def register(app: typer.Typer) -> typer.Typer:
         stable: output.StableOption = False,
         from_snapshot: output.FromOption = None,
     ) -> None:
-        """What's plugged in, and anything odd about it. Not built yet."""
+        """What's plugged in, and anything odd about it, like a "stick" that can also type."""
         if ctx.invoked_subcommand is None:
             output.show(("hardware",), "usb", as_json, stable, None, from_snapshot)
 
