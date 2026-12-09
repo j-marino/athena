@@ -5,7 +5,7 @@ which transmits, so it asks first every time, like the public lookup (decision 5
 the question for that one run only. It never starts Bluetooth itself: if the service is stopped
 or the radio blocked, it shows the commands to run, and waits for you.
 
-`remember`, `devices`, `forget` and `name` are the owner's Bluetooth memory (decision 64): off
+`remember`, `devices`, `forget` and `name` are the owner's Bluetooth memory (decision 80): off
 until they turn it on, kept in one file only they can read, and never where they were.
 """
 
