@@ -5,7 +5,7 @@ A terminal toolkit (Textual TUI + Typer CLI) for people learning CTFs and basic 
 ## Commands
 
 ```sh
-uv sync --extra snip            # every part, including the screen-snip extra. Plain `uv run` has every part too
+uv sync --extra snip            # every part, plus screen snipping. Plain `uv sync` removes snipping
 uv run athena                   # the TUI
 uv run athena ctf analyze PATH  # any tool's CLI: athena <tool> --help
 uv run pytest -q                # about 3.5 minutes. Use -x and a path while iterating
