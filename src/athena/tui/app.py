@@ -9,20 +9,22 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.widgets import ContentSwitcher, Footer, OptionList, Static
-from textual.widgets.option_list import Option
 from textual.worker import get_current_worker
 
-from athena.core import browser, cli_assist, clipboard, recipes, terminal
+from athena.core import browser, cli_assist, clipboard, recipes, settings, terminal
 from athena.core.clipboard import ClipboardChange, ClipboardError, watch_clipboard
 from athena.core.disclaimer import DISCLAIMER
 from athena.core.registry import Discovery, discover
 from athena.core.suggestion import COPY, OPEN_URL, Suggestion
 from athena.tui.assistant import WAITING_MESSAGE, AssistantPanel, RunDialog
 from athena.tui.pane import RunInSandbox, RunSuggestion, ShareText, ToolPane
+from athena.tui.sidebar import Owner, Page, Sidebar, arrange, installed_owners
 from athena.tui.themes import ThemeDialog, apply_saved_theme
 from athena.tui.welcome import WelcomePane
 
 SIDEBAR_WIDTH = 24
+# The groups a person folded away, remembered between runs.
+FOLDED_SETTING = "sidebar_folded"
 SPACE_KEYS = ("space", "shift+space")
 
 
@@ -54,6 +56,7 @@ class AthenaApp(App[None]):
         sections: list[str] | None = None,
         theme: str | None = None,
         terminal_watcher: Callable[[], object] | None = None,
+        owners: list[Owner] | None = None,
     ) -> None:
         super().__init__()
         self._discovery = discovery if discovery is not None else discover()
@@ -61,6 +64,7 @@ class AthenaApp(App[None]):
         if sections is None:
             sections = recipes.section_names() if discovery is None else []
         self._sections = sections
+        self._owners = owners
         self._requested_theme = theme
         self._wanted_page: str | None = None
         self._switch_waiting = False
@@ -89,20 +93,20 @@ class AthenaApp(App[None]):
             # A tool's page can fail in any way, and that shouldn't stop the other tools.
             except Exception as exc:
                 self._failures[tool.name] = f"{type(exc).__name__}: {exc}"
+        section_pages = set()
         if self._sections:
             from athena.tui.recipes_ui import RecipePane
 
             for name in self._sections:
                 if name not in self._panes and recipes.valid_section_name(name):
                     self._panes[name] = (recipes.section_title(name), RecipePane(name))
+                    section_pages.add(name)
 
         yield Static(DISCLAIMER, id="disclaimer", markup=False)
         with Horizontal():
-            options = [Option(title, id=name) for name, (title, _pane) in self._panes.items()]
-            sidebar = OptionList(*options, id="tools", markup=False)
-            sidebar.border_title = "Tools"
+            sidebar = self._build_sidebar(section_pages)
             yield sidebar
-            first = next(iter(self._panes), None)
+            first = sidebar.first_page()
             for name, (_title, pane) in self._panes.items():
                 pane.id = _page_id(name)
             # Only the first page is built now. The others are built the first time they're
@@ -112,6 +116,25 @@ class AthenaApp(App[None]):
                     yield self._panes[first][1]
             yield AssistantPanel(id="assistant")
         yield Footer()
+
+    def _build_sidebar(self, section_pages: set[str]) -> Sidebar:
+        pages = [Page(name, title) for name, (title, _pane) in self._panes.items()]
+        welcome = [page for page in pages if page.name == "welcome"]
+        rest = [page for page in pages if page.name != "welcome"]
+        owners = self._owners if self._owners is not None else installed_owners()
+        groups = arrange(rest, owners, section_pages)
+        if welcome:
+            groups = arrange(welcome, []) + groups
+        folded = settings.get(FOLDED_SETTING, [])
+        if not isinstance(folded, list):
+            folded = []
+        sidebar = Sidebar(groups, [name for name in folded if isinstance(name, str)], id="tools")
+        sidebar.border_title = "Tools"
+        return sidebar
+
+    @on(Sidebar.Folded)
+    def _remember_folded(self, event: Sidebar.Folded) -> None:
+        settings.set_value(FOLDED_SETTING, sorted(event.folded))
 
     async def on_event(self, event: events.Event) -> None:
         # Terminals using the extended keyboard protocol, such as Konsole, can send space in a form
@@ -128,8 +151,8 @@ class AthenaApp(App[None]):
                 f"Couldn't load tool '{name}': {reason}", severity="error", markup=False, timeout=15
             )
         if self._panes:
-            sidebar = self.query_one("#tools", OptionList)
-            sidebar.highlighted = 0
+            sidebar = self.query_one("#tools", Sidebar)
+            sidebar.show_page(sidebar.first_page())
             if self._welcome:
                 sidebar.focus()
             else:
@@ -299,11 +322,10 @@ class AthenaApp(App[None]):
         self.push_screen(RunDialog(event.suggestion))
 
     async def _send_to_tool(self, suggestion: Suggestion) -> None:
-        names = list(self._panes)
-        if suggestion.tool not in names:
+        if suggestion.tool not in self._panes:
             self.query_one("#assistant", AssistantPanel).show_status("That tool isn't available.")
             return
-        self.query_one("#tools", OptionList).highlighted = names.index(suggestion.tool)
+        self.query_one("#tools", Sidebar).show_page(suggestion.tool)
         self._wanted_page = suggestion.tool
         pane = await self._show_page(suggestion.tool)
         pane.focus()

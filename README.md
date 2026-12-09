@@ -24,6 +24,8 @@ Both are off until you turn them on.
 
 **Learn by doing**
 - **Hands-on games.** Fix real problems with real programs in a sandbox: git, Linux, regex, bash, SSH, networking, SQL, security and systemd. The overview suggests levels for what it finds on your machine.
+- **Containers, a first taste.** Docker levels use real containers through rootless podman, and Kubernetes levels use a real API server with the real `kubectl`. There's only one level for each so far.
+- **Systems programming.** `athena systems` teaches Rust by writing real code in your own editor. It follows the chapters of the free Rust book, and shows pictures of what memory is doing.
 - **Explain any command.** `athena cmd explain 'tar -xzf x.tgz'` says what each flag does, and `athena cmd check` warns about risky commands. Neither runs them.
 - **Ask in plain English.** `athena ask "is this wifi safe"` matches your question to a written answer, using live checks where it can.
 
