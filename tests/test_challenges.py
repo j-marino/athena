@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from athena.core import recipes, sandbox
+from athena.core import parts, recipes, sandbox
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("trial", ROOT / "scripts" / "trial.py")
@@ -15,7 +15,7 @@ spec.loader.exec_module(trial)
 
 @pytest.fixture
 def athenas_recipes(monkeypatch):
-    builtin = Path(recipes.__file__).resolve().parent.parent / "parts" / "ctf" / "recipes"
+    builtin = parts.installed().get("ctf").root / "recipes"
     monkeypatch.setattr(recipes, "BUILTIN_DIR", builtin)
     sandbox.available.cache_clear()
 

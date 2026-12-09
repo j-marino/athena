@@ -2,6 +2,16 @@ version = 1
 revision = 5
 requires-python = ">=3.13"
 
+[manifest]
+members = [
+    "athena",
+    "athena-ctf",
+    "athena-games",
+    "athena-linux",
+    "athena-osint",
+    "athena-screen",
+]
+
 [[package]]
 name = "annotated-doc"
 version = "0.0.7"
@@ -38,24 +48,49 @@ name = "athena"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "httpx" },
-    { name = "jeepney" },
-    { name = "pillow" },
-    { name = "pytesseract" },
-    { name = "pyyaml" },
     { name = "rich" },
     { name = "textual" },
     { name = "typer" },
-    { name = "zxing-cpp" },
 ]
 
 [package.optional-dependencies]
+all = [
+    { name = "athena-ctf" },
+    { name = "athena-games" },
+    { name = "athena-linux" },
+    { name = "athena-osint" },
+    { name = "athena-screen" },
+]
+ctf = [
+    { name = "athena-ctf" },
+]
+games = [
+    { name = "athena-games" },
+]
+linux = [
+    { name = "athena-linux" },
+]
+osint = [
+    { name = "athena-osint" },
+]
+screen = [
+    { name = "athena-screen" },
+]
 snip = [
-    { name = "pyside6-essentials" },
+    { name = "athena-ctf" },
+    { name = "athena-games" },
+    { name = "athena-linux" },
+    { name = "athena-osint" },
+    { name = "athena-screen", extra = ["snip"] },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "athena-ctf" },
+    { name = "athena-games" },
+    { name = "athena-linux" },
+    { name = "athena-osint" },
+    { name = "athena-screen" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "qrcode" },
@@ -64,26 +99,125 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "httpx", specifier = ">=0.28" },
-    { name = "jeepney", specifier = ">=0.9" },
-    { name = "pillow", specifier = ">=11" },
-    { name = "pyside6-essentials", marker = "extra == 'snip'", specifier = ">=6.8" },
-    { name = "pytesseract", specifier = ">=0.3.13" },
-    { name = "pyyaml", specifier = ">=6" },
+    { name = "athena-ctf", marker = "extra == 'all'", editable = "packages/ctf" },
+    { name = "athena-ctf", marker = "extra == 'ctf'", editable = "packages/ctf" },
+    { name = "athena-ctf", marker = "extra == 'snip'", editable = "packages/ctf" },
+    { name = "athena-games", marker = "extra == 'all'", editable = "packages/games" },
+    { name = "athena-games", marker = "extra == 'games'", editable = "packages/games" },
+    { name = "athena-games", marker = "extra == 'snip'", editable = "packages/games" },
+    { name = "athena-linux", marker = "extra == 'all'", editable = "packages/linux" },
+    { name = "athena-linux", marker = "extra == 'linux'", editable = "packages/linux" },
+    { name = "athena-linux", marker = "extra == 'snip'", editable = "packages/linux" },
+    { name = "athena-osint", marker = "extra == 'all'", editable = "packages/osint" },
+    { name = "athena-osint", marker = "extra == 'osint'", editable = "packages/osint" },
+    { name = "athena-osint", marker = "extra == 'snip'", editable = "packages/osint" },
+    { name = "athena-screen", marker = "extra == 'all'", editable = "packages/screen" },
+    { name = "athena-screen", marker = "extra == 'screen'", editable = "packages/screen" },
+    { name = "athena-screen", extras = ["snip"], marker = "extra == 'snip'", editable = "packages/screen" },
     { name = "rich", specifier = ">=13" },
     { name = "textual", specifier = ">=1.0" },
     { name = "typer", specifier = ">=0.15" },
-    { name = "zxing-cpp", specifier = ">=3.0" },
 ]
-provides-extras = ["snip"]
+provides-extras = ["ctf", "osint", "screen", "linux", "games", "all", "snip"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "athena-ctf", editable = "packages/ctf" },
+    { name = "athena-games", editable = "packages/games" },
+    { name = "athena-linux", editable = "packages/linux" },
+    { name = "athena-osint", editable = "packages/osint" },
+    { name = "athena-screen", editable = "packages/screen" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-asyncio", specifier = ">=0.25" },
     { name = "qrcode", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.9" },
 ]
+
+[[package]]
+name = "athena-ctf"
+version = "0.1.0"
+source = { editable = "packages/ctf" }
+dependencies = [
+    { name = "athena" },
+    { name = "httpx" },
+    { name = "pillow" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "athena", editable = "." },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "pillow", specifier = ">=11" },
+    { name = "pyyaml", specifier = ">=6" },
+]
+
+[[package]]
+name = "athena-games"
+version = "0.1.0"
+source = { editable = "packages/games" }
+dependencies = [
+    { name = "athena" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "athena", editable = "." }]
+
+[[package]]
+name = "athena-linux"
+version = "0.1.0"
+source = { editable = "packages/linux" }
+dependencies = [
+    { name = "athena" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "athena", editable = "." }]
+
+[[package]]
+name = "athena-osint"
+version = "0.1.0"
+source = { editable = "packages/osint" }
+dependencies = [
+    { name = "athena" },
+    { name = "httpx" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "athena", editable = "." },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "pyyaml", specifier = ">=6" },
+]
+
+[[package]]
+name = "athena-screen"
+version = "0.1.0"
+source = { editable = "packages/screen" }
+dependencies = [
+    { name = "athena" },
+    { name = "jeepney" },
+    { name = "pillow" },
+    { name = "pytesseract" },
+    { name = "zxing-cpp" },
+]
+
+[package.optional-dependencies]
+snip = [
+    { name = "pyside6-essentials" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "athena", editable = "." },
+    { name = "jeepney", specifier = ">=0.9" },
+    { name = "pillow", specifier = ">=11" },
+    { name = "pyside6-essentials", marker = "extra == 'snip'", specifier = ">=6.8" },
+    { name = "pytesseract", specifier = ">=0.3.13" },
+    { name = "zxing-cpp", specifier = ">=3.0" },
+]
+provides-extras = ["snip"]
 
 [[package]]
 name = "certifi"

@@ -11,6 +11,7 @@ from rich.text import Text
 from athena.contract import EXIT_FAILED, EXIT_MISSING_CAPABILITY, SCHEMA
 from athena.core import parts, root_guard
 from athena.core.registry import Discovery, discover
+from athena.core.sanitize import sanitize
 
 ROOT_HELP = """\
 A toolkit for learning Linux, CTFs and more. It explains what it finds, and suggests what to try
@@ -27,7 +28,7 @@ A opens the assistant. Every command has its own --help, like: athena ctf analyz
 
 
 # Commands that live here rather than in a tool's folder.
-_OWN_COMMANDS = ("assist", "explain", "parts", "update", "writeup")
+_OWN_COMMANDS = ("assist", "explain", "install", "parts", "remove", "update", "writeup")
 
 
 def _root_help() -> str:
@@ -167,6 +168,55 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
 
     for provider in parts.providers("commands"):
         provider.add(root, err_console)
+
+    @root.command("install")
+    def install_parts(
+        names: Annotated[list[str], typer.Argument(metavar="PART...", help="Like games or ctf.")],
+        yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask first.")] = False,
+    ) -> None:
+        """Add parts of Athena. What you have stays. It shows the command, and asks first."""
+        _change_parts(names, yes, adding=True)
+
+    @root.command("remove")
+    def remove_parts(
+        names: Annotated[list[str], typer.Argument(metavar="PART...", help="Like games or ctf.")],
+        yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask first.")] = False,
+    ) -> None:
+        """Remove parts of Athena. Your own files stay. It shows the command, and asks first."""
+        _change_parts(names, yes, adding=False)
+
+    def _change_parts(names: list[str], yes: bool, adding: bool) -> None:
+        from athena.core import update as updater
+
+        known = parts.catalogue()
+        unknown = [name for name in names if name not in known]
+        if unknown:
+            err_console.print(
+                Text(f"There's no part called {sanitize(unknown[0])}. See: athena parts", "red")
+            )
+            raise typer.Exit(1)
+        try:
+            source = updater.find_source()
+            changed = (
+                updater.with_parts(source, names)
+                if adding
+                else updater.without_parts(source, names, sorted(known))
+            )
+            print("This runs: " + " ".join(updater.command_for(changed)))
+            if not adding:
+                print(
+                    "Your own files stay, in ~/.config/athena and ~/.local/share/athena, in case "
+                    "you add it back. Delete them yourself if you don't want them."
+                )
+            if not yes and not typer.confirm("Go ahead?"):
+                raise typer.Exit(0)
+            updater.reinstall(changed)
+        except updater.UpdateError as exc:
+            err_console.print(Text(f"Error: {exc}", "red"))
+            hint = "uv sync --extra " + names[0] if adding else "uv sync"
+            err_console.print(Text(f"From a checkout, use: {hint}", "yellow"))
+            raise typer.Exit(1) from exc
+        print("Done.")
 
     @root.command("parts")
     def list_parts(
