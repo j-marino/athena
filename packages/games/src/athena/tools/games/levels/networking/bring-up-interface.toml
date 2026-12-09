@@ -84,3 +84,7 @@ expect_says = "the number after the slash"
 [explain]
 what_changed = "to-printer is up, with an address on the printer's network. Adding the address also made a route, so your laptop knows the whole of 10.45.0.0/24 is out that way."
 bites = "Changes made with ip are gone after a reboot. To keep them, use what manages the machine's network, like nmcli on Fedora or netplan on Ubuntu servers."
+links = [
+  { title = "ip-link manual page", url = "https://man7.org/linux/man-pages/man8/ip-link.8.html" },
+  { title = "ip-address manual page", url = "https://man7.org/linux/man-pages/man8/ip-address.8.html" },
+]

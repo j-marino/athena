@@ -13,6 +13,7 @@ The ledger-api program picks a random port each time it starts, and nobody wrote
 Other programs are listening on this machine too, so a list of ports isn't enough. You need to know which program holds which port.
 Answer with the number: game answer 12345
 """
+wrong_answer = "That isn't ledger-api's port. Give only the number after the last colon on ledger-api's line in ss -ltnp."
 
 [setup]
 script = '''
@@ -86,3 +87,6 @@ expect_says = "Nothing is listening on that port"
 [explain]
 what_changed = "Nothing changed. You matched a program to its port, which is usually the first step when something says the port is already in use."
 bites = "Without root, ss -p can only name your own programs. Other people's show a blank, so on a real server you'd often need sudo ss -ltnp."
+links = [
+  { title = "ss manual page", url = "https://man7.org/linux/man-pages/man8/ss.8.html" },
+]

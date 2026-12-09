@@ -13,6 +13,7 @@ Marketing is updating an old email, and it links to http://10.40.0.2:8000/pricin
 A plain curl shows almost nothing here, because the answer is in the response's headers.
 Give the path only, starting with a slash, like this: game answer /some/path
 """
+wrong_answer = "That isn't where the link ends. Follow each Location header until a response has status 200, and give that page's path, starting with a slash."
 
 [setup]
 script = '''
@@ -109,3 +110,7 @@ expect_says = "only the first hop"
 [explain]
 what_changed = "Nothing changed on the server. You read each hop: a 301, which says the move is permanent, then a 302, which says it's temporary, then a 200."
 bites = "curl -I sends a HEAD request, and some servers answer those differently from a normal GET, or not at all. If the headers look wrong, try curl -sL -D - -o /dev/null URL, which sends a GET."
+links = [
+  { title = "MDN: redirections in HTTP", url = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Redirections" },
+  { title = "Everything curl: following redirects", url = "https://everything.curl.dev/http/redirects.html" },
+]
