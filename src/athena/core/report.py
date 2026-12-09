@@ -4,6 +4,7 @@ The default is a summary that fits on a screen or two: flags first, then what to
 one line for everything else. `details=True` prints every explanation, command and link.
 """
 
+import hashlib
 import json
 import re
 from collections.abc import Iterable
@@ -15,6 +16,7 @@ from rich.padding import Padding
 from rich.table import Table
 from rich.text import Text
 
+from athena.contract import SCHEMA
 from athena.core import flag_notes, ranking
 from athena.core.disclaimer import DISCLAIMER
 from athena.core.findings import Finding, command_is_available
@@ -67,12 +69,61 @@ def print_findings(
     console.print(Text(DISCLAIMER, style=_NOTE))
 
 
-def print_json(console: Console, findings: Iterable[Finding]) -> None:
-    report = [
-        {**finding.to_dict(), "resources": [item.url for item in resources_for(finding)]}
-        for finding in findings
-    ]
-    console.file.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+_CLASSES = {
+    "flag": "answer",
+    "clue": "lead",
+    "output": "output",
+    "tip": "tip",
+    "summary": "summary",
+    "warning": "limit",
+}
+_SEVERITIES = {"flag": "high", "warning": "low", "clue": "low"}
+
+
+def contract_finding(finding: Finding, tool: str = "") -> dict:
+    """An older finding, in the same shape as every other report, so one reader handles all.
+
+    Text is read from files or sites, so it's marked as data. Their commands are often scripts
+    Athena hasn't checked, so they're never called safe to run.
+    """
+    digest = hashlib.sha256(
+        f"{finding.path}\0{finding.kind}\0{finding.title}".encode()
+    ).hexdigest()[:12]
+    rule = f"{tool or 'athena'}.{finding.kind}"
+    return {
+        "id": f"{rule}:{digest}",
+        "rule": rule,
+        "rule_stability": "provisional",
+        "domain": tool,
+        "kind": finding.kind,
+        "class": _CLASSES[finding.kind],
+        "severity": _SEVERITIES.get(finding.kind, "info"),
+        "confidence": "possible",
+        "category": finding.category,
+        "path": sanitize(finding.path),
+        "title": sanitize(finding.title),
+        "detail": sanitize(finding.detail),
+        "files": list(finding.files),
+        "actions": [
+            {"script": sanitize(command), "effect": "unknown", "safe_to_run": False}
+            for command in finding.commands
+        ],
+        "resources": [item.url for item in resources_for(finding)],
+        "contains_external_text": True,
+    }
+
+
+def print_json(
+    console: Console, findings: Iterable[Finding], tool: str = "", command: str = ""
+) -> None:
+    report = {
+        "schema": SCHEMA,
+        "athena": {"generated_by": "rules"},
+        "command": {"tool": tool, "name": command},
+        "status": "ok",
+        "findings": [contract_finding(finding, tool) for finding in findings],
+    }
+    console.file.write(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
 
 
 def _print_summary(console: Console, findings: list[Finding]) -> None:

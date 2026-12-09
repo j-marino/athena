@@ -26,6 +26,7 @@ SECTIONS = {
     "updates": "Staying current",
     "recovery": "Recovery",
     "health": "Health",
+    "improve": "Worth improving",
 }
 STALE_DAYS = 30
 ROOT_HINT = 'To check this too, run: sudo "$(which athena)" collect'
@@ -1219,6 +1220,90 @@ def _memory(snapshot: dict, total: int, available: int) -> list[Finding]:
     return found
 
 
+JOURNAL_LARGE_BYTES = 1024**3
+KEEP_KERNELS = 3
+_SIZE = re.compile(r"take up ([0-9.]+)\s*([KMGT]?)i?B?\b")
+_POWERS = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
+
+
+def improve(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    """Worth doing, because something was measured. No generic list of tweaks."""
+    findings, checks = [], []
+    size = _SIZE.search(_stdout(snapshot, "journal_size"))
+    if size:
+        checks.append(Check("improve.journal", "ran"))
+        amount = float(size[1]) * _POWERS[size[2]]
+        if amount >= JOURNAL_LARGE_BYTES:
+            findings.append(
+                _finding(
+                    "improve.journal_large",
+                    "journal",
+                    "low",
+                    "certain",
+                    "Read from journalctl.",
+                    f"System logs are taking up {amount / 1024**3:.1f} GB",
+                    "Older logs can usually go, unless you're tracking down a problem. This "
+                    "deletes the oldest ones, and they can't be brought back.",
+                    Action(
+                        "vacuum",
+                        "To keep only the newest 500 MB",
+                        ("sudo", "journalctl", "--vacuum-size=500M"),
+                        "system_change",
+                        needs_root=True,
+                    ),
+                )
+            )
+    else:
+        reason = _failure(snapshot, "journal_size") or "unreadable"
+        checks.append(Check("improve.journal", "failed", reason))
+    solid = [
+        fields[0]
+        for fields in map(str.split, _stdout(snapshot, "disk_kinds").splitlines())
+        if len(fields) == 3 and fields[1] == "0" and fields[2] == "disk" and "zram" not in fields[0]
+    ]
+    state = snapshot["sources"]["fstrim"]["stdout"].strip()
+    if solid and state:
+        checks.append(Check("improve.trim", "ran"))
+        if state != "enabled":
+            findings.append(
+                _finding(
+                    "improve.trim_off",
+                    "fstrim",
+                    "low",
+                    "certain",
+                    "Read from lsblk and systemd.",
+                    "Weekly SSD trimming is off",
+                    "Trimming tells an SSD which space is free, which keeps it fast. It's safe, "
+                    "and usually on by default.",
+                    Action(
+                        "enable",
+                        "To turn it on",
+                        ("sudo", "systemctl", "enable", "--now", "fstrim.timer"),
+                        "system_change",
+                        needs_root=True,
+                        undo=("sudo", "systemctl", "disable", "--now", "fstrim.timer"),
+                    ),
+                )
+            )
+    else:
+        checks.append(Check("improve.trim", "unsupported", "no_ssd_or_unknown"))
+    kernels = len(_stdout(snapshot, "kernels").splitlines())
+    if kernels > KEEP_KERNELS:
+        findings.append(
+            _finding(
+                "improve.old_kernels",
+                "kernels",
+                "info",
+                "certain",
+                "Read from rpm.",
+                f"{kernels} kernels are installed",
+                "Each takes space. Your system normally removes old ones by itself, so more than "
+                "three can mean something is keeping them.",
+            )
+        )
+    return findings, checks
+
+
 CHECKERS = {
     "activity": attempts.findings,
     "ssh": ssh,
@@ -1230,6 +1315,7 @@ CHECKERS = {
     "updates": updates,
     "recovery": recovery,
     "health": health,
+    "improve": improve,
 }
 
 
@@ -1279,4 +1365,5 @@ def section_of(rule: str) -> str:
         "updates": "updates",
         "rec": "recovery",
         "health": "health",
+        "improve": "improve",
     }.get(prefix, "health")

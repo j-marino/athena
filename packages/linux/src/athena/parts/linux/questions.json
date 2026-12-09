@@ -363,7 +363,8 @@
    "rules": [
     "health"
    ],
-   "lesson": "pressure"
+   "lesson": "pressure",
+   "says": "For a closer look while it feels slow, run: athena system bottlenecks"
   },
   {
    "id": "disk.full",
@@ -539,6 +540,17 @@
    ],
    "says": "athena packages lists updates, leftovers and duplicates. Add --deep to look for broken dependencies too, which takes about a minute.",
    "lesson": "packages"
+  },
+  {
+   "id": "command.risky",
+   "question": "Is this command safe to run?",
+   "ask": [
+    "is this command dangerous",
+    "should i run this command",
+    "check a command before i run it",
+    "is it safe to pipe curl to sh"
+   ],
+   "says": "athena cmd check 'COMMAND' warns about risky patterns, and athena cmd explain 'COMMAND' says what each part does. Neither runs it."
   }
  ]
 }
