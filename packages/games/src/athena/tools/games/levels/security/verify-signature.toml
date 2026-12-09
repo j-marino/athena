@@ -91,4 +91,8 @@ expect_says = "whose signature was good"
 
 [explain]
 what_changed = "The file with the bad signature is gone. The good one remains, along with both signatures."
-bites = "Good signature only means this key signed it. gpg's warning that the key isn't certified means it can't tell whose key it is. Check the key's fingerprint against the project's site before you trust it."
+bites = "Good signature only means this key signed it. gpg's warning that the key isn't certified means it can't tell whose key it is. Check the key's fingerprint against the project's site before you trust it. The next level shows why: a key can carry any name."
+links = [
+  { title = "The GNU Privacy Handbook: making and verifying signatures", url = "https://www.gnupg.org/gph/en/manual.html#AEN136" },
+  { title = "GnuPG manual: operational commands, including --verify", url = "https://www.gnupg.org/documentation/manuals/gnupg/Operational-GPG-Commands.html" },
+]

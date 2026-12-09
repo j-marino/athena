@@ -95,4 +95,8 @@ expect_says = "matched its checksum"
 
 [explain]
 what_changed = "The file that failed is gone, and the two that matched the list remain."
-bites = "A checksum only helps if you got the list from somewhere safer than the file. If someone controls both, they can change both. Signatures solve that, and they're the next level."
+bites = "A checksum only helps if you got the list from somewhere safer than the file. If someone controls both, they can change both. Signatures solve that, and they're the next level. Use SHA-256 or stronger: MD5 and SHA-1 are broken, and someone can make two different files with the same MD5 or SHA-1 on purpose."
+links = [
+  { title = "sha256sum manual page", url = "https://man7.org/linux/man-pages/man1/sha256sum.1.html" },
+  { title = "SHAttered: the first SHA-1 collision", url = "https://shattered.io/" },
+]
