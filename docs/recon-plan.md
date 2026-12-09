@@ -8,7 +8,7 @@ This is the plan for a new capability, kept in the repo beside `docs/plan.md`, w
 - A new `recon` part, `athena recon`, with four sections: **hardware** (USB and other ports), **connections** (what this machine talks to), **radio** (Wi-Fi and Bluetooth around you), and **public** (what the internet sees of this connection).
 - **Passive and local by default.** Everything reads what this machine already knows. Nothing scans the network, nothing transmits on a radio, and nothing contacts the internet unless a person asks for that one lookup.
 - **Nothing about other people is kept.** Nearby network names, other devices' hardware addresses and the addresses this machine talks to are shown live and then forgotten.
-- **A found USB stick gets honest advice, not a promise.** The danger is at the moment it's plugged in, before any file is opened, and no software on the same machine removes it. Athena explains the risk, gives a guarded way to plug it in on your own machine with what that still leaves open, and says plainly when to use a spare machine instead. Once there's an image, it's read in the sandbox with userspace tools, never mounted, and the existing CTF and forensics checks take over.
+- **A found USB stick gets guarded steps, not lectures.** Athena gives a guarded way to plug it in on your own machine, with one line on what that still leaves open, and trusts the person's common sense (decision 57). Once there's an image, it's read in the sandbox with userspace tools, never mounted, and the existing CTF and forensics checks take over.
 - **Every finding says what Athena saw, what it means, and what to do,** and every section says what it couldn't check. No AI.
 
 **Contents:** 1 measured · 2 safety model · 3 USB and attached hardware · 4 a found USB stick · 5 what this device talks to · 6 radio surroundings · 7 public info · 8 reports, CLI and dashboard · 9 architecture · 10 tests · 11 phases · 12 open decisions · sources.
@@ -193,15 +193,9 @@ The danger mostly comes **before any file is opened**. In order, from the moment
 
 **Why steps 7 and 9 matter.** In 2016, Chris Evans showed working attacks on Fedora and Ubuntu desktops where just a file being indexed or thumbnailed ran the attacker's code, through GStreamer and the file indexer, with no click on the file.
 
-### 4.2 The advice, in order of safety
+### 4.2 The guide
 
-Athena shows this as a short guide: `athena recon usb found`, and a page in the TUI. It leads with the honest answer.
-
-1. **Don't plug it in.** Hand it to its owner, lost property, your workplace's IT team, or the venue. If it was found at work, that's the right answer, since it may be a test or an attack aimed at your employer.
-2. **If you want to see what's on it, use a machine you don't care about.** This is a "sheep-dip" station: a spare laptop with nothing of yours on it, never connected to your network, wiped afterwards. Booting a live system from your own known-good stick, with the network off and no internal disk mounted, is a reasonable version of this. CIRCLean, from CIRCL in Luxembourg, is a Raspberry Pi built for exactly this: it copies documents from an untrusted stick to a clean one, converting risky ones, and the worst case is that the Pi itself is compromised. Its developers' own commenters point out the Pi then has to be treated as dirty.
-3. **On your own machine, only with the guarded steps below,** and only accepting what they leave open: the kernel still reads the device's descriptors, its partition table and its filesystem signature as root, and an electrical attack can still damage the laptop. Athena says this before the steps, not after.
-
-Athena says plainly when option 3 is the wrong choice: a stick found where you work, a stick that looks like it was left for you, a machine you can't afford to lose, or a machine with work or client data on it.
+Athena shows this as a short guide: `athena recon usb found`, and a page in the TUI. The owner decided it should trust the person's common sense (decision 57): no advice to hand the stick in, and no repeated warnings. It goes straight to the guarded steps below, with one line saying what they can't stop: the kernel still reads the device's descriptors, partition table and filesystem signature as root, and an electrical attack can still damage the port. A spare machine, or CIRCLean on a Raspberry Pi, is named once in that line as the safer place, and not repeated.
 
 ### 4.3 The guarded steps, on your own machine
 
@@ -247,7 +241,7 @@ The image is a challenge file like any other, so the existing rules apply: never
 | `recon.image.executables` | Windows or Linux programs, scripts, macro documents (`.docm`, `.xlsm`), HTML files | Things that run when opened |
 | `recon.image.disguised` | A double extension like `photo.jpg.exe`, or a right-to-left override character in a name | A trick to make a program look like a photo |
 | `recon.image.hidden_or_deleted` | Hidden files, or files `fls` marks as deleted | May hold the owner's details, or the real payload |
-| `recon.image.owner_clues` | Document author fields, names in paths | **Only to help return it.** Shown, never stored, and the guide says so |
+| `recon.image.owner_clues` | Document author fields, names in paths | Shown, never stored |
 | `recon.image.spare_space` | Data after the last partition | Something hidden on purpose |
 
 **Then the existing tools take over.** If the CTF part is installed, each extracted file gets a button and a command: `athena ctf analyze out/FILE`. That reuses the flag search, decoding layers, steganography, archive and metadata checks, in the same sandbox. Without the CTF part, recon says "The CTF part can look inside these files. To add it: athena install ctf", per plan 7.7.4. `analyze_disk` in `tools/ctf/analyzers.py` already suggests `mmls` and `fls` for a disk image. Recon makes those real recipes and adds the checks above.
@@ -554,7 +548,7 @@ Section 3, without the baseline. `athena recon usb`, rules, USBGuard and automou
 
 ### Phase R2: The found-USB guide and image reading (about 900-1,400 lines, plus recipes)
 Section 4. The guide in the CLI and TUI, the `usb` recipes, the image checks, and links to `athena ctf analyze`.
-- **Risks:** **the highest in this plan, for trust.** A guide that sounds safer than it is could lead someone to plug in a stick they shouldn't. Review every sentence for overclaiming, and test the steps with a real stick on a spare machine before shipping. Per-interface authorisation and `blockdev --setro` need checking on a real device.
+- **Risks:** a guide that sounds safer than it is. Keep it short, but never claim a step stops what it doesn't: the one line about what's left open stays. Test the steps with a real stick before shipping. Per-interface authorisation and `blockdev --setro` need checking on a real device.
 
 ### Phase R3: Connections and owners (about 1,000-1,500 lines)
 Section 5. `ss -e` units, programs, the ASN reader, VPN and DNS rules, `--watch`, and the Connections card. Overview gains unit names for its open-ports section.
@@ -579,6 +573,8 @@ Local network discovery with a person-set scope (decision 55), USB passthrough t
 
 ## 12. Open decisions for the owner
 
+**Decided on 2026-12-09:** the owner accepted every recommendation below, except 57, which they changed. Recon is built next, then the agent harness.
+
 Numbered after `docs/plan.md`'s last decision.
 
 | # | Decision | My recommendation |
@@ -589,7 +585,7 @@ Numbered after `docs/plan.md`'s last decision.
 | 54 | How opt-in is the public lookup? | **Every time.** A command or button that names the host. No setting that turns it on for good, and never in the background |
 | 55 | Local network discovery (other devices on your Wi-Fi) | **Not in this version.** The neighbour table shows devices your machine already talked to, which is passive. If you want more later: a person-added scope of your own current private network only, rate-limited, with the README promise changed openly. Even then, I'd start with copy-only `nmap -sn` commands |
 | 56 | Can Athena image a found stick for you, with root? | **No.** Copy-only commands, checked by Athena between steps. `athena collect` takes no paths, and giving root code a device path to read from a hostile stick is the riskiest thing that could be added |
-| 57 | How strongly does the guide discourage plugging in? | **Strongly, and first.** "Hand it in" and "use a spare machine" come before the guarded steps, and the steps start with what they leave open. If this feels preachy in your own use, shorten the words, not the order |
+| 57 | How strongly does the guide discourage plugging in? | **Decided by the owner: not at all.** No "hand it in" advice and no repeated warnings. The guide goes straight to the guarded steps, with one line on what they leave open |
 | 58 | Are other people's network and device names shown at all? | **On screen, yes, with `--names` or the TUI's toggle. Never kept, and not in `--json` without `--names`.** Counts by default, since most of the value is in counts and channels |
 | 59 | Should recon read NetworkManager's saved networks? | **The count only,** to tell you your computer keeps a list of places. Names only with `--names`, and never copied into anything Athena keeps |
 | 60 | A USB baseline? | **Yes, opt-in,** as hashes and interface classes. It's your own hardware, not a location history |
