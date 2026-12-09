@@ -381,11 +381,14 @@
  ],
  "recon public": [
   "--json",
-  "--stable"
+  "--stable",
+  "--yes",
+  "-y"
  ],
  "recon radio": [
   "--from-snapshot",
   "--json",
+  "--names",
   "--save-snapshot",
   "--stable"
  ],

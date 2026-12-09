@@ -14,6 +14,8 @@ from athena.domains.recon.sections import DEFAULT, SECTIONS
 from athena.safety import probe
 
 runner = CliRunner()
+# Sections that are built, and tested in their own files. Add yours here when it's built.
+BUILT = {"radio", "public"}
 
 
 @pytest.mark.parametrize(
@@ -22,8 +24,6 @@ runner = CliRunner()
         ([], DEFAULT),
         (["usb"], ("hardware",)),
         (["connections"], ("connections",)),
-        (["radio"], ("radio",)),
-        (["public"], ("public",)),
     ],
 )
 def test_each_section_says_it_was_not_checked(arguments, sections):
@@ -31,9 +31,14 @@ def test_each_section_says_it_was_not_checked(arguments, sections):
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["schema"] == SCHEMA and data["command"]["tool"] == "recon"
-    assert data["status"] == "partial" and data["findings"] == []
-    assert [check["id"] for check in data["checks"]] == sorted(f"recon.{n}" for n in sections)
-    assert {check["status"] for check in data["checks"]} == {"skipped"}
+    stubs = [check for check in data["checks"] if check["id"].split(".")[1] not in BUILT]
+    assert [check["id"] for check in stubs] == sorted(
+        f"recon.{n}" for n in sections if n not in BUILT
+    )
+    assert {check["status"] for check in stubs} == {"skipped"}
+    assert data["status"] == "partial"
+    if not BUILT & set(sections):
+        assert data["findings"] == []
 
 
 def test_the_text_output_never_claims_a_check():
@@ -161,7 +166,7 @@ def _host():
     return Host()
 
 
-async def test_the_lookup_key_says_it_is_not_built():
+async def test_declining_the_lookup_sends_nothing():
     # The u key opens the found-USB guide now: tests/recon/test_found.py.
     from athena.tools.recon.pane import ReconPane
 
@@ -170,8 +175,10 @@ async def test_the_lookup_key_says_it_is_not_built():
         app.query_one(ReconPane).focus()
         await pilot.press("p")
         await pilot.pause()
+        await pilot.press("n")
+        await pilot.pause()
         messages = [note.message for note in app._notifications]
-        assert any("nothing was contacted" in text for text in messages)
+        assert any("Nothing was sent" in text for text in messages)
 
 
 async def test_a_section_can_ask_to_be_read_again_while_the_page_is_open(monkeypatch):
