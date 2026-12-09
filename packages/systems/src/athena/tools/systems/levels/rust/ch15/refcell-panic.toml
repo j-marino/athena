@@ -218,7 +218,7 @@ impl Registry {
 [explain]
 what_changed = "The write and the read no longer overlap. The rule is the same as ever: many readers or one writer. RefCell moves the check from compile time to run time, which lets you change data behind a &self, at the cost of a possible panic."
 bites = "Each RefCell borrow can panic, and the compiler can't help you. The usual way it happens is the one you just saw: code holds a borrow, calls a function, and something deep inside tries to change the same cell. Keep borrows short, and don't call out while holding one."
-real_world = "Mutex is RefCell's cousin for threads: it has the same shape, and the same risk becomes a deadlock rather than a panic. Rust's own error messages have had the same kind of re-entrancy bugs reported against code using RefCell, so this isn't only a beginner's problem."
+real_world = "Mutex is RefCell's cousin for threads: it has the same shape, and the same risk becomes a deadlock rather than a panic. Experienced programmers hit this too, because the second borrow is often far away in the code."
 links = ["https://doc.rust-lang.org/std/cell/struct.RefCell.html", "https://doc.rust-lang.org/std/cell/index.html"]
 
 [[visuals]]

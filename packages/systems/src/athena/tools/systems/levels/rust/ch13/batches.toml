@@ -253,7 +253,7 @@ impl<I: Iterator> Iterator for Batches<I> {
 [explain]
 what_changed = "You wrote a real iterator adapter. It's generic over its source, and holds only what one batch needs. Because you implemented next, every other iterator method such as map, filter and take came free."
 bites = "Iterators do nothing until something consumes them. So a chain of map and filter with no collect or for loop runs no code at all, and the compiler warns about it. It's also why side effects in a map can be surprising."
-real_world = "Lazy iterators let a program process a 100 GB file in a fixed amount of memory, one line at a time. They compile to the same code as a hand-written loop, as the book's performance section measures. std now has similar adapters: chunks for slices, and array_chunks on nightly."
+real_world = "Lazy iterators let a program process a 100 GB file in a fixed amount of memory, one line at a time. They compile to the same code as a hand-written loop, as the book's performance section measures. For slices, std already has this as chunks."
 links = ["https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.by_ref", "https://doc.rust-lang.org/book/ch13-04-performance.html"]
 
 [[visuals]]

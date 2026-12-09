@@ -21,8 +21,8 @@ The start has both problems, and it panics when a client goes away. Fix serve so
 - A client disconnecting at a bad moment doesn't stop the server.
 
 This all runs over loopback, on 127.0.0.1, inside the sandbox. It has its own network with nothing
-else on it, so no other machine can reach it. Try it in 'athena systems shell': cargo run, then in a
-second terminal, you'd need nc from your own terminal, so it's mainly for the tests here.
+else on it, so no other machine can reach it, and nor can your own terminal. Athena's tests are the
+clients here.
 """
 open = "src/lib.rs"
 
