@@ -124,3 +124,25 @@ async def test_quit_stays_in_the_footer_with_the_real_sidebar_at_80_columns():
     async with app.run_test(size=(80, 30)) as pilot:
         await pilot.pause(0.2)
         assert "q Quit" in app.screen._compositor.render_strips()[-1].text
+
+
+async def test_every_real_title_fits_the_sidebar_on_one_line():
+    # A title too wide wraps onto a second row, which reads like two pages.
+    app = AthenaApp(welcome=True)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        sidebar = app.query_one("#tools", Sidebar)
+        width = sidebar.scrollable_content_region.width
+        rows = [str(sidebar.get_option_at_index(i).prompt) for i in range(sidebar.option_count)]
+        assert len(rows) > 3
+        assert [row for row in rows if len(row) > width] == []
+
+
+def test_real_titles_are_unique_and_differ_from_their_group():
+    from athena.core.registry import discover
+
+    titles = [tool.title for tool in discover().tools if tool.pane is not None]
+    assert len(titles) == len(set(titles))
+    # A page named like its own group, such as OSINT under OSINT, says nothing about the page.
+    group_titles = {owner.title for owner in installed_owners()}
+    assert not group_titles & set(titles)
