@@ -80,3 +80,28 @@ def test_domains_do_not_import_each_other():
             for module in imported_modules(path):
                 if module.startswith("athena.domains."):
                     assert module.split(".")[2] == domain.name, f"{path}: {module}"
+
+
+def test_labs_do_not_weaken_the_recipe_sandbox(tmp_path):
+    """A lab has a writable folder and a terminal. Recipes and file checks must not get those."""
+    from athena.core import sandbox
+
+    recipe = sandbox._bwrap_arguments(tmp_path)
+    assert "--new-session" in recipe and "--bind" not in recipe
+    lab = sandbox.lab_arguments(tmp_path, interactive=True)
+    assert "--new-session" not in lab and "--bind" in lab
+    assert "--new-session" in sandbox.lab_arguments(tmp_path)
+    assert "--bind" not in sandbox.lab_arguments(tmp_path, read_only=True)
+    assert "--unshare-all" in lab and str(tmp_path.home()) not in lab
+
+
+def test_games_only_uses_a_few_core_modules_so_it_can_be_split_out():
+    """Games has to be able to ship without the CTF tools. See docs/plan.md, section 7.7."""
+    allowed = ("contract", "core.sandbox", "core.sanitize", "core.flag_notes")
+    allowed += ("core.settings", "core.tool")
+    for path in (SRC / "tools" / "games").rglob("*.py"):
+        for module in imported_modules(path):
+            if module.startswith("athena.") and not module.startswith("athena.tools.games"):
+                name = module.removeprefix("athena.")
+                fits = name == "core" or any(name == a or name.startswith(f"{a}.") for a in allowed)
+                assert fits, f"{path}: {module}"

@@ -1,0 +1,66 @@
+format = 1
+id = "git/lost-commit"
+revision = 1
+title = "Find a lost commit"
+order = 60
+needs = ["git"]
+teaches = ["reflog"]
+goal = "A commit called 'Add secret recipe' was lost in a bad reset. Make a branch called rescue that points at it."
+brief = """
+Someone ran git reset --hard, and the commit no longer shows in git log. It isn't really gone yet. The
+folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+cd shop
+git init -q
+git add name.txt
+git commit -qm 'Add shop name'
+git add recipe.txt
+git commit -qm 'Add secret recipe'
+git reset -q --hard HEAD~1
+"""
+
+[[setup.files]]
+path = "shop/name.txt"
+text = "The Corner Shop\n"
+
+[[setup.files]]
+path = "shop/recipe.txt"
+text = "Flour, water, patience\n"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "rescue"
+subject = "Add secret recipe"
+
+[[feedback]]
+when = { type = "git.branch_exists", repo = "shop", branch = "rescue" }
+says = "rescue exists, but it doesn't point at the lost commit. git branch -f rescue HASH moves it."
+
+[hints]
+steps = [
+  "git log only follows from where branches point now. Something else records where they've been.",
+  "git reflog lists where HEAD has been, including the lost commit.",
+  "Find it in git reflog, then git branch rescue HASH. HEAD@{1} also works here.",
+]
+
+[[solutions]]
+why = "The reflog remembers where HEAD was."
+run = ["git branch rescue HEAD@{1}"]
+
+[[solutions]]
+why = "Find its hash by name, then branch from it."
+run = ["git branch rescue \"$(git log -g --format='%H %s' | grep 'secret recipe' | head -1 | cut -d' ' -f1)\""]
+
+[[not_solutions]]
+why = "A branch from where you are now misses it."
+run = ["git branch rescue"]
+expect_says = "doesn't point at the lost commit"
+
+[explain]
+what_changed = "Nothing was recovered from a backup. The commit never left: it just had no name, and now it does."
+bites = "The reflog is only on your machine, and git eventually cleans up commits with no name, usually after a few weeks."

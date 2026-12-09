@@ -1,0 +1,70 @@
+format = 1
+id = "git/fix-message"
+revision = 1
+title = "Fix the last commit's message"
+order = 20
+needs = ["git"]
+teaches = ["commit --amend"]
+goal = "The last commit's message has a typo. Change it to exactly: Add opening hours"
+brief = """
+You've just committed, and haven't shared it with anyone yet. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+cd shop
+git init -q
+git add name.txt
+git commit -qm 'Add shop name'
+git add hours.txt
+git commit -qm 'Add opning hours'
+"""
+
+[[setup.files]]
+path = "shop/name.txt"
+text = "The Corner Shop\n"
+
+[[setup.files]]
+path = "shop/hours.txt"
+text = "9 to 5\n"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Add opening hours"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+count = 2
+
+[[feedback]]
+when = { type = "git.in_history", repo = "shop", subject = "Add opning hours" }
+unless = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Add opning hours" }
+says = "The typo is still in your history, under a newer commit. Replace the commit rather than adding one: git reset --soft HEAD~1 undoes the extra one."
+
+[hints]
+steps = [
+  "You don't need a new commit. You need to replace the last one.",
+  "Look at the --amend option of git commit.",
+  "git commit --amend -m 'Add opening hours'",
+]
+
+[[solutions]]
+why = "Replace the last commit."
+run = ["git commit --amend -m 'Add opening hours'"]
+
+[[solutions]]
+why = "Undo the commit, keeping its changes staged, and make it again."
+run = ["git reset --soft HEAD~1", "git commit -m 'Add opening hours'"]
+
+[[not_solutions]]
+why = "A second commit leaves the typo in history."
+run = ["git commit --allow-empty -m 'Add opening hours'"]
+expect_says = "still in your history"
+
+[explain]
+what_changed = "The last commit was replaced by a new one, with a new hash. The old one is no longer on main."
+bites = "Amending rewrites history. If you've already pushed the commit, others may have it, and pushing again needs a force."

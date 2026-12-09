@@ -1,0 +1,81 @@
+format = 1
+id = "git/undo-changes"
+revision = 1
+title = "Unstage one file, and bring back another"
+order = 30
+needs = ["git"]
+teaches = ["restore"]
+goal = "config.txt should be unstaged, keeping your edit. menu.txt was deleted by mistake: bring it back."
+brief = """
+You've staged config.txt too early, and deleted menu.txt without meaning to. Nothing's been committed.
+The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+cd shop
+git init -q
+git add .
+git commit -qm 'Start the shop'
+echo 'open = false' > config.txt
+git add config.txt
+rm menu.txt
+"""
+
+[[setup.files]]
+path = "shop/config.txt"
+text = "open = true\n"
+
+[[setup.files]]
+path = "shop/menu.txt"
+text = "Bread\nMilk\n"
+
+[[checks]]
+type = "git.path_status"
+repo = "shop"
+path = "config.txt"
+status = " M"
+
+[[checks]]
+type = "file.contains"
+path = "shop/config.txt"
+text = "open = false"
+
+[[checks]]
+type = "file.contains"
+path = "shop/menu.txt"
+text = "Bread"
+
+[[feedback]]
+when = { type = "file.contains", path = "shop/config.txt", text = "open = true" }
+says = "Your edit to config.txt is gone: it should still say open = false. Change it back, without staging it."
+
+[[feedback]]
+when = { type = "git.path_status", repo = "shop", path = "config.txt", status = " M" }
+unless = { type = "file.exists", path = "shop/menu.txt" }
+says = "config.txt is right. Now bring back menu.txt."
+
+[hints]
+steps = [
+  "Git still has the last committed version of both files. git status even suggests what to do.",
+  "git restore brings back a file. With --staged, it only unstages.",
+  "git restore --staged config.txt, then git restore menu.txt",
+]
+
+[[solutions]]
+why = "git restore does both jobs."
+run = ["git restore --staged config.txt", "git restore menu.txt"]
+
+[[solutions]]
+why = "The older commands still work."
+run = ["git reset -q config.txt", "git checkout -- menu.txt"]
+
+[[not_solutions]]
+why = "A plain restore of config.txt from the commit loses your edit."
+run = ["git restore --staged --worktree config.txt", "git restore menu.txt"]
+expect_says = "edit to config.txt is gone"
+
+[explain]
+what_changed = "config.txt is unstaged, with your edit still in the file. menu.txt is back as it was last committed."
+bites = "git restore FILE, without --staged, overwrites your uncommitted changes to that file, and git can't bring them back."

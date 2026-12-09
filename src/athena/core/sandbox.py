@@ -244,6 +244,93 @@ def _python_paths() -> list[str]:
     )
 
 
+def _system_binds() -> list[str]:
+    arguments: list[str] = []
+    for name in _SYSTEM_DIRS:
+        path = Path("/") / name
+        if path.is_symlink():
+            arguments += ["--symlink", os.readlink(path), str(path)]
+        elif path.is_dir():
+            arguments += ["--ro-bind", str(path), str(path)]
+    return arguments
+
+
+LAB_DIR = "/lab"
+LAB_CONTROL_DIR = "/athena"
+
+
+def lab_arguments(
+    lab: Path,
+    control: Path | None = None,
+    *,
+    read_only: bool = False,
+    interactive: bool = False,
+    workdir: str = LAB_DIR,
+    env: dict[str, str] | None = None,
+) -> list[str]:
+    """The sandbox for a game level. It differs from a recipe's in what a level needs.
+
+    The learner's folder is writable and outlives the run, and there's no time limit. There's no
+    network, no home folder, and none of your files: your git config and credentials aren't there.
+
+    An interactive lab leaves out --new-session, which would stop a shell using its terminal. So it
+    must only ever be given a private terminal of its own (see tools/games/play.py), so that nothing
+    run inside can type into yours.
+    """
+    arguments = [
+        "bwrap",
+        "--unshare-all",
+        "--die-with-parent",
+        "--cap-drop",
+        "ALL",
+        "--clearenv",
+        "--hostname",
+        "athena-lab",
+        "--setenv",
+        "PATH",
+        "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        "--setenv",
+        "HOME",
+        LAB_DIR,
+        "--setenv",
+        "LANG",
+        "C.UTF-8",
+        "--setenv",
+        "GIT_CONFIG_NOSYSTEM",
+        "1",
+        "--setenv",
+        "TERM",
+        os.environ.get("TERM", "xterm") if interactive else "dumb",
+    ]
+    if not interactive:
+        arguments.append("--new-session")
+    arguments += _system_binds()
+    arguments += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+    arguments += ["--ro-bind" if read_only else "--bind", str(lab), LAB_DIR]
+    if control is not None:
+        arguments += ["--ro-bind", str(control), LAB_CONTROL_DIR]
+        for name in ("passwd", "group"):
+            arguments += ["--ro-bind-try", str(control / name), f"/etc/{name}"]
+    for name, value in (env or {}).items():
+        arguments += ["--setenv", name, value]
+    return [*arguments, "--chdir", workdir]
+
+
+def run_in_lab(
+    lab: Path,
+    command: list[str],
+    *,
+    read_only: bool = False,
+    timeout: int = 20,
+    env: dict[str, str] | None = None,
+    workdir: str = LAB_DIR,
+    stop: threading.Event | None = None,
+) -> RunResult:
+    """Run something in a level's sandbox without a terminal: setup, a check or a solution."""
+    arguments = lab_arguments(lab, read_only=read_only, workdir=workdir, env=env)
+    return _run([*arguments, *command], max(1, min(timeout, MAX_TIMEOUT)), stop)
+
+
 def _bwrap_arguments(file: Path | None) -> list[str]:
     arguments = [
         "bwrap",
@@ -269,12 +356,7 @@ def _bwrap_arguments(file: Path | None) -> list[str]:
         "NO_COLOR",
         "1",
     ]
-    for name in _SYSTEM_DIRS:
-        path = Path("/") / name
-        if path.is_symlink():
-            arguments += ["--symlink", os.readlink(path), str(path)]
-        elif path.is_dir():
-            arguments += ["--ro-bind", str(path), str(path)]
+    arguments += _system_binds()
     arguments += [
         "--proc",
         "/proc",

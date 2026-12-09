@@ -61,7 +61,31 @@ Flags ────────────────────────�
 | **Links & IPs** | Finds links, IPs, domains and CVE numbers in text, and cleans them up | `athena indicators scan TEXT` |
 | **OSINT** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
 | **Screen** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
+| **Games** | Teaches git by fixing real problems with the real program, in a sandbox | `athena games play git` |
 | **System** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
+
+## Games
+
+Levels teach by doing. Each gives you a real problem and the real program, on a throwaway copy, and tells you when it's fixed. Any correct solution passes, because Athena checks how things ended up, not what you typed. There are 8 git levels so far.
+
+```sh
+athena games                 # the levels, and what's next
+athena games play git        # the next git level
+```
+
+Inside a level, these help:
+
+| Type | To |
+|---|---|
+| `game brief` | Read the longer description |
+| `game hint` | Get a hint. Ask again for more |
+| `game check` | See what's still wrong |
+| `game solution` | See a solution |
+| `game reset` | Start the level again |
+| `game next` | Move on |
+| `exit` | Leave. Your work stays until you run `athena games reset ID` |
+
+**Safety and privacy.** Levels run in a sandbox with no network, and none of your files, git config or credentials. They need bubblewrap, and without it they can't start. What you type in a level is kept in memory to explain what you did, and is never saved. Your progress is only which levels you solved, when, and how many hints you used, in `~/.local/share/athena/games/progress.json`. Your work on a level is in `~/.cache/athena/games/run/`.
 
 ## System
 

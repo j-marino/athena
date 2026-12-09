@@ -1,0 +1,93 @@
+format = 1
+id = "git/wrong-branch"
+revision = 1
+title = "Move a commit to the right branch"
+order = 40
+needs = ["git"]
+teaches = ["branch", "reset", "reflog"]
+goal = "The login commit should be on feature/login. main should end at 'Add shop name'."
+brief = """
+You added the login page, then noticed you were on main. Nobody has pulled yet, so this is easy to
+fix. Your work is in the folder called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+cd shop
+git init -q
+git add name.txt
+git commit -qm 'Add shop name'
+git add login.txt
+git commit -qm 'Add login page'
+"""
+
+[[setup.files]]
+path = "shop/name.txt"
+text = "The Corner Shop\n"
+
+[[setup.files]]
+path = "shop/login.txt"
+text = "Log in here\n"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Add shop name"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "feature/login"
+subject = "Add login page"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "main"
+path = "login.txt"
+exists = false
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "git.branch_exists", repo = "shop", branch = "feature/login" }
+unless = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Add shop name" }
+says = "feature/login exists now, but main still has the login commit. Move main back one."
+
+[[feedback]]
+when = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Add shop name" }
+unless = { type = "git.branch_exists", repo = "shop", branch = "feature/login" }
+says = "main looks right, but no branch has the login commit now. It isn't gone: try git reflog."
+
+[hints]
+steps = [
+  "A branch is just a name pointing at a commit. You need one new name here, and main needs to point somewhere else.",
+  "Make the new branch first, so the commit keeps a name. Then look at git reset.",
+  "git branch feature/login, then git reset --hard HEAD~1",
+]
+
+[[solutions]]
+why = "Name the commit, then move main back."
+run = ["git branch feature/login", "git reset --hard HEAD~1"]
+
+[[solutions]]
+why = "Do it from the new branch, so your files don't change."
+run = ["git switch -c feature/login", "git branch -f main HEAD~1"]
+
+[[not_solutions]]
+why = "The branch alone leaves main wrong."
+run = ["git branch feature/login"]
+expect_says = "main still has the login commit"
+
+[[not_solutions]]
+why = "Resetting first loses the name, though the commit can be recovered."
+run = ["git reset --hard HEAD~1"]
+expect_says = "try git reflog"
+
+[explain]
+what_changed = "main moved back one commit. The login commit didn't change: it now has the name feature/login."
+bites = "reset --hard throws away uncommitted changes in tracked files. Check git status first."

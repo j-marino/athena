@@ -1,0 +1,66 @@
+format = 1
+id = "git/find-bug"
+revision = 1
+title = "Find the commit that broke things"
+order = 80
+needs = ["git"]
+teaches = ["bisect"]
+goal = "One of the last 16 commits made ./test.sh fail. Tag that commit with the name broke."
+brief = """
+./test.sh passes on the first commit, tagged good, and fails now. git bisect finds the commit in about
+four steps, rather than sixteen. The folder is called shop. Everything in it was made for this level.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+printf '#!/bin/sh\\ngrep -q ready status.txt\\n' > test.sh
+chmod +x test.sh
+echo ready > status.txt
+git add .
+git commit -qm 'Change 0'
+git tag good
+for n in $(seq 1 16); do
+  echo "$n" > counter.txt
+  [ "$n" = 11 ] && echo broken > status.txt
+  git add .
+  git commit -qm "Change $n"
+done
+"""
+
+[[checks]]
+type = "git.ref_subject"
+repo = "shop"
+ref = "refs/tags/broke"
+subject = "Change 11"
+
+[[feedback]]
+when = { type = "git.ref_subject", repo = "shop", ref = "refs/tags/broke", subject = "Change 10" }
+says = "Close. Change 10 still passes: broke should be the first commit that fails."
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "git.ref_subject", repo = "shop", ref = "refs/tags/broke", subject = "Change 16" }, { type = "git.ref_subject", repo = "shop", ref = "refs/tags/broke", subject = "Change 12" }] }
+says = "That commit fails, but it isn't the first to. Delete the tag with git tag -d broke, and look earlier."
+
+[hints]
+steps = [
+  "Trying each commit would take a while. git bisect halves the commits at each step.",
+  "git bisect start, git bisect bad, git bisect good good. Test what it checks out, and tell it good or bad.",
+  "git bisect run ./test.sh does all of the testing for you. When it ends, tag what it names, then git bisect reset.",
+]
+
+[[solutions]]
+why = "Let bisect run the test by itself."
+run = ["git bisect start HEAD good", "git bisect run ./test.sh", "git tag broke refs/bisect/bad", "git bisect reset"]
+
+[[not_solutions]]
+why = "The latest commit fails too, but it isn't where the failure began."
+run = ["git tag broke HEAD"]
+expect_says = "isn't the first"
+
+[explain]
+what_changed = "Your history is the same, with a new tag on the commit that broke the test."
+bites = "bisect assumes one change from good to bad. A test that fails for other reasons can send it to the wrong commit."

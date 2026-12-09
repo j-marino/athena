@@ -1,0 +1,92 @@
+format = 1
+id = "git/merge-conflict"
+revision = 1
+title = "Resolve a merge conflict"
+order = 50
+needs = ["git"]
+teaches = ["merge"]
+goal = "Merge the sale branch into main. Keep both lines: 'Bread: 2' and 'Sale on Fridays'."
+brief = """
+main and sale both changed the same line of prices.txt, so git can't merge them by itself. The folder
+is called shop, and you're on main.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+cd shop
+git init -q
+git add .
+git commit -qm 'Start the shop'
+git switch -qc sale
+echo 'Sale on Fridays' > prices.txt
+git commit -qam 'Announce the sale'
+git switch -q main
+echo 'Bread: 2' > prices.txt
+git commit -qam 'Set the bread price'
+"""
+
+[[setup.files]]
+path = "shop/prices.txt"
+text = "Prices coming soon\n"
+
+[[checks]]
+type = "git.current_branch"
+repo = "shop"
+branch = "main"
+
+[[checks]]
+type = "git.is_ancestor"
+repo = "shop"
+ancestor = "sale"
+of = "main"
+
+[[checks]]
+type = "git.no_conflict"
+repo = "shop"
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "main"
+path = "prices.txt"
+contains = "Bread: 2"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "main"
+path = "prices.txt"
+contains = "Sale on Fridays"
+
+[[feedback]]
+when = { type = "not", check = { type = "git.no_conflict", repo = "shop" } }
+says = "The merge is waiting on you. Edit prices.txt so it has both lines and no <<<<<<< markers, then git add prices.txt and git commit."
+
+[[feedback]]
+when = { type = "git.is_ancestor", repo = "shop", ancestor = "sale", of = "main" }
+says = "The merge is done, but prices.txt should have both lines. Edit it and commit again."
+
+[hints]
+steps = [
+  "Run git merge sale and read what it says. A conflict isn't an error: git is asking you to decide.",
+  "Git marks the conflict in the file with <<<<<<< and >>>>>>>. The result is whatever you leave there.",
+  "Edit prices.txt to hold just the two lines, then git add prices.txt and git commit --no-edit",
+]
+
+[[solutions]]
+why = "Merge, write the file you want, and finish the merge."
+run = ["git merge sale || true", "printf 'Bread: 2\\nSale on Fridays\\n' > prices.txt", "git add prices.txt", "git commit --no-edit"]
+
+[[not_solutions]]
+why = "Starting the merge isn't finishing it."
+run = ["git merge sale || true"]
+expect_says = "waiting on you"
+
+[explain]
+what_changed = "main has a merge commit with two parents, and sale's history is now part of main."
+bites = "If it goes wrong, git merge --abort takes you back to before the merge. Committing with the <<<<<<< markers left in is an easy mistake."

@@ -45,6 +45,32 @@
  "explain": [
   "topic"
  ],
+ "games": [],
+ "games check": [
+  "level_id"
+ ],
+ "games hint": [
+  "--step",
+  "level_id"
+ ],
+ "games list": [
+  "subject"
+ ],
+ "games play": [
+  "target"
+ ],
+ "games reset": [
+  "level_id"
+ ],
+ "games show": [
+  "level_id"
+ ],
+ "games solution": [
+  "level_id"
+ ],
+ "games verify": [
+  "path"
+ ],
  "indicators": [],
  "indicators scan": [
   "--json",

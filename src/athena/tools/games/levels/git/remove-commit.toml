@@ -1,0 +1,101 @@
+format = 1
+id = "git/remove-commit"
+revision = 1
+title = "Remove a commit from history"
+order = 70
+needs = ["git"]
+teaches = ["rebase"]
+goal = "Remove the commit 'Add debug password' from main's history. The commits around it should stay."
+brief = """
+A password went into a commit, with another commit after it. Nothing has been pushed yet, so you can
+rewrite it. The folder is called shop. git rebase -i opens an editor, which is nano here.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+cd shop
+git init -q
+git add name.txt
+git commit -qm 'Add shop name'
+git add password.txt
+git commit -qm 'Add debug password'
+git add hours.txt
+git commit -qm 'Add opening hours'
+"""
+
+[[setup.files]]
+path = "shop/name.txt"
+text = "The Corner Shop\n"
+
+[[setup.files]]
+path = "shop/password.txt"
+text = "hunter2\n"
+
+[[setup.files]]
+path = "shop/hours.txt"
+text = "9 to 5\n"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+count = 2
+
+[[checks]]
+type = "not"
+check = { type = "git.in_history", repo = "shop", subject = "Add debug password" }
+
+[[checks]]
+type = "git.in_history"
+repo = "shop"
+subject = "Add opening hours"
+
+[[checks]]
+type = "git.in_history"
+repo = "shop"
+subject = "Add shop name"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "HEAD"
+path = "password.txt"
+exists = false
+
+[[feedback]]
+when = { type = "git.in_history", repo = "shop", subject = "Add debug password" }
+unless = { type = "git.file_at", repo = "shop", ref = "HEAD", path = "password.txt", exists = true }
+says = "The file is gone from the latest commit, but the password is still in history. Anyone with the repository can read it. Rewrite the history instead."
+
+[[feedback]]
+when = { type = "not", check = { type = "git.in_history", repo = "shop", subject = "Add opening hours" } }
+says = "The password is gone, but so is the opening hours commit. git reflog can take you back."
+
+[hints]
+steps = [
+  "Deleting the file in a new commit won't do: the old commit would still hold the password.",
+  "git rebase -i HEAD~2 lists the last two commits, and lets you choose what happens to each.",
+  "In git rebase -i HEAD~2, change 'pick' to 'drop' on the password's line, or delete that line, then save.",
+]
+
+[[solutions]]
+why = "Replay the commit after it onto the one before it."
+run = ["git rebase --onto HEAD~2 HEAD~1"]
+
+[[solutions]]
+why = "The same in the rebase editor. Here sed makes the edit you'd make by hand."
+run = ["GIT_SEQUENCE_EDITOR=\"sed -i '/debug password/d'\" git rebase -i HEAD~2"]
+
+[[not_solutions]]
+why = "Deleting the file leaves the password in history."
+run = ["git rm -q password.txt", "git commit -qm 'Remove password'"]
+expect_says = "still in history"
+
+[[not_solutions]]
+why = "Going back too far loses the hours commit as well."
+run = ["git reset -q --hard HEAD~2"]
+expect_says = "so is the opening hours commit"
+
+[explain]
+what_changed = "The opening hours commit was copied onto 'Add shop name', with a new hash. The password's commit is on no branch now."
+bites = "If it was pushed, treat the password as leaked and change it. Rewriting history doesn't reach other people's copies."
