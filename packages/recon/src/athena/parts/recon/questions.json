@@ -1,6 +1,72 @@
 {
  "questions": [
   {
+   "id": "radio.nearby",
+   "question": "What Wi-Fi networks are around me?",
+   "ask": [
+    "what wifi networks are nearby",
+    "how many wifi networks are around me",
+    "list the wifi networks around",
+    "what networks can my laptop hear"
+   ],
+   "says": "athena recon radio counts the networks your machine already heard, without a new scan. Add --names to see their names this once. They're never kept."
+  },
+  {
+   "id": "radio.twin",
+   "question": "Is someone pretending to be my Wi-Fi?",
+   "ask": [
+    "is someone pretending to be my wifi",
+    "evil twin",
+    "is there a fake copy of my network",
+    "fake access point with my network name"
+   ],
+   "says": "athena recon radio looks for a network with your network's name but different security, which is how an evil twin often looks. It only compares what's in the list right now."
+  },
+  {
+   "id": "radio.crowded",
+   "question": "Is my Wi-Fi channel crowded?",
+   "ask": [
+    "is my wifi channel crowded",
+    "which wifi channel should i use",
+    "too many networks on my channel",
+    "is my router channel busy"
+   ],
+   "says": "athena recon radio counts the networks on your channel. A busy channel can make Wi-Fi slower, and changing it in your router's settings may help."
+  },
+  {
+   "id": "radio.address",
+   "question": "Is my Wi-Fi address random?",
+   "ask": [
+    "is my mac address random",
+    "mac address randomization",
+    "can shops track my laptop by its wifi",
+    "hide my mac address"
+   ],
+   "says": "athena recon radio checks whether your Wi-Fi card uses a made-up address, so places can't recognise your laptop, and shows how to turn it on if not."
+  },
+  {
+   "id": "radio.saved",
+   "question": "How many Wi-Fi networks does my computer remember?",
+   "ask": [
+    "saved wifi networks",
+    "how many networks does my laptop remember",
+    "forget saved wifi networks",
+    "remembered wifi"
+   ],
+   "says": "athena recon radio counts your saved Wi-Fi networks without reading their names. To see them: nmcli -f NAME,TYPE connection show"
+  },
+  {
+   "id": "radio.seen",
+   "question": "Can people nearby see my Wi-Fi and Bluetooth?",
+   "ask": [
+    "can people see my wifi",
+    "can people nearby see my laptop",
+    "who can see my bluetooth",
+    "what do my radios give away"
+   ],
+   "says": "athena recon radio says what your Wi-Fi and Bluetooth show to anyone nearby, and whether your Wi-Fi address is random."
+  },
+  {
    "id": "recon.public",
    "question": "What does the internet see of my connection?",
    "ask": [
