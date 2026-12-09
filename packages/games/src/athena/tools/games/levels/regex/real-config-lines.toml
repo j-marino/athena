@@ -12,6 +12,7 @@ Someone asks how many settings this service has, and app.conf is long and full o
 if it's blank, holds only spaces or tabs, or has a # as its first character after any spaces. A line
 with a setting first and then a # later on still counts, and so does a colour like #ff0000.
 """
+wrong_answer = "That isn't the count. Leave out lines that are empty, hold only spaces or tabs, or start with # after any spaces. A line with a # later on still counts."
 
 [setup]
 script = '''
@@ -74,3 +75,7 @@ run = ["game answer \"$(grep -vE '^[[:space:]]*#' app.conf | grep -cv '^$')\""]
 [explain]
 what_changed = "Nothing changed. You have a real count, and the same pattern without -c prints the file with the notes stripped out, which is often easier to read."
 bites = "Comment rules differ between programs. Some also use ; for comments, and some read # in a value as a comment, so check the program's own manual."
+links = [
+  { title = "grep manual page", url = "https://man7.org/linux/man-pages/man1/grep.1.html" },
+  { title = "Regular-Expressions.info: POSIX bracket expressions", url = "https://www.regular-expressions.info/posixbrackets.html" },
+]

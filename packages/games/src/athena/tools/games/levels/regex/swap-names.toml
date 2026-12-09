@@ -85,3 +85,7 @@ expect_says = "same order"
 [explain]
 what_changed = "fixed.txt has each name in First Last order. Anjali had no comma, so her line was left as it was."
 bites = "Names don't follow rules. Not everyone's family name comes last, and data like this often has lines with two commas, such as 'King, Martin, Jr'. Read the result."
+links = [
+  { title = "sed manual page", url = "https://man7.org/linux/man-pages/man1/sed.1.html" },
+  { title = "Regular-Expressions.info: groups and backreferences", url = "https://www.regular-expressions.info/backref.html" },
+]

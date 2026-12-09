@@ -1,0 +1,103 @@
+format = 1
+id = "regex/slow-requests"
+revision = 1
+title = "List the slow requests, comparing numbers"
+order = 85
+chapter = "awk"
+needs = ["awk", "python3"]
+teaches = ["awk comparisons", "NR", "printing fields"]
+goal = "slow.txt lists every request in timing.log that took more than 1000 ms, as PATH MS, one per line, in log order."
+brief = """
+Users say some pages are slow. timing.log starts with a header line, then has one request per line, with the
+columns time, method, path, status and ms, split by spaces. The developers want just the path and the time
+of every request that took more than 1000 ms, and a request of exactly 1000 isn't counted.
+"""
+
+[setup]
+script = '''
+python3 - <<'EOF'
+import random
+paths = ["/", "/cart", "/search", "/api/stock", "/login", "/account"]
+# Some times have to be there, so that a test of the wrong kind always shows.
+times = [1000, 999, 12000, 1001, 85, 5000, 9999]
+times += [random.randint(20, 3000) for _ in range(23)]
+random.shuffle(times)
+with open("timing.log", "w") as out:
+    out.write("time method path status ms\n")
+    for n, ms in enumerate(times):
+        out.write(f"10:{n // 60:02d}:{n % 60:02d} GET {random.choice(paths)} 200 {ms}\n")
+EOF
+'''
+
+[[checks]]
+type = "script"
+script = '''
+cd /lab || exit 1
+tail -n +2 timing.log | while read -r time method path status ms; do
+  [ "$ms" -gt 1000 ] && echo "$path $ms"
+done | cmp -s - slow.txt
+'''
+
+[[feedback]]
+when = { type = "file.contains", path = "slow.txt", text = "ms" }
+says = "The header line got in. Its fifth field is the word ms, and awk compares a word with a number as text, where 'ms' comes after '1000'. Skip the first line with NR > 1."
+
+[[feedback]]
+when = { type = "script", script = '''grep -qx '[^ ]* 1000' /lab/slow.txt''' }
+says = "A request of exactly 1000 ms got in. More than 1000 means > and not >=."
+
+[[feedback]]
+when = { type = "script", script = '''grep -Eqx '[^ ]* [0-9]{1,3}' /lab/slow.txt''' }
+says = "Some fast requests got in, like 999. That's what a comparison as text does: '999' comes after '1000', because 9 comes after 1. Compare with a number, with no quotes around 1000."
+
+[[feedback]]
+when = { type = "file.exists", path = "slow.txt" }
+unless = { type = "script", script = '''grep -qx '[^ ]* 12000' /lab/slow.txt''' }
+says = "The 12000 ms request is missing. A pattern for four digits doesn't cover five. awk can compare the value itself, whatever its length."
+
+[[feedback]]
+when = { type = "script", script = '''grep -q 'GET' /lab/slow.txt''' }
+says = "slow.txt has whole lines. Print only the path and the time: $3 and $5 in awk, with a comma between them for a space."
+
+[hints]
+steps = [
+  "This needs a tool that reads columns and compares numbers, not one that matches text. Watch the header line too.",
+  "awk splits lines at spaces, so $3 is the path and $5 the time. $5 > 1000 compares as numbers when the field looks like a number. NR is the line number, so NR > 1 skips the header. print $3, $5 prints two fields with a space.",
+  "awk 'NR > 1 && $5 > 1000 { print $3, $5 }' timing.log > slow.txt",
+]
+
+[[solutions]]
+why = "Skip the header, compare the time as a number, and print two fields."
+run = ["awk 'NR > 1 && $5 > 1000 { print $3, $5 }' timing.log > slow.txt"]
+
+[[solutions]]
+why = "Adding 0 makes awk treat the field as a number, so the header's word becomes 0 and drops out."
+run = ["awk '$5 + 0 > 1000 { print $3, $5 }' timing.log > slow.txt"]
+
+[[not_solutions]]
+why = "The header's ms is compared as text, and 'ms' comes after '1000'."
+run = ["awk '$5 > 1000 { print $3, $5 }' timing.log > slow.txt"]
+expect_says = "header line got in"
+
+[[not_solutions]]
+why = "Quotes make 1000 text, so the whole comparison is text."
+run = ["awk 'NR > 1 && $5 > \"1000\" { print $3, $5 }' timing.log > slow.txt"]
+expect_says = "comes after '1000'"
+
+[[not_solutions]]
+why = ">= counts exactly 1000 as slow."
+run = ["awk 'NR > 1 && $5 >= 1000 { print $3, $5 }' timing.log > slow.txt"]
+expect_says = "exactly 1000"
+
+[[not_solutions]]
+why = "A pattern for four digits misses the five-digit time."
+run = ["grep -E ' [0-9]{4}$' timing.log | awk '$5 != 1000 { print $3, $5 }' > slow.txt"]
+expect_says = "12000"
+
+[explain]
+what_changed = "slow.txt has the path and time of each slow request. timing.log is the same as before."
+bites = "awk decides for each value whether it looks like a number. A field like 1200ms doesn't, so it's compared as text. Strip units first, with sub(/ms$/, \"\", $5), or add 0 to the field, which reads the number at its start."
+links = [
+  { title = "gawk manual page: see Variable Typing And Conversion", url = "https://man7.org/linux/man-pages/man1/gawk.1.html" },
+  { title = "Grymoire: awk", url = "https://www.grymoire.com/Unix/Awk.html" },
+]
