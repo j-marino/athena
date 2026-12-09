@@ -1,6 +1,6 @@
 format = 1
 id = "git/merge-conflict"
-revision = 1
+revision = 2
 title = "Resolve a merge conflict"
 order = 90
 chapter = "branches"
@@ -51,6 +51,10 @@ type = "git.clean"
 repo = "shop"
 
 [[checks]]
+type = "not"
+check = { type = "git.file_at", repo = "shop", ref = "main", path = "prices.txt", contains = "<<<<<<<" }
+
+[[checks]]
 type = "git.file_at"
 repo = "shop"
 ref = "main"
@@ -65,6 +69,10 @@ path = "prices.txt"
 contains = "Sale on Fridays"
 
 [[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "main", path = "prices.txt", contains = "<<<<<<<" }
+says = "The commit has the conflict markers in it. Git doesn't check for them when you stage a file. Remove the <<<<<<<, ======= and >>>>>>> lines, then git add prices.txt and git commit, or use game reset."
+
+[[feedback]]
 when = { type = "not", check = { type = "git.no_conflict", repo = "shop" } }
 says = "The merge is waiting on you. Edit prices.txt so it has both lines and no <<<<<<< markers, then git add prices.txt and git commit."
 
@@ -76,12 +84,17 @@ says = "The merge is done, but prices.txt should have both lines. Edit it and co
 steps = [
   "Run git merge sale and read what it says. A conflict isn't an error: git is asking you to decide.",
   "Git marks the conflict in the file with <<<<<<< and >>>>>>>. The result is whatever you leave there.",
-  "Edit prices.txt to hold just the two lines, then git add prices.txt and git commit --no-edit",
+  "git merge sale, then edit prices.txt (nano prices.txt) to hold just the two lines, then git add prices.txt and git commit --no-edit",
 ]
 
 [[solutions]]
 why = "Merge, write the file you want, and finish the merge."
 run = ["git merge sale || true", "printf 'Bread: 2\\nSale on Fridays\\n' > prices.txt", "git add prices.txt", "git commit --no-edit"]
+
+[[not_solutions]]
+why = "Staging a file with the markers still in it tells git the conflict is fixed, and git believes you."
+run = ["git merge sale || true", "git add prices.txt", "git commit --no-edit"]
+expect_says = "conflict markers in it"
 
 [[not_solutions]]
 why = "Starting the merge isn't finishing it."
@@ -90,4 +103,8 @@ expect_says = "waiting on you"
 
 [explain]
 what_changed = "main has a merge commit with two parents, and sale's history is now part of main."
-bites = "If it goes wrong, git merge --abort takes you back to before the merge. Committing with the <<<<<<< markers left in is an easy mistake."
+bites = "Git lets you commit with the <<<<<<< markers left in, so read the file before you stage it. git merge --abort takes you back to before the merge. git config --global merge.conflictStyle zdiff3 also shows what the lines said before either side changed them."
+links = [
+  { title = "Pro Git: basic merge conflicts", url = "https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging" },
+  { title = "git merge: how conflicts are presented", url = "https://git-scm.com/docs/git-merge" },
+]

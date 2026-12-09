@@ -23,6 +23,7 @@ _URL = re.compile(r"https?://[A-Za-z0-9.:/_?&=%-]{1,300}")
 MAX_CHECK_SECONDS = 10
 DEFAULT_CHECK_SECONDS = 5
 MAX_CHECK_SCRIPT = 4000
+MAX_PATTERN = 300
 ANSWER_FILE = f"{sandbox.LAB_SECRET_DIR}/answer"
 
 
@@ -223,6 +224,13 @@ def _answer(run, check):
     return done.exit_code == 0 and done.output.strip() == run.given.strip()
 
 
+def _answer_matches(run, check):
+    """What the learner said, against a pattern. Nothing runs, so a read level can use this too."""
+    if run.given is None:
+        return False
+    return re.fullmatch(check["pattern"], run.given.strip(), re.IGNORECASE) is not None
+
+
 _SQL_RUNNER = """
 import sqlite3, sys
 # immutable, because the folder is read-only here and sqlite would otherwise want to lock the file.
@@ -333,6 +341,7 @@ _TYPES: dict[str, tuple[Callable, tuple[str, ...]]] = {
     "file.same": (_same_file, ("path", "other")),
     "file.executable": (_executable, ("path",)),
     "answer": (_answer, ()),
+    "answer.matches": (_answer_matches, ("pattern",)),
     "sql.query": (_sql_query, ("db", "sql")),
     "cmd": (_cmd, ("argv",)),
     "script": (_script, ("script",)),
@@ -344,6 +353,15 @@ _TYPES: dict[str, tuple[Callable, tuple[str, ...]]] = {
     "any": (_any, ("checks",)),
 }
 _LIVE = {"live.script", "net.listening", "net.http", "process.running"}
+
+
+def _pattern(value: object) -> None:
+    if not isinstance(value, str) or len(value) > MAX_PATTERN:
+        raise CheckError(f"A pattern must be text of up to {MAX_PATTERN} characters.")
+    try:
+        re.compile(value)
+    except re.error as exc:
+        raise CheckError(f"Not a usable pattern: {value!r}: {exc}") from exc
 
 
 def _validate_values(check: dict) -> None:
@@ -364,6 +382,8 @@ def _validate_values(check: dict) -> None:
         not isinstance(check["timeout"], int) or not 1 <= check["timeout"] <= MAX_CHECK_SECONDS
     ):
         raise CheckError(f"A check's timeout must be 1 to {MAX_CHECK_SECONDS} seconds.")
+    if kind == "answer.matches":
+        _pattern(check["pattern"])
     if kind == "file.mode" and not (
         isinstance(check["mode"], str) and _MODE.fullmatch(check["mode"])
     ):
@@ -418,10 +438,16 @@ def uses_live(check: dict) -> bool:
     return any(item["type"] in _LIVE for item in _walk(check))
 
 
+def needs_sandbox(check: dict) -> bool:
+    """Whether evaluating this runs anything. Only an answer against a pattern doesn't."""
+    return any(item["type"] not in ("answer.matches", "not", "any") for item in _walk(check))
+
+
 def uses_answer(level_checks: tuple[dict, ...]) -> bool:
     """Whether a level is finished by saying something, with 'game answer'."""
     return any(
-        item["type"] == "answer" or (item["type"] == "live.script" and item.get("answer"))
+        item["type"] in ("answer", "answer.matches")
+        or (item["type"] == "live.script" and item.get("answer"))
         for check in level_checks
         for item in _walk(check)
     )

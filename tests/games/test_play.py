@@ -1,5 +1,7 @@
 """What a level says while it's played: near misses, answers, and how much detail it gives."""
 
+import os
+
 import pytest
 
 from athena.core import sandbox, settings
@@ -151,3 +153,51 @@ def test_commands_never_reach_the_progress_file(tmp_path):
     count = lab.run_commands(level, ["wc -l < numbers.txt"], tmp_path).output.strip()
     session.handle(f"game answer {count}")
     assert "recognisable" not in progress.progress_file().read_text()
+
+
+def test_the_blocks_after_solving_can_be_stepped_through():
+    level = levels.get("git/wrong-branch")
+    text = play.solved_text(level, ["git branch feature/login"])
+    assert play.PAGE in text
+    assert not text.rstrip().endswith(play.PAGE)
+
+
+def test_enter_shows_the_next_block_and_any_other_key_skips_to_the_shell():
+    reading, writing = os.pipe()
+    pager = play._Pager(writing)
+    pager.start(f"one\n{play.PAGE}\ntwo\n{play.PAGE}\nthree")
+    assert pager.active
+    assert b"one" in os.read(reading, 4096)
+    assert pager.key(b"\r") == b""
+    assert b"two" in os.read(reading, 4096)
+    assert pager.key(b"exit\n") == b"exit\n"
+    assert not pager.active
+    # The shell is told the reply has ended, and the last block isn't shown.
+    said = os.read(reading, 4096)
+    assert play.END.encode() in said and b"three" not in said
+
+
+def test_a_reply_with_no_pauses_ends_at_once():
+    reading, writing = os.pipe()
+    pager = play._Pager(writing)
+    pager.start("just this")
+    assert not pager.active
+    said = os.read(reading, 4096)
+    assert b"just this" in said and play.END.encode() in said
+
+
+def test_a_level_can_say_what_is_behind_a_wrong_answer(tmp_path):
+    from dataclasses import replace
+
+    level = replace(levels.get("git/wrong-branch"), wrong_answer="Count the merges too.")
+    assert play.level_wrong_answer(level) == "Count the merges too."
+    assert "not it" in play.level_wrong_answer(levels.get("git/wrong-branch"))
+
+
+def test_links_show_after_solving_and_in_the_explanation():
+    from dataclasses import replace
+
+    link = ("Pro Git", "https://git-scm.com/book")
+    level = replace(levels.get("git/wrong-branch"), links=(link,))
+    assert "https://git-scm.com/book" in play.solved_text(level, [])
+    assert "https://git-scm.com/book" in play.explain_text(level)

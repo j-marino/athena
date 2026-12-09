@@ -64,4 +64,8 @@ expect_says = "doesn't point at the lost commit"
 
 [explain]
 what_changed = "Nothing was recovered from a backup. The commit never left: it just had no name, and now it does."
-bites = "The reflog is only on your machine, and git eventually cleans up commits with no name, usually after a few weeks."
+bites = "The reflog is only on your machine, and it isn't a backup. By default, git forgets a commit with no name after about 30 days, and then it can be deleted for good."
+links = [
+  { title = "git reflog", url = "https://git-scm.com/docs/git-reflog" },
+  { title = "Pro Git: data recovery", url = "https://git-scm.com/book/en/v2/Git-Internals-Maintenance-and-Data-Recovery" },
+]

@@ -1,6 +1,6 @@
 format = 1
 id = "git/clone-and-push"
-revision = 1
+revision = 2
 title = "Clone a project and push a new branch"
 order = 250
 chapter = "sharing"
@@ -39,9 +39,9 @@ path = "hours.txt"
 contains = "Open 8 to 6"
 
 [[checks]]
-type = "git.ref_exists"
-repo = "shop"
-ref = "fix/hours@{upstream}"
+type = "cmd"
+argv = ["git", "-C", "/lab/shop", "rev-parse", "--abbrev-ref", "fix/hours@{upstream}"]
+output = "origin/fix/hours"
 
 [[checks]]
 type = "git.branch_top_subject"
@@ -135,3 +135,7 @@ expect_says = "Now push it"
 [explain]
 what_changed = "The remote has a new branch with your commit, and main didn't move. Your local branch now follows it, so git status can say if you're ahead or behind."
 bites = "Your clone's main doesn't update by itself when others push. Run git fetch before you start a new branch, or you'll start from old work."
+links = [
+  { title = "Pro Git: remote branches and upstreams", url = "https://git-scm.com/book/en/v2/Git-Branching-Remote-Branches" },
+  { title = "git push", url = "https://git-scm.com/docs/git-push" },
+]

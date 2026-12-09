@@ -6,6 +6,7 @@ order = 260
 chapter = "sharing"
 needs = ["git"]
 teaches = ["fetch", "log main..origin/main"]
+wrong_answer = "That isn't the count. Run git fetch first if you haven't, then git log --oneline main..origin/main lists only what's new. Count those lines."
 goal = "Download what's new from the remote, but leave your main where it is. Then say how many new commits there are: game answer NUMBER"
 brief = """
 Your teammates have pushed while you were away, and you've got unfinished work in notes.txt. Before you
@@ -69,6 +70,10 @@ text = "unfinished idea"
 type = "answer"
 
 [[feedback]]
+when = { type = "answer.matches", pattern = "0" }
+says = "It says 0 because your clone hasn't heard about anything new. origin/main only changes when you fetch. Run git fetch and count again."
+
+[[feedback]]
 when = { type = "not", check = { type = "git.commit_count", repo = "shop", ref = "refs/heads/main", count = 1 } }
 says = "main moved. That's what git pull does: it fetches, then brings the commits into your branch. git reset --hard would risk your notes, so use game reset, then try fetching on its own."
 
@@ -99,7 +104,12 @@ expect_says = "main moved"
 [[not_solutions]]
 why = "Without fetching, your clone doesn't know about anything new."
 run = ['''game answer "$(git rev-list --count main..origin/main)"''']
+expect_says = "origin/main only changes when you fetch"
 
 [explain]
 what_changed = "origin/main now matches the remote, and you can read those commits. Your main and your notes didn't change."
 bites = "origin/main is only as fresh as your last fetch. If it shows nothing new, that may just mean you haven't fetched lately."
+links = [
+  { title = "Pro Git: remote branches", url = "https://git-scm.com/book/en/v2/Git-Branching-Remote-Branches" },
+  { title = "git fetch", url = "https://git-scm.com/docs/git-fetch" },
+]

@@ -1,7 +1,7 @@
 format = 1
 id = "sql/null-trap"
 revision = 1
-title = "Count the rows that have no value"
+title = "Keep the rows that have no value"
 order = 20
 chapter = "reading"
 needs = ["python3"]
@@ -12,6 +12,7 @@ Finance wants the number of orders that were not cancelled. shop.db has a table 
 id, customer and status. Orders from the old till have no status at all, and they weren't cancelled, so they count.
 Ask with: python3 -m sqlite3 shop.db "SELECT ...", or sqlite3 shop.db if you have it. The database is in the folder shop.
 """
+wrong_answer = "That isn't the number. If your count is too low, it may have left out the orders with no status: != 'cancelled' skips every NULL. Compare it with SELECT COUNT(*) FROM orders WHERE status IS NULL."
 
 [setup]
 cwd = "shop"
@@ -36,6 +37,10 @@ open(sys.argv[1], "w").write(str(sum(1 for _, status in rows if status != "cance
 [[checks]]
 type = "answer"
 
+[[feedback]]
+says = "Give only the value, with no brackets or comma. python3 -m sqlite3 prints each row as a Python tuple, so a count of 12 shows as (12,), and the answer is 12."
+when = { type = "answer.matches", pattern = "\\(.*\\)" }
+
 [hints]
 steps = [
   "An empty value in SQL is NULL, which means unknown. Comparing unknown with anything gives unknown, not true, so != 'cancelled' leaves those rows out.",
@@ -57,4 +62,8 @@ run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM orders
 
 [explain]
 what_changed = "Nothing in the database changed. You counted the rows with no status as well."
-bites = "Plain IS NOT with a value is a SQLite habit, and other databases spell it differently, such as IS DISTINCT FROM. The OR status IS NULL form works everywhere."
+bites = "Plain IS NOT with a value is a SQLite habit. The standard spelling is IS DISTINCT FROM, which PostgreSQL and SQLite 3.39 or newer both accept, and the OR status IS NULL form works everywhere. NULL also changes counting: COUNT(*) counts rows, and COUNT(status) skips the ones with no status."
+links = [
+  { title = "SQLite: how NULL is handled", url = "https://www.sqlite.org/nulls.html" },
+  { title = "PostgreSQL: comparisons, including IS DISTINCT FROM", url = "https://www.postgresql.org/docs/current/functions-comparison.html" },
+]

@@ -1,0 +1,113 @@
+format = 1
+id = "git/submodule-empty"
+revision = 1
+title = "Fill in an empty submodule folder"
+order = 257
+chapter = "sharing"
+needs = ["git"]
+teaches = ["submodule update --init", "clone --recurse-submodules"]
+goal = "The theme folder should hold its files, at the commit this project has recorded, and git status should show nothing to do."
+brief = """
+You've just cloned the shop, and the page looks wrong, because the theme folder is empty. It's a
+submodule: another repository that this project includes, by recording one exact commit of it. A plain
+git clone doesn't fetch those. The newest theme isn't the one this project was tested with, so you want
+the commit it recorded. The folder is called shop. Git normally refuses local paths for submodules,
+for safety. This lab has no network, so it allows them here.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+# Real submodules are on a server. Without a network, this lab keeps them in local folders.
+git config --global protocol.file.allow always
+git init -q --bare theme.git
+git init -q --bare shop.git
+git clone -q theme.git seed-theme
+cd seed-theme
+echo 'blue' > colours.txt
+git add colours.txt
+git commit -qm 'Use blue'
+git push -q origin main
+cd ..
+git clone -q shop.git seed-shop
+cd seed-shop
+echo 'The Corner Shop' > name.txt
+git add name.txt
+git commit -qm 'Add shop name'
+git submodule --quiet add ../theme.git theme
+git commit -qm 'Add theme'
+git push -q origin main
+cd ..
+cd seed-theme
+echo 'neon pink' > colours.txt
+git commit -qam 'Try neon pink'
+git push -q origin main
+cd ..
+rm -rf seed-theme seed-shop
+git clone -q shop.git shop
+"""
+
+[[checks]]
+type = "file.contains"
+path = "shop/theme/colours.txt"
+text = "blue"
+
+[[checks]]
+type = "script"
+script = "git -C /lab/shop submodule status theme | grep -q '^ '"
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Add theme"
+
+[[feedback]]
+when = { type = "file.contains", path = "shop/theme/colours.txt", text = "neon pink" }
+says = "theme now has the newest commit, which isn't the one this project recorded. git status shows it as changed. git submodule update puts it back on the recorded commit, without --remote."
+
+[[feedback]]
+when = { type = "cmd", argv = ["git", "-C", "/lab/shop", "config", "--get", "submodule.theme.url"], output = "/lab/theme.git" }
+unless = { type = "file.exists", path = "shop/theme/colours.txt" }
+says = "Git has noted the submodule, and hasn't fetched it. git submodule update does that."
+
+[hints]
+steps = [
+  "The project has the address of the other repository, and the exact commit to use. Something just has to fetch it.",
+  "git submodule status shows a - in front of a submodule that hasn't been set up. git submodule update fetches it, and --init sets it up first.",
+  "git submodule update --init",
+]
+
+[[solutions]]
+why = "Set up the submodule, and fetch the commit this project recorded."
+run = ["git submodule update --init"]
+
+[[solutions]]
+why = "The same in two steps."
+run = ["git submodule init", "git submodule update"]
+
+[[solutions]]
+why = "If you haven't started yet, cloning again with this option does it all at once."
+run = ["cd ..", "rm -rf shop", "git clone --recurse-submodules shop.git shop"]
+
+[[not_solutions]]
+why = "--remote takes the newest commit of the theme, and not the one this project recorded."
+run = ["git submodule update --init --remote"]
+expect_says = "isn't the one this project recorded"
+
+[[not_solutions]]
+why = "init only notes the address. Nothing is fetched yet."
+run = ["git submodule init"]
+expect_says = "hasn't fetched it"
+
+[explain]
+what_changed = "The theme folder now holds that repository, at the exact commit the project recorded. The project itself didn't change."
+bites = "A submodule doesn't move by itself. After a git pull that changes the recorded commit, your theme folder stays on the old one, and git status shows it as changed. Run git submodule update, or git pull --recurse-submodules. Only clone submodules from sources you trust."
+links = [
+  { title = "Pro Git: submodules", url = "https://git-scm.com/book/en/v2/Git-Tools-Submodules" },
+  { title = "git submodule", url = "https://git-scm.com/docs/git-submodule" },
+]

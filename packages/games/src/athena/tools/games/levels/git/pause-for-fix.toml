@@ -160,3 +160,7 @@ expect_says = "went onto feature/email"
 [explain]
 what_changed = "main has the fix. feature/email is as it was, with your unfinished line still uncommitted, and the stash is empty."
 bites = "git stash leaves files git isn't tracking where they are, unless you add -u. A stash is easy to forget, so don't leave things there for long."
+links = [
+  { title = "Pro Git: stashing and cleaning", url = "https://git-scm.com/book/en/v2/Git-Tools-Stashing-and-Cleaning" },
+  { title = "git stash", url = "https://git-scm.com/docs/git-stash" },
+]

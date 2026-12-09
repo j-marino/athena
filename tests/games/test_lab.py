@@ -163,6 +163,11 @@ def test_playing_a_level_end_to_end_in_a_real_terminal():
     terminal.wait_for("main still has the login commit")
     terminal.type("git reset --hard HEAD~1\n")
     terminal.wait_for("Solved: Move a commit")
+    terminal.wait_for("(Enter: more.")
+    assert "--hard also throw away" not in terminal.seen
+    for _block in range(3):
+        terminal.type("\r")
+        time.sleep(0.3)
     terminal.wait_for("--hard also throw away")
     terminal.type("exit\n")
     assert terminal.finish() == 0, terminal.seen[-800:]

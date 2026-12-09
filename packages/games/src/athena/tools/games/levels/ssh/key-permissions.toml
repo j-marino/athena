@@ -1,6 +1,6 @@
 format = 1
 id = "ssh/key-permissions"
-revision = 1
+revision = 2
 title = "Fix the permissions ssh refuses to work with"
 order = 20
 chapter = "keys"
@@ -19,7 +19,7 @@ script = """
 chmod 700 servers
 ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
 mkdir -m 700 .ssh
-ssh-keygen -q -t ed25519 -N '' -f .ssh/id_ed25519
+ssh-keygen -q -t ed25519 -N '' -C learner@laptop -f .ssh/id_ed25519
 cp .ssh/id_ed25519.pub servers/web/authorized_keys
 printf '10.21.0.2 %s\\n' "$(cut -d' ' -f1,2 servers/web/host_key.pub)" > .ssh/known_hosts
 chmod 644 .ssh/id_ed25519
@@ -55,12 +55,13 @@ type = "live.script"
 script = "ssh -o BatchMode=yes -o ConnectTimeout=2 10.21.0.2 hostname 2>/dev/null"
 output = "web"
 
+# Written as a pattern, because sshd doesn't mind the case of a setting or the spaces after it.
 [[checks]]
-type = "not"
-check = { type = "file.contains", path = "servers/web/sshd_config", text = "StrictModes no" }
+type = "script"
+script = """! grep -Eiq '^[[:space:]]*strictmodes[[:space:]=]+no' /lab/servers/web/sshd_config"""
 
 [[feedback]]
-when = { type = "file.contains", path = "servers/web/sshd_config", text = "StrictModes no" }
+when = { type = "script", script = """grep -Eiq '^[[:space:]]*strictmodes[[:space:]=]+no' /lab/servers/web/sshd_config""" }
 says = "That turns off the check instead of fixing the problem. Take StrictModes no back out and fix the permissions."
 
 [[feedback]]
@@ -115,6 +116,15 @@ why = "A new key has good permissions, but web doesn't list it."
 run = ["rm -f ~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub", "ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519"]
 expect_says = "web doesn't list this key"
 
+[[not_solutions]]
+why = "Turning the check off leaves the files open to anyone, however the setting is written."
+run = ["echo 'strictmodes  no' >> ~/servers/web/sshd_config"]
+expect_says = "turns off the check"
+
 [explain]
 what_changed = "Your private key can be read only by you, and only you can change web's list and its folder. Those are the two things ssh insists on, one at each end."
-bites = "On a real server, a group-writable home folder causes the same refusal, and it's easy to miss. The client only ever says 'Permission denied', so read the server's log. On most systems that's journalctl -u sshd, or -u ssh on Debian and Ubuntu."
+bites = "On a real server, a group-writable home folder causes the same refusal, and it's easy to miss. The client only ever says 'Permission denied', so read the server's log. On most systems that's journalctl -u sshd, or -u ssh on Debian and Ubuntu. On your own side, ssh -v shows each key it tried."
+links = [
+  { title = "sshd manual: which files must be protected", url = "https://man.openbsd.org/sshd.8#FILES" },
+  { title = "sshd_config manual: StrictModes", url = "https://man.openbsd.org/sshd_config.5#StrictModes" },
+]

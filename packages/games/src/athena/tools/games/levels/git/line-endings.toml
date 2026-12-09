@@ -1,0 +1,174 @@
+format = 1
+id = "git/line-endings"
+revision = 1
+title = "Fix a script broken by Windows line endings"
+order = 68
+chapter = "basics"
+needs = ["git"]
+teaches = ["gitattributes", "add --renormalize"]
+goal = "./deploy.sh should run. A committed .gitattributes should keep .sh files on LF for everyone, and no text file in the last commit should have Windows line endings. logo.png must not change."
+brief = """
+Try ./deploy.sh: it fails with 'bad interpreter: /bin/bash^M'. That ^M is a carriage return. Windows
+ends each line with two characters, called CRLF, and Linux uses one, called LF. A teammate's editor
+committed CRLF, and Linux reads the extra character as part of the program's name. Fixing the file
+once won't last, because the next editor can do it again. A file called .gitattributes tells git what
+to do for everyone who clones the project. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+printf '#!/bin/bash\\r\\necho Deployed\\r\\n' > deploy.sh
+chmod +x deploy.sh
+printf 'How to deploy\\r\\nRun the script\\r\\n' > readme.txt
+# Not text, though it has the same bytes in it. Those bytes have to stay as they are.
+printf 'PNG\\0\\r\\ndata\\0\\r\\n' > logo.png
+git add .
+git commit -qm 'Add deploy script'
+git rev-parse HEAD:logo.png > "$ATHENA_SECRET/logo"
+"""
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "HEAD"
+path = ".gitattributes"
+exists = true
+
+[[checks]]
+type = "script"
+script = '''git -C /lab/shop check-attr eol -- deploy.sh | grep -q 'eol: lf$' '''
+
+[[checks]]
+type = "script"
+script = '''! git -C /lab/shop show HEAD:deploy.sh | grep -q $'\r' '''
+
+[[checks]]
+type = "script"
+script = '''! git -C /lab/shop show HEAD:readme.txt | grep -q $'\r' '''
+
+[[checks]]
+type = "script"
+script = '''! grep -q $'\r' /lab/shop/deploy.sh'''
+
+[[checks]]
+type = "file.executable"
+path = "shop/deploy.sh"
+
+[[checks]]
+type = "script"
+script = '[ "$(cat /athena-secret/logo)" = "$(git -C /lab/shop rev-parse HEAD:logo.png)" ]'
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "not", check = { type = "script", script = '[ "$(cat /athena-secret/logo)" = "$(git -C /lab/shop rev-parse HEAD:logo.png)" ]' } }
+says = "logo.png has changed in the last commit. Git treated it as text and took bytes out of it, which breaks an image. text=auto leaves files like this alone, and -text says it for one file. Use game reset to try again."
+
+[[feedback]]
+when = { type = "file.exists", path = "shop/.gitattributes" }
+unless = { type = "git.file_at", repo = "shop", ref = "HEAD", path = ".gitattributes", exists = true }
+says = ".gitattributes isn't in a commit yet, so nobody else gets it. Git has also not changed the files already committed. git add --renormalize . does that. Then add .gitattributes and commit."
+
+[[feedback]]
+when = { type = "not", check = { type = "git.file_at", repo = "shop", ref = "HEAD", path = ".gitattributes", exists = true } }
+unless = { type = "script", script = '''git -C /lab/shop show HEAD:deploy.sh | grep -q $'\r' ''' }
+says = "The committed script has LF now, but nothing stops the next editor bringing CRLF back. Add a .gitattributes with a line like *.sh text eol=lf, and commit it."
+
+[[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "HEAD", path = ".gitattributes", exists = true }
+unless = { type = "script", script = '''git -C /lab/shop check-attr eol -- deploy.sh | grep -q 'eol: lf$' ''' }
+says = ".gitattributes is committed, but it doesn't fix .sh files to LF. text=auto alone lets a Windows setup check them out with CRLF. Add *.sh text eol=lf."
+
+[[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "HEAD", path = ".gitattributes", exists = true }
+unless = { type = "not", check = { type = "script", script = '''git -C /lab/shop show HEAD:deploy.sh | grep -q $'\r' ; ! git -C /lab/shop show HEAD:readme.txt | grep -q $'\r' ''', exit = 1 } }
+says = "The rule is committed, but the files in that commit still have CRLF. A rule only applies when a file is next added. git add --renormalize . updates the ones already there, and then commit."
+
+[[feedback]]
+when = { type = "script", script = '''! git -C /lab/shop show HEAD:deploy.sh | grep -q $'\r' ''' }
+unless = { type = "script", script = '''! grep -q $'\r' /lab/shop/deploy.sh''' }
+says = "The commit is right, but the deploy.sh in your folder still has CRLF. Git leaves your copy alone when it renormalizes. Delete your copy and bring it back: rm deploy.sh, then git restore deploy.sh."
+
+[hints]
+steps = [
+  "There are two jobs. Write a rule that says what line endings each kind of file should have, and fix what's already committed. Then your own copy of the script needs refreshing too.",
+  "In .gitattributes, * text=auto normalizes whatever git detects as text, and *.sh text eol=lf fixes scripts to LF everywhere. git add --renormalize . applies the rules to files already tracked.",
+  "printf '* text=auto\\n*.sh text eol=lf\\n' > .gitattributes, git add --renormalize ., git add .gitattributes, git commit -m 'Normalize line endings', rm deploy.sh, git restore deploy.sh",
+]
+
+[[solutions]]
+why = "Write the rule, apply it to what's tracked, commit, and refresh your copy of the script."
+run = [
+  "printf '* text=auto\\n*.sh text eol=lf\\n' > .gitattributes",
+  "git add --renormalize .",
+  "git add .gitattributes",
+  "git commit -m 'Normalize line endings'",
+  "rm deploy.sh",
+  "git restore deploy.sh",
+]
+
+[[solutions]]
+why = "The same rules, but fixing the two files by hand and staging them. sed takes the carriage return off the end of each line."
+run = [
+  "printf '* text=auto\\n*.sh text eol=lf\\n' > .gitattributes",
+  "sed -i 's/\\r$//' deploy.sh readme.txt",
+  "git add .gitattributes deploy.sh readme.txt",
+  "git commit -m 'Normalize line endings'",
+]
+
+[[not_solutions]]
+why = "This fixes today's files, but nothing stops it happening again."
+run = [
+  "sed -i 's/\\r$//' deploy.sh readme.txt",
+  "git commit -am 'Remove carriage returns'",
+]
+expect_says = "nothing stops the next editor"
+
+[[not_solutions]]
+why = "A rule alone changes nothing that's already committed, and it isn't committed itself."
+run = ["printf '*.sh text eol=lf\\n' > .gitattributes"]
+expect_says = "isn't in a commit yet"
+
+[[not_solutions]]
+why = "The rule is committed, but the files were never renormalized."
+run = [
+  "printf '* text=auto\\n*.sh text eol=lf\\n' > .gitattributes",
+  "git add .gitattributes",
+  "git commit -m 'Add rule'",
+]
+expect_says = "still have CRLF"
+
+[[not_solutions]]
+why = "* text says every file is text, even the image, so git changes its bytes."
+run = [
+  "printf '* text eol=lf\\n' > .gitattributes",
+  "git add --renormalize .",
+  "git add .gitattributes",
+  "git commit -m 'Normalize line endings'",
+]
+expect_says = "logo.png has changed"
+
+[[not_solutions]]
+why = "All the commits are right, but the script in your folder still fails."
+run = [
+  "printf '* text=auto\\n*.sh text eol=lf\\n' > .gitattributes",
+  "git add --renormalize .",
+  "git add .gitattributes",
+  "git commit -m 'Normalize line endings'",
+]
+expect_says = "in your folder still has CRLF"
+
+[explain]
+what_changed = "The commit now holds LF versions of the text files, the image is unchanged, and .gitattributes travels with the project, so anyone who clones it gets the same rules."
+bites = "Renormalizing touches every line of the files it changes, so git blame then names that commit. Do it in a commit of its own. A setting like core.autocrlf only applies to one person's machine, and .gitattributes applies to everyone."
+links = [
+  { title = "gitattributes: end-of-line conversion", url = "https://git-scm.com/docs/gitattributes" },
+  { title = "Pro Git: git attributes", url = "https://git-scm.com/book/en/v2/Customizing-Git-Git-Attributes" },
+  { title = "GitHub: handling line endings", url = "https://docs.github.com/en/get-started/git-basics/configuring-git-to-handle-line-endings" },
+]

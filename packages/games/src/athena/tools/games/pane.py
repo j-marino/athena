@@ -143,12 +143,9 @@ class GamesPane(Vertical, can_focus=True):
         parts = [level.title, "", level.goal]
         if level.brief:
             parts += ["", level.brief.strip()]
-        missing = levels.missing_programs(level)
-        if missing:
-            parts += [
-                "",
-                f"It needs {', '.join(missing)}. 'athena games needs' says how to get it.",
-            ]
+        why = lab.why_not(level)
+        if why:
+            parts += ["", why]
         if level.yours:
             parts += ["", "This level is one of yours, not Athena's."]
         if progress.is_solved(level.id):
@@ -158,16 +155,7 @@ class GamesPane(Vertical, can_focus=True):
         return "\n".join(parts)
 
     def _why_not(self, level: Level) -> str:
-        if not sandbox.available():
-            return (
-                "Levels run in a sandbox, and bubblewrap isn't installed. Levels can be read here."
-            )
-        missing = levels.missing_programs(level)
-        if missing:
-            return f"This level needs {', '.join(missing)}."
-        if level.backend == "netlab" and not netlab.available():
-            return "This level has its own network, which this system doesn't allow in a sandbox."
-        return ""
+        return lab.why_not(level)
 
     @on(OptionList.OptionSelected, "#games-list")
     def _selected(self) -> None:
@@ -189,7 +177,7 @@ class GamesPane(Vertical, can_focus=True):
     def _prepare(self, level: Level) -> None:
         """Build the level in a worker, then come back to the main thread to hand over."""
         try:
-            if not lab.exists(level):
+            if level.backend != "read" and not lab.exists(level):
                 lab.build(level)
             problem = ""
         except (lab.LabError, LevelError, OSError) as exc:

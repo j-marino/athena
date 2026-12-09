@@ -91,3 +91,7 @@ expect_says = "still there"
 [explain]
 what_changed = "The five test accounts are gone, and the seven real ones are untouched."
 bites = "This tool saves each statement at once, with no undo. On real data, change the SELECT into the DELETE only when the rows look right, and take a backup first. LIKE also ignores upper and lower case for plain letters here, while GLOB doesn't."
+links = [
+  { title = "SQLite: LIKE, GLOB and ESCAPE", url = "https://www.sqlite.org/lang_expr.html" },
+  { title = "SQLite: DELETE", url = "https://www.sqlite.org/lang_delete.html" },
+]

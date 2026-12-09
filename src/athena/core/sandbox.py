@@ -258,6 +258,8 @@ def _system_binds() -> list[str]:
 LAB_DIR = "/lab"
 LAB_CONTROL_DIR = "/athena"
 LAB_SECRET_DIR = "/athena-secret"
+LAB_STATE_DIR = "/athena-state"
+LAB_PROGRAMS_DIR = "/athena-programs"
 # Enough for a shell, its programs and a few lab services, and far too few to slow the machine.
 LAB_TASKS = 256
 LAB_MEMORY_KB = MEMORY_KB
@@ -287,10 +289,10 @@ def _tasks_limit_is_per_sandbox() -> bool:
     return bool(match) and (int(match[1]), int(match[2])) >= (5, 14)
 
 
-def _scope_properties() -> list[str]:
+def _scope_properties(memory_kb: int = LAB_MEMORY_KB, tasks: int = LAB_TASKS) -> list[str]:
     properties = (
-        f"TasksMax={LAB_TASKS}",
-        f"MemoryMax={LAB_MEMORY_KB * 1024}",
+        f"TasksMax={tasks}",
+        f"MemoryMax={memory_kb * 1024}",
         # Swapping a runaway program would slow the whole machine, rather than just stopping it.
         "MemorySwapMax=0",
         # Stop only the program that went over, not the learner's shell and everything else.
@@ -335,7 +337,7 @@ def _scope_works(_runtime_dir: str | None) -> tuple[str, ...]:
     return ()
 
 
-def lab_scope() -> list[str]:
+def lab_scope(memory_kb: int = LAB_MEMORY_KB, tasks: int = LAB_TASKS) -> list[str]:
     """Words that put a lab under a cgroup limit, or nothing if this system can't do that.
 
     A cgroup is the stronger limit: it counts every process and all memory, including what's kept
@@ -343,10 +345,10 @@ def lab_scope() -> list[str]:
     solutions, and not for the small read-only checks that run after every command.
     """
     base = _scope_works(os.environ.get("XDG_RUNTIME_DIR"))
-    return [*base, *_scope_properties(), "--"] if base else []
+    return [*base, *_scope_properties(memory_kb, tasks), "--"] if base else []
 
 
-def lab_limits(memory: bool = True) -> list[str]:
+def lab_limits(memory: bool = True, tasks: int = LAB_TASKS) -> list[str]:
     """Words that set limits from inside the sandbox, and then run the command that follows.
 
     They're set inside on purpose. There, ulimit -u counts only the sandbox's own processes. It's
@@ -354,7 +356,7 @@ def lab_limits(memory: bool = True) -> list[str]:
     """
     limits = ["-c 0", f"-f {MAX_FILE_KB}"]
     if _tasks_limit_is_per_sandbox():
-        limits.append(f"-u {LAB_TASKS}")
+        limits.append(f"-u {tasks}")
     if memory:
         limits.append(f"-v {LAB_MEMORY_KB}")
     script = "".join(f"ulimit {limit} 2>/dev/null; " for limit in limits)
@@ -392,6 +394,8 @@ def lab_arguments(
     env: dict[str, str] | None = None,
     secret: Path | None = None,
     secret_writable: bool = False,
+    binds: tuple[tuple[str, str], ...] = (),
+    read_only_binds: tuple[tuple[str, str], ...] = (),
 ) -> list[str]:
     """The sandbox for a game level. It differs from a recipe's in what a level needs.
 
@@ -404,6 +408,9 @@ def lab_arguments(
 
     `secret` holds what only setup and checks may see, like the answer to a level. The learner's
     shell is never given it.
+
+    `binds` and `read_only_binds` are for Athena's own backends, never for a level to name: a
+    private podman socket, a level's state folder, and the Kubernetes programs it downloaded.
     """
     arguments = [
         "bwrap",
@@ -451,6 +458,10 @@ def lab_arguments(
             arguments += ["--ro-bind-try", str(control / name), f"/etc/{name}"]
     if secret is not None:
         arguments += ["--bind" if secret_writable else "--ro-bind", str(secret), LAB_SECRET_DIR]
+    for source, target in binds:
+        arguments += ["--bind", source, target]
+    for source, target in read_only_binds:
+        arguments += ["--ro-bind", source, target]
     for name, value in (env or {}).items():
         arguments += ["--setenv", name, value]
     return [*arguments, "--chdir", workdir]

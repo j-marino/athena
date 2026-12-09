@@ -1,0 +1,43 @@
+format = 1
+id = "docker/first-run"
+revision = 1
+title = "Run a container and read what it says"
+order = 10
+chapter = "running"
+backend = "container"
+wrong_answer = "That's not the version in this image. Run cat /etc/alpine-release inside a container."
+needs = ["podman"]
+teaches = ["docker run", "docker ps -a"]
+goal = "Run a container from the alpine image to find out which version of Alpine it is, and say it with game answer."
+brief = """
+A container is a program running with its own private files. An image is the set of files it starts
+from. docker run makes a new container from an image, runs one command in it, and stops when that
+command ends. The file /etc/alpine-release inside the image holds its version.
+"""
+
+[[checks]]
+type = "live.script"
+script = '''docker ps -a --format '{{.Image}} {{.Command}}' | grep -q alpine'''
+
+[[checks]]
+type = "answer.matches"
+pattern = "3\\.23(\\.[0-9]+)?"
+
+[hints]
+steps = [
+  "docker run IMAGE COMMAND makes a container from an image and runs a command in it.",
+  "The image is called alpine, and cat prints a file.",
+  "docker run alpine cat /etc/alpine-release, then game answer with what it printed.",
+]
+
+[[solutions]]
+why = "Run cat in a new container."
+run = ["game answer \"$(docker run alpine cat /etc/alpine-release)\""]
+
+[[not_solutions]]
+why = "Saying a version without running anything isn't enough."
+run = ["game answer 3.23"]
+
+[explain]
+what_changed = "One stopped container now exists. It ran one command and ended. docker ps -a shows it, and plain docker ps shows only running ones."
+bites = "Each docker run makes a new container, and they pile up. --rm removes one when it ends."

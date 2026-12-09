@@ -113,3 +113,7 @@ expect_says = "isn't in your file any more"
 [explain]
 what_changed = "The commit has the tea price only. The SALE line is still in your file, and git shows it as not committed."
 bites = "Changes close together land in one hunk. Then you need s to split it or e to edit it, and it's worth checking with git diff --staged."
+links = [
+  { title = "Pro Git: interactive staging", url = "https://git-scm.com/book/en/v2/Git-Tools-Interactive-Staging" },
+  { title = "git add, including --patch", url = "https://git-scm.com/docs/git-add" },
+]
