@@ -20,7 +20,7 @@ Fix transfer so that this can't happen. Keep these rules:
 Each account has a unique id. Step through the picture, and look for what the two threads do in a
 different order.
 
-The test runs real threads, with a watchdog: after 20 seconds, it reports that they got stuck.
+The test runs real threads, with a watchdog: after 10 seconds, it reports that they got stuck.
 """
 open = "src/lib.rs"
 
@@ -76,7 +76,7 @@ fn watched(work: impl FnOnce() + Send + 'static) {
         let _ = done.send(());
     });
     finished
-        .recv_timeout(Duration::from_secs(20))
+        .recv_timeout(Duration::from_secs(10))
         .expect("the threads got stuck waiting for each other: a deadlock");
 }
 

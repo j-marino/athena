@@ -1,0 +1,354 @@
+format = 1
+id = "rust/log-filters"
+revision = 1
+title = "Filters chosen at run time, with trait objects"
+chapter = "ch18"
+order = 10
+book = "https://doc.rust-lang.org/book/ch18-02-trait-objects.html"
+teaches = ["trait objects", "dyn", "dyn compatibility", "Box<dyn Trait>", "E0038"]
+start_error = "E0038"
+goal = "Make Pipeline hold any mix of filters, and run each line through them in order."
+brief = """
+A log tool lets people choose filters on its command line. So the list isn't known until the program
+runs, and it holds several different types: that's what dyn Trait is for.
+
+Pipeline::run(line) passes the line through each filter in order, each one getting what the last one
+returned. If a filter returns None, the line is dropped, and the rest of the filters aren't run.
+
+Finish Upper, which uppercases a line, and Grep, which keeps only lines containing its text.
+
+The start doesn't compile. Read why: a trait with fn clone_me(&self) -> Self can't be used with dyn.
+The caller wouldn't know how big the returned value is. Athena's tests add a filter type of their own,
+to check that yours is a real extension point.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// One step that a line passes through.
+pub trait Filter {
+    /// Returns the line to pass on, or None to drop it.
+    fn apply(&self, line: &str) -> Option<String>;
+
+    fn clone_me(&self) -> Self;
+}
+
+pub struct Upper;
+
+pub struct Grep {
+    pub text: String,
+}
+
+#[derive(Default)]
+pub struct Pipeline {
+    filters: Vec<Box<dyn Filter>>,
+}
+
+impl Pipeline {
+    pub fn add(&mut self, filter: Box<dyn Filter>) {
+        self.filters.push(filter);
+    }
+
+    /// Passes a line through each filter in order. None means it was dropped.
+    pub fn run(&self, line: &str) -> Option<String> {
+        todo!("{line} {}", self.filters.len())
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_filters.rs"
+text = '''
+use level::{Filter, Grep, Pipeline, Upper};
+use std::cell::Cell;
+use std::rc::Rc;
+
+fn grep(text: &str) -> Box<Grep> {
+    Box::new(Grep { text: text.to_string() })
+}
+
+#[test]
+fn no_filters_passes_a_line_through() {
+    assert_eq!(Pipeline::default().run("hi").as_deref(), Some("hi"));
+}
+
+#[test]
+fn upper_works() {
+    let mut pipeline = Pipeline::default();
+    pipeline.add(Box::new(Upper));
+    assert_eq!(pipeline.run("hi").as_deref(), Some("HI"));
+}
+
+#[test]
+fn grep_keeps_only_matching_lines() {
+    let mut pipeline = Pipeline::default();
+    pipeline.add(grep("error"));
+    assert_eq!(pipeline.run("an error here").as_deref(), Some("an error here"));
+    assert_eq!(pipeline.run("all fine"), None);
+}
+
+#[test]
+fn filters_run_in_the_order_they_were_added() {
+    let mut first = Pipeline::default();
+    first.add(Box::new(Upper));
+    first.add(grep("error"));
+    assert_eq!(first.run("error"), None, "uppercase first, so grep sees ERROR");
+
+    let mut second = Pipeline::default();
+    second.add(grep("error"));
+    second.add(Box::new(Upper));
+    assert_eq!(second.run("error").as_deref(), Some("ERROR"));
+}
+
+struct Counting(Rc<Cell<u32>>);
+
+impl Filter for Counting {
+    fn apply(&self, line: &str) -> Option<String> {
+        self.0.set(self.0.get() + 1);
+        Some(line.to_string())
+    }
+}
+
+#[test]
+fn someone_else_can_add_a_filter() {
+    let calls = Rc::new(Cell::new(0));
+    let mut pipeline = Pipeline::default();
+    pipeline.add(Box::new(Counting(Rc::clone(&calls))));
+    pipeline.run("a");
+    assert_eq!(calls.get(), 1);
+}
+
+#[test]
+fn a_dropped_line_stops_the_pipeline() {
+    let calls = Rc::new(Cell::new(0));
+    let mut pipeline = Pipeline::default();
+    pipeline.add(grep("nothing matches this"));
+    pipeline.add(Box::new(Counting(Rc::clone(&calls))));
+    assert_eq!(pipeline.run("a line"), None);
+    assert_eq!(calls.get(), 0, "filters after a dropped line shouldn't run");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0038"
+says = "A dyn Filter could be any size, so a method can't return Self by value. Does this trait really need clone_me? Nothing uses it."
+
+[hints]
+steps = [
+  "Read the compiler's note: it says why the trait can't be used with dyn, and it names the method. Is that method used anywhere?",
+  "Remove clone_me from the trait. Then implement Filter for Upper and for Grep. In run, start with the line as a String, and loop over the filters, using ? to stop on None.",
+  "let mut current = line.to_string(); for filter in &self.filters { current = filter.apply(&current)?; } Some(current)",
+]
+
+[[solutions]]
+why = "Remove what stops the trait being dyn compatible, then use a loop and ?."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// One step that a line passes through.
+pub trait Filter {
+    /// Returns the line to pass on, or None to drop it.
+    fn apply(&self, line: &str) -> Option<String>;
+}
+
+pub struct Upper;
+
+impl Filter for Upper {
+    fn apply(&self, line: &str) -> Option<String> {
+        Some(line.to_uppercase())
+    }
+}
+
+pub struct Grep {
+    pub text: String,
+}
+
+impl Filter for Grep {
+    fn apply(&self, line: &str) -> Option<String> {
+        line.contains(&self.text).then(|| line.to_string())
+    }
+}
+
+#[derive(Default)]
+pub struct Pipeline {
+    filters: Vec<Box<dyn Filter>>,
+}
+
+impl Pipeline {
+    pub fn add(&mut self, filter: Box<dyn Filter>) {
+        self.filters.push(filter);
+    }
+
+    /// Passes a line through each filter in order. None means it was dropped.
+    pub fn run(&self, line: &str) -> Option<String> {
+        let mut current = line.to_string();
+        for filter in &self.filters {
+            current = filter.apply(&current)?;
+        }
+        Some(current)
+    }
+}
+'''
+
+[[solutions]]
+why = "'where Self: Sized' keeps clone_me for people using concrete types, and leaves it off trait objects. try_fold is the loop written as an iterator."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// One step that a line passes through.
+pub trait Filter {
+    /// Returns the line to pass on, or None to drop it.
+    fn apply(&self, line: &str) -> Option<String>;
+
+    fn clone_me(&self) -> Self
+    where
+        Self: Sized + Clone,
+    {
+        self.clone()
+    }
+}
+
+#[derive(Clone)]
+pub struct Upper;
+
+impl Filter for Upper {
+    fn apply(&self, line: &str) -> Option<String> {
+        Some(line.to_uppercase())
+    }
+}
+
+#[derive(Clone)]
+pub struct Grep {
+    pub text: String,
+}
+
+impl Filter for Grep {
+    fn apply(&self, line: &str) -> Option<String> {
+        if line.contains(self.text.as_str()) {
+            Some(line.to_owned())
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Pipeline {
+    filters: Vec<Box<dyn Filter>>,
+}
+
+impl Pipeline {
+    pub fn add(&mut self, filter: Box<dyn Filter>) {
+        self.filters.push(filter);
+    }
+
+    /// Passes a line through each filter in order. None means it was dropped.
+    pub fn run(&self, line: &str) -> Option<String> {
+        self.filters.iter().try_fold(line.to_string(), |text, filter| filter.apply(&text))
+    }
+}
+'''
+
+[[not_solutions]]
+why = "An enum of the known filters is often a good design, and here it can't be extended by anyone else."
+expect_error = "E0404"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+pub enum Filter {
+    Upper,
+    Grep(String),
+}
+
+pub struct Upper;
+
+pub struct Grep {
+    pub text: String,
+}
+
+#[derive(Default)]
+pub struct Pipeline {
+    filters: Vec<Filter>,
+}
+
+impl Pipeline {
+    pub fn add(&mut self, filter: Filter) {
+        self.filters.push(filter);
+    }
+
+    /// Passes a line through each filter in order. None means it was dropped.
+    pub fn run(&self, line: &str) -> Option<String> {
+        let mut current = line.to_string();
+        for filter in &self.filters {
+            current = match filter {
+                Filter::Upper => current.to_uppercase(),
+                Filter::Grep(text) if current.contains(text) => current,
+                Filter::Grep(_) => return None,
+            };
+        }
+        Some(current)
+    }
+}
+'''
+
+[[not_solutions]]
+why = "This runs every filter on the original line, so each only sees the start, and one's result is lost."
+expect_says = "filters run in the order they were added"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// One step that a line passes through.
+pub trait Filter {
+    /// Returns the line to pass on, or None to drop it.
+    fn apply(&self, line: &str) -> Option<String>;
+}
+
+pub struct Upper;
+
+impl Filter for Upper {
+    fn apply(&self, line: &str) -> Option<String> {
+        Some(line.to_uppercase())
+    }
+}
+
+pub struct Grep {
+    pub text: String,
+}
+
+impl Filter for Grep {
+    fn apply(&self, line: &str) -> Option<String> {
+        line.contains(&self.text).then(|| line.to_string())
+    }
+}
+
+#[derive(Default)]
+pub struct Pipeline {
+    filters: Vec<Box<dyn Filter>>,
+}
+
+impl Pipeline {
+    pub fn add(&mut self, filter: Box<dyn Filter>) {
+        self.filters.push(filter);
+    }
+
+    /// Passes a line through each filter in order. None means it was dropped.
+    pub fn run(&self, line: &str) -> Option<String> {
+        let mut last = Some(line.to_string());
+        for filter in &self.filters {
+            last = filter.apply(line);
+            last.as_ref()?;
+        }
+        last
+    }
+}
+'''
+
+[explain]
+what_changed = "A Vec can now hold a mix of types, and each call finds the right method through a table at run time. New filter types can be added by anyone, without changing Pipeline."
+bites = "A dyn call goes through a pointer, and the compiler can't inline it. That's rarely a real cost, though it adds up in very tight loops. Also consider an enum: if you know all the cases and own the code, it's simpler, faster, and match will tell you when you've missed one."
+real_world = "This is how the Linux kernel's file operations work: a struct of function pointers, one for each driver. C++ calls this a virtual table. In Rust, the table sits beside the pointer rather than in the object, so existing types can gain a trait from outside."
+links = ["https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility", "https://doc.rust-lang.org/error_codes/E0038.html"]

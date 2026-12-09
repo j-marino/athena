@@ -257,6 +257,8 @@ def _read_test_run(step: Step, done: sandbox.RunResult) -> Outcome:
     if not run.failed and not run.crash:
         lines += diagnostics.clean(done.output).splitlines()[-25:]
     summary = f"{len(run.passed)} tests pass, and {len(run.failed)} don't yet."
+    if run.crash:
+        summary = f"The tests crashed, after {len(run.passed)} had passed."
     return Outcome("tests", False, summary, lines, tests=run, raw=done.output)
 
 
