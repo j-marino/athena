@@ -19,6 +19,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 from dataclasses import dataclass
@@ -210,6 +211,37 @@ def _run(
     text = data[:MAX_OUTPUT_BYTES].decode("utf-8", "replace")
     exit_code = None if (timed_out or stopped) else process.returncode
     return RunResult(text, exit_code, timed_out, truncated)
+
+
+def worker_prefix(target: Path) -> list[str] | None:
+    """The start of a command that runs Python analysis in the sandbox, or None without one.
+
+    Like recipes, it has no network and no home folder. It sees the scan's target at its real path,
+    so relative paths and the commands in findings stay right, and Python and its packages. For a
+    single file it sees the folder around it too, since checks read a README beside a challenge.
+    """
+    if not available():
+        return None
+    folder = Path.cwd()
+    absolute = Path(os.path.abspath(folder / target))
+    visible = absolute if absolute.is_dir() else absolute.parent
+    arguments = _bwrap_arguments(None)
+    for path in _python_paths():
+        arguments += ["--ro-bind-try", path, path]
+    arguments += ["--dir", str(folder), "--ro-bind-try", str(visible), str(visible)]
+    arguments += ["--chdir", str(folder), "--setenv", "PYTHONDONTWRITEBYTECODE", "1"]
+    limits = f'ulimit -v {MEMORY_KB} -f {MAX_FILE_KB} -c 0 2>/dev/null; exec "$@"'
+    return [*arguments, "bash", "--noprofile", "--norc", "-c", limits, "athena-worker"]
+
+
+def _python_paths() -> list[str]:
+    """Where this Python and its packages are, leaving out what the sandbox already has."""
+    places = {sys.prefix, sys.base_prefix, os.path.dirname(os.path.realpath(sys.executable))}
+    places.update(entry for entry in sys.path if entry and os.path.isdir(entry))
+    system = tuple(f"/{name}/" for name in _SYSTEM_DIRS)
+    return sorted(
+        place for place in places if os.path.isabs(place) and not f"{place}/".startswith(system)
+    )
 
 
 def _bwrap_arguments(file: Path | None) -> list[str]:

@@ -98,7 +98,7 @@ Only the folder you give is scanned, without its subfolders, unless you turn on 
 
 **Learn as you go.** `o` on a finding shows a short lesson on its technique with free links to learn more, and `w` writes up what you did. On the command line: `athena explain rsa` and `athena writeup progress.md`.
 
-**Safety.** Athena never runs challenge files. Its own checks only read them, and archives are read in memory, never extracted to disk. Tools like `binwalk` run only in a sandbox (see [Recipes](#recipes)). If you run a suggested command yourself, check it first, and run challenge binaries only in a VM.
+**Safety.** Athena never runs challenge files. Its own checks only read them, and archives are read in memory, never extracted to disk. Those checks also run in the sandbox, since a crafted file could exploit a bug in something like an image decoder. They can see only the file or folder you're scanning (for a single file, the folder it's in), with no network and no home folder. Tools like `binwalk` run only in a sandbox too (see [Recipes](#recipes)). Without bubblewrap, Athena's own checks still run, with your normal access, and a warning says so. If you run a suggested command yourself, check it first, and run challenge binaries only in a VM.
 
 ## Recipes
 

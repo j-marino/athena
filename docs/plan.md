@@ -4,6 +4,10 @@ This is the working plan, kept in the repo so it changes with the code. Measurem
 
 **The call:** stay Python. "Starts at login" needs no resident process. Rust only enters for something that truly must stay resident, or under the other gates in 1.4.
 
+**Progress:** Phases 0 to 3 are done on `linux-poweruser`.
+
+**Measured after Phase 3, on the benchmark in `scripts/bench.py`:** the flag search went from 1,591 ms to 248 ms on 4 MiB (the plan's estimate of 590x was for two patterns alone, and the other steps remain), and `athena decode auto` from about 360 ms to about 120 ms. The bash hook went from about 900 µs to 30 µs per prompt.
+
 **Owner's decisions so far:**
 - Work happens on `linux-poweruser`, phase by phase.
 - Starting at login is optional and off by default (decision 17).

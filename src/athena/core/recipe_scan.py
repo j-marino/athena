@@ -16,6 +16,7 @@ from athena.core import (
     context_words,
     filetypes,
     history,
+    isolated,
     next_steps,
     sandbox,
     settings,
@@ -402,7 +403,13 @@ def collect(
             options = {"recursive": recursive, "delegate": handed_over}
             if with_recipes and "sandboxed" in inspect.signature(analyzer).parameters:
                 options["sandboxed"] = True
-            own = list(analyzer(path, flag_prefix, None, **options))
+            # Files from strangers are parsed in the sandbox, when it can run there.
+            if isolated.can_isolate(analyzer):
+                own = list(
+                    isolated.stream(analyzer, path, flag_prefix, stop=threading.Event(), **options)
+                )
+            else:
+                own = list(analyzer(path, flag_prefix, None, **options))
     finally:
         if thread is not None:
             thread.join()
