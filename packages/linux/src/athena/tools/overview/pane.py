@@ -6,6 +6,7 @@ from textual.containers import VerticalScroll
 from textual.widgets import Static
 
 from athena import __version__
+from athena.core import practice
 from athena.domains.system.overview import collect, rules
 from athena.domains.system.overview.render import lines
 from athena.tui.pane import ToolPane
@@ -30,6 +31,6 @@ class OverviewPane(ToolPane):
 
     @work(thread=True, exclusive=True)
     def _load(self) -> None:
-        report = rules.report(collect.collect(), (), __version__)
+        report = practice.added_to(rules.report(collect.collect(), (), __version__))
         text = "\n".join(" " * indent + line for indent, line, _style in lines(report, True))
         self.app.call_from_thread(self.query_one("#overview-output", Static).update, text)

@@ -145,6 +145,8 @@ It only reads. It changes nothing, sends nothing, never scans your network, and 
 
 **Packages.** `athena packages` shows security fixes, updates, leftovers from old system versions, and duplicates. `--deep` also looks for broken dependencies, which takes about a minute. It only uses what dnf has already downloaded, says how old that is, and goes nowhere near the network. Only dnf is understood so far.
 
+**Practice.** If you have the games part, the overview also suggests a level that teaches the fix for what it found, like setting up a key login if your SSH server accepts connections. Levels you've solved aren't suggested again, and it only suggests: nothing starts by itself.
+
 **Some answers need root.** Who can really log in over SSH depends on settings only root can read. To include them:
 
 ```sh

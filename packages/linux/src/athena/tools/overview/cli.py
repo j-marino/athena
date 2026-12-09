@@ -10,6 +10,7 @@ from rich.padding import Padding
 from rich.text import Text
 
 from athena import __version__, contract
+from athena.core import practice
 from athena.core.sanitize import sanitize
 from athena.domains.system.overview import collect, rules
 from athena.domains.system.overview.render import lines
@@ -65,7 +66,7 @@ def _show(sections, as_json, stable, details, save_snapshot, from_snapshot) -> N
         path = save_snapshot.expanduser()
         path.touch(mode=0o600, exist_ok=True)
         path.write_text(json.dumps(snapshot, indent=1), encoding="utf-8")
-    report = rules.report(snapshot, sections, __version__)
+    report = practice.added_to(rules.report(snapshot, sections, __version__))
     if as_json:
         typer.echo(report.to_json(stable))
         return
