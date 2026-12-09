@@ -26,6 +26,9 @@ SIDEBAR_WIDTH = 24
 # The groups a person folded away, remembered between runs.
 FOLDED_SETTING = "sidebar_folded"
 SPACE_KEYS = ("space", "shift+space")
+# While an arrow key is held in the sidebar, the page only changes once the highlight has rested
+# this long.
+SETTLE_SECONDS = 0.08
 
 
 class AthenaApp(App[None]):
@@ -68,6 +71,9 @@ class AthenaApp(App[None]):
         self._requested_theme = theme
         self._wanted_page: str | None = None
         self._switch_waiting = False
+        self._settle_timer = None
+        # Pages built but hidden when the theme last changed. Each is restyled when next shown.
+        self._stale_pages: set[str] = set()
         # Watches the commands you run in your own terminals, through the shell hook.
         self._terminal_watcher = terminal_watcher or terminal.Watcher
         self._terminal_given = terminal_watcher is not None
@@ -168,9 +174,21 @@ class AthenaApp(App[None]):
 
     @on(OptionList.OptionHighlighted, "#tools")
     def _show_highlighted_tool(self, event: OptionList.OptionHighlighted) -> None:
-        # Holding an arrow key moves through many tools. Only the one it stops on is drawn:
-        # the switch waits until the keys already waiting have been handled.
+        # Drawing a page costs 20 to 150 ms, which is longer than a held key takes to repeat. So
+        # one press shows its page at once, but while a key is held only the highlight moves,
+        # and the page it stops on is drawn when it rests.
         self._wanted_page = event.option.id
+        if self._settle_timer is not None:
+            self._settle_timer.stop()
+            self._settle_timer = None
+        if event.option_list.held:
+            self._settle_timer = self.set_timer(SETTLE_SECONDS, self._settled)
+        elif not self._switch_waiting:
+            self._switch_waiting = True
+            self.call_later(self._switch_to_wanted)
+
+    def _settled(self) -> None:
+        self._settle_timer = None
         if not self._switch_waiting:
             self._switch_waiting = True
             self.call_later(self._switch_to_wanted)
@@ -186,8 +204,39 @@ class AthenaApp(App[None]):
         pane = self._panes[name][1]
         if not pane.is_attached:
             await pages.mount(pane)
+        elif name in self._stale_pages:
+            self.stylesheet.update(pane)
+        self._stale_pages.discard(name)
         pages.current = _page_id(name)
         return pane
+
+    def refresh_css(self, animate: bool = True) -> None:
+        """Restyle for a new theme, leaving out pages that are built but hidden.
+
+        Restyling costs about 0.6 ms a widget, so with every page built a theme took about 300 ms.
+        Hidden pages are restyled when they're next shown instead (see _show_page).
+        """
+        hidden = {
+            name: pane
+            for name, (_title, pane) in self._panes.items()
+            if pane.is_attached and not pane.display
+        }
+        if not hidden:
+            super().refresh_css(animate)
+            return
+        skip = {id(pane) for pane in hidden.values()}
+        stylesheet = self.stylesheet
+        update = stylesheet.update
+
+        def visible_only(root, animate: bool = False) -> None:
+            stylesheet.update_nodes(list(_walk_skipping(root, skip)), animate=animate)
+
+        stylesheet.update = visible_only
+        try:
+            super().refresh_css(animate)
+        finally:
+            stylesheet.update = update
+        self._stale_pages.update(hidden)
 
     @on(OptionList.OptionSelected, "#tools")
     async def _enter_selected_tool(self, event: OptionList.OptionSelected) -> None:
@@ -332,6 +381,16 @@ class AthenaApp(App[None]):
         pane = await self._show_page(suggestion.tool)
         pane.focus()
         pane.receive(suggestion.action, suggestion.payload)
+
+
+def _walk_skipping(root, skip: set[int]):
+    """Every node under root, depth first, leaving out the children of the nodes in skip."""
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        yield node
+        if id(node) not in skip:
+            stack.extend(reversed(node.children))
 
 
 def _page_id(tool_name: str) -> str:

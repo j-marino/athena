@@ -133,7 +133,7 @@ class ThemeDialog(ModalScreen[None]):
 
     # Holding an arrow key moves the highlight at once, but the theme only changes once you
     # pause: restyling the whole app for every theme passed over makes the list lag.
-    PREVIEW_DELAY = 0.15
+    PREVIEW_DELAY = 0.1
 
     def __init__(self) -> None:
         super().__init__()
