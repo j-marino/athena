@@ -243,9 +243,10 @@ async def test_the_page_shows_the_boot_without_freezing(monkeypatch):
     monkeypatch.setattr(boot, "collect", lambda: snapshot())
     app = AthenaApp(Discovery(tools=[TOOL]))
     async with app.run_test(size=(120, 40)) as pilot:
-        output = app.query_one("#system-output", Static)
+        app.query_one("#system-output", Static)
         for _ in range(40):
-            if "This boot took" in str(output.content):
-                break
             await pilot.pause(0.1)
-        assert "This boot took 24.1 s" in str(output.content)
+            shown = "\n".join(strip.text for strip in app.screen._compositor.render_strips())
+            if "This boot took" in shown:
+                break
+        assert "INFO     This boot took 24.1 s" in shown
