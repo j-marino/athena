@@ -21,7 +21,7 @@ ssh-keygen -q -t ed25519 -N '' -C old-web-host -f /tmp/old_host_key
 ssh-keygen -q -t ed25519 -N '' -C other-host -f /tmp/other_host_key
 ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
 mkdir -m 700 .ssh
-ssh-keygen -q -t ed25519 -N '' -f .ssh/id_ed25519
+ssh-keygen -q -t ed25519 -N '' -C learner@laptop -f .ssh/id_ed25519
 cp .ssh/id_ed25519.pub servers/web/authorized_keys
 chmod 600 servers/web/authorized_keys
 printf '10.26.0.9 %s\\n' "$(cut -d' ' -f1,2 /tmp/other_host_key.pub)" > .ssh/known_hosts
@@ -91,10 +91,12 @@ run = [
 ]
 
 [[solutions]]
-why = "Remove the old record, then fetch the new key yourself."
+why = "Remove the old record, then fetch the new key yourself. ssh-keyscan checks nothing and believes whatever answers, so compare the fingerprint with the note before you add it."
 run = [
   "ssh-keygen -R 10.26.0.2",
-  "ssh-keyscan -q 10.26.0.2 >> ~/.ssh/known_hosts",
+  "ssh-keyscan -q 10.26.0.2 > /tmp/web.key",
+  "ssh-keygen -lf /tmp/web.key",
+  "cat /tmp/web.key >> ~/.ssh/known_hosts",
 ]
 
 [[not_solutions]]
@@ -106,7 +108,7 @@ run = [
 expect_says = "Your record of the other server"
 
 [[not_solutions]]
-why = "This logs in once and fixes nothing: the warning is back next time."
+why = "This turns the check off to get past the warning. It would log you in to anyone pretending to be the server, and the warning is back next time. Don't put it in a script or a config file either."
 run = ["ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null 10.26.0.2 hostname"]
 
 [[not_solutions]]
@@ -116,4 +118,8 @@ expect_says = "The old record is gone"
 
 [explain]
 what_changed = "known_hosts now holds web's new key, and only that line changed. ssh will warn you again if the key ever changes after this."
-bites = "This warning is the one time ssh may be telling you about a real attack, and removing the line makes the warning go away either way. Find out why the key changed first, from someone you trust and not through the same connection."
+bites = "This warning is the one time ssh may be telling you about a real attack, and removing the line makes the warning go away either way. Find out why the key changed first, from someone you trust and not through the same connection. Never settle it with StrictHostKeyChecking no. For a new server in a script, accept-new records a first key and still refuses a changed one."
+links = [
+  { title = "ssh_config manual: StrictHostKeyChecking", url = "https://man.openbsd.org/ssh_config.5#StrictHostKeyChecking" },
+  { title = "ssh manual: verifying host keys", url = "https://man.openbsd.org/ssh.1#VERIFYING_HOST_KEYS" },
+]

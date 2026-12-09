@@ -1,0 +1,120 @@
+format = 1
+id = "ssh/reverse-tunnel"
+revision = 1
+title = "Show a server something on your laptop"
+order = 55
+chapter = "tunnels"
+backend = "netlab"
+needs = ["ssh", "sshd", "ssh-keygen", "ip", "ss", "curl", "python3"]
+teaches = ["ssh -R", "RemoteForward", "which end listens"]
+goal = "On web, curl http://127.0.0.1:9090/ shows the preview that runs on your laptop's port 3000."
+brief = """
+You run a preview on your laptop, on its own 127.0.0.1:3000. A test job on web needs to fetch it, but web can't connect to your laptop. In real life that's what a home or office router does: you can connect out, and nothing can connect in.
+You can log in to web, though, and an ssh connection carries traffic both ways.
+This is the mirror image of ssh -L. Here, the port opens on the far machine.
+To try it from web's side: ssh 10.29.0.2 curl -s http://127.0.0.1:9090/
+"""
+
+[setup]
+script = """
+chmod 700 servers servers/web
+ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
+mkdir -m 700 .ssh
+ssh-keygen -q -t ed25519 -N '' -C learner@laptop -f .ssh/id_ed25519
+cp .ssh/id_ed25519.pub servers/web/authorized_keys
+chmod 600 servers/web/authorized_keys
+printf '10.29.0.2 %s\\n' "$(cut -d' ' -f1,2 servers/web/host_key.pub)" > .ssh/known_hosts
+# Newer sshd locks out an address after a few failed logins, and failing is the point here.
+if /usr/sbin/sshd -t -f /lab/servers/web/sshd_config -o PerSourcePenalties=no 2>/dev/null; then
+  echo 'PerSourcePenalties no' >> /lab/servers/web/sshd_config
+fi
+"""
+boot = """
+lab_host web
+lab_wire laptop 10.29.0.1/24 web 10.29.0.2/24
+lab_service web sshd /usr/sbin/sshd -D -e -f /lab/servers/web/sshd_config
+lab_service laptop preview python3 -m http.server 3000 --bind 127.0.0.1 --directory /lab/preview
+lab_wait_port web 22
+lab_wait_port laptop 3000
+"""
+
+[[setup.files]]
+path = "servers/web/sshd_config"
+text = """
+Port 22
+HostKey /lab/servers/web/host_key
+AuthorizedKeysFile /lab/servers/web/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+[[setup.files]]
+path = "preview/index.html"
+text = "<h1>Preview of the new checkout page</h1>\n"
+
+[[checks]]
+type = "live.script"
+script = ". /athena/netlib; lab_on web curl -sS --noproxy '*' --max-time 2 http://127.0.0.1:9090/ | grep -q 'new checkout'"
+
+[[feedback]]
+when = { type = "live.script", script = "ss -ltnH | grep -q ':9090 '" }
+says = "Port 9090 opened on your laptop, not on web. That's what -L does. You want the port on the far machine."
+
+[[feedback]]
+when = { type = "live.script", script = ". /athena/netlib; lab_on web ss -ltnH | grep -q ':3000 '" }
+says = "A port opened on web, but it's 3000. The numbers are the wrong way round: first the port on web, then where it leads on your side."
+
+[[feedback]]
+when = { type = "live.script", script = ". /athena/netlib; lab_on web ss -ltnH | grep -q ':9090 '" }
+says = "Port 9090 is open on web, but the preview isn't coming back. Check the last part of your tunnel: 127.0.0.1 there means your laptop, and the preview's port is 3000."
+
+[hints]
+steps = [
+  "You need a port on web whose traffic comes out on your laptop. The connection still starts from your laptop, since that's the direction that's allowed.",
+  "Look at -R in man ssh. It reads: the port on the far machine, then the address and port to reach from your side. -f -N keep it in the background, with no command.",
+  "ssh -f -N -R 9090:127.0.0.1:3000 10.29.0.2",
+]
+
+[[solutions]]
+why = "A reverse tunnel from the command line, running in the background."
+run = ["ssh -o BatchMode=yes -f -N -R 9090:127.0.0.1:3000 10.29.0.2", "sleep 0.3"]
+
+[[solutions]]
+why = "The same tunnel saved in your config, so ssh -f -N preview opens it."
+run = [
+  """
+cat > ~/.ssh/config <<'EOF'
+Host preview
+    HostName 10.29.0.2
+    RemoteForward 9090 127.0.0.1:3000
+EOF
+""",
+  "ssh -o BatchMode=yes -f -N preview",
+  "sleep 0.3",
+]
+
+[[not_solutions]]
+why = "-L opens the port on your laptop."
+run = ["ssh -o BatchMode=yes -f -N -L 9090:127.0.0.1:3000 10.29.0.2", "sleep 0.3"]
+expect_says = "not on web"
+
+[[not_solutions]]
+why = "The numbers are the wrong way round."
+run = ["ssh -o BatchMode=yes -f -N -R 3000:127.0.0.1:9090 10.29.0.2", "sleep 0.3"]
+expect_says = "wrong way round"
+
+[[not_solutions]]
+why = "Nothing is listening on that port on your laptop."
+run = ["ssh -o BatchMode=yes -f -N -R 9090:127.0.0.1:3999 10.29.0.2", "sleep 0.3"]
+expect_says = "isn't coming back"
+
+[explain]
+what_changed = "ssh on web is listening on its own 127.0.0.1:9090. Whatever connects there travels back through your ssh connection, and your laptop's ssh connects to its own 127.0.0.1:3000."
+bites = "A reverse tunnel makes a hole through a firewall that someone put there on purpose, so ask first at work. Anyone with a login on web can reach your preview. By default the port only opens on web's own 127.0.0.1. Leave it that way, and close the tunnel when you're done."
+links = [
+  { title = "ssh manual: -R", url = "https://man.openbsd.org/ssh.1#R" },
+  { title = "sshd_config manual: GatewayPorts", url = "https://man.openbsd.org/sshd_config.5#GatewayPorts" },
+]

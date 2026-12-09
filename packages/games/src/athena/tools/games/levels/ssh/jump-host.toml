@@ -18,7 +18,7 @@ Both servers already list your key, and you've logged in to both before. Your pr
 script = """
 chmod 700 servers servers/bastion servers/db
 mkdir -m 700 .ssh
-ssh-keygen -q -t ed25519 -N '' -f .ssh/id_ed25519
+ssh-keygen -q -t ed25519 -N '' -C learner@laptop -f .ssh/id_ed25519
 for host in bastion db; do
   ssh-keygen -q -t ed25519 -N '' -C "$host-host" -f "servers/$host/host_key"
   cp .ssh/id_ed25519.pub "servers/$host/authorized_keys"
@@ -124,4 +124,8 @@ expect_says = "db is still one hop further"
 
 [explain]
 what_changed = "Your laptop logged in to db, with the bastion only passing the encrypted connection along. db's log shows it came from the bastion's address, and your key never left your laptop."
-bites = "Hopping by hand, with ssh to the bastion and then ssh again, works here only because the machines share files. On real servers people copy their private key to the bastion to do it. Don't: anyone who breaks in there gets your key. Use -J."
+bites = "Hopping by hand, with ssh to the bastion and then ssh again, works here only because the machines share files. On real servers people copy their private key to the bastion to do it. Don't: anyone who breaks in there gets your key. Older guides use ssh -A, agent forwarding, instead. That's also risky: while you're connected, anyone with root on the bastion can use your keys. Use -J, which needs neither."
+links = [
+  { title = "ssh_config manual: ProxyJump", url = "https://man.openbsd.org/ssh_config.5#ProxyJump" },
+  { title = "ssh_config manual: the warning on ForwardAgent", url = "https://man.openbsd.org/ssh_config.5#ForwardAgent" },
+]
