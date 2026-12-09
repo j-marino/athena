@@ -162,7 +162,7 @@ def scope_options(level) -> dict:
 
 
 def limit_options(level, has_scope: bool) -> dict:
-    """Go programs reserve far more address space than they use, so ulimit -v can't apply to them."""
+    """Go programs reserve far more address space than they use, so ulimit -v can't apply."""
     if level.backend == "cluster":
         return {"memory": False, "tasks": TASKS}
     if level.backend == "container":

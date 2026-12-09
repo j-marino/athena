@@ -1,4 +1,3 @@
-
 """What a level says while it's played: near misses, answers, and how much detail it gives."""
 
 import os

@@ -24,15 +24,20 @@ bind_source() {
   esac
 }
 
+# A refusal inside $(...) only ends that subshell, so each caller has to stop on it too.
 fix_volume() {
+  local source
   case $1 in
-    *:*) printf '%s:%s' "$(bind_source "${1%%:*}" || exit 125)" "${1#*:}" ;;
+    *:*)
+      source=$(bind_source "${1%%:*}") || exit 125
+      printf '%s:%s' "$source" "${1#*:}"
+      ;;
     *) printf '%s' "$1" ;;
   esac
 }
 
 fix_mount() {
-  local item result="" kind=volume
+  local item result="" kind=volume source
   local -a items
   IFS=, read -ra items <<<"$1"
   for item in "${items[@]}"; do
@@ -43,7 +48,10 @@ fix_mount() {
   for item in "${items[@]}"; do
     case $item in
       source=*|src=*)
-        [ "$kind" = bind ] && item="source=$(bind_source "${item#*=}" || exit 125)"
+        if [ "$kind" = bind ]; then
+          source=$(bind_source "${item#*=}") || exit 125
+          item="source=$source"
+        fi
         ;;
     esac
     result+="${result:+,}$item"
