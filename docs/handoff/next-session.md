@@ -2,16 +2,63 @@
 
 Start here. The full plan is `docs/plan.md`, and its progress list at the top is the short version. Each piece of work from 2026-12-09 has its own note in `docs/handoff/`, listed below.
 
-## Recon: first full version, on the `recon` branch
+## Start here: recon, on the `recon` branch
 
-Built on 2026-12-09 from `docs/recon-plan.md`, phases R0 to R5. The owner asked for it on its own branch: `recon`, made from `linux-poweruser` at `2162164`. `uv run pytest -q --full` passed there with 3740 passed and 6 skipped at `cc910b3`, and `scripts/trial.py` solves 6 of 6. Not merged into `linux-poweruser` yet: ask the owner.
+**Work on `recon`, not `linux-poweruser`.** The owner asked for recon on its own branch, made from `linux-poweruser` at `2162164`. **Don't merge it into `linux-poweruser` or `main` until the owner says so.** At `5428b77`, `uv run pytest -q --full` gave 3936 passed and 6 skipped, `scripts/trial.py` solves 6 of 6, and ruff is clean.
 
-- **Notes:** `docs/handoff/recon-r0.md` to `recon-r5.md`, one per phase, each with what's left.
-- **The owner will test it on their own network next.** `recon-r5.md` has the steps for the public lookup, including a `tcpdump` check. No real request to `stat.ripe.net` has been sent yet.
-- **Not tried with real hardware:** every plug-in case is a synthetic sysfs tree. The found-stick guide's steps a to f, per-interface authorisation and `blockdev --setro` need a real stick.
-- **Left:** R6 (the opt-in USB baseline and background warnings). Merging R2's `guide_checks.py` sysfs reader with R1's `hardware.devices()`. The Connections card's live `w` toggle. Whether a network without IPv6 makes the public check `skipped` instead of `failed`.
+Recon is its own part, like ctf, osint and games: `packages/recon/` (`athena-recon`), the `recon` extra, an entry in `data/parts.json`, and its own dependencies (`httpx`, `jeepney`). Architecture tests keep core from importing it, and only `tools/recon/public.py` and `lan_scan.py` may open sockets.
+
+### What's built
+
+| Command | What it does | Note |
+|---|---|---|
+| `athena recon` | Hardware, connections and radio, read from this machine, sending nothing | `recon-r0.md` |
+| `recon usb` | Every USB device and its parts, odd-device rules (BadUSB), USBGuard, automount, Thunderbolt, IOMMU, mount state | `recon-r1.md`, `recon-bluetooth-usb.md` |
+| `recon usb found`, `usb image FILE` | Guarded steps for a found stick, with no lecture (decision 57), and reading its image in the sandbox, never mounted | `recon-r2.md` |
+| `recon connections [--watch]` | Sockets by program and owner (DB-IP data on disk), listeners on every address, VPN, DNS | `recon-r3.md` |
+| `recon radio` | Nearby Wi-Fi from NetworkManager's list, saved-network count, address randomisation, Bluetooth state, and keeping Bluetooth off | `recon-r4.md` |
+| `recon radio --bluetooth-scan` | A Bluetooth search when asked. It hears phones now, with kinds and signal. Opt-in `remember`, `devices`, `name` and `forget` (decision 80) | `recon-bluetooth-memory.md` |
+| `recon public` | Public address and owner from `stat.ripe.net`, asked every time | `recon-r5.md` |
+| `recon network scope / scan / devices / name / forget` | Discovery on a private range a person added: ping, mDNS, SSDP, UPnP, 16 ports, NetBIOS, rate-limited, remembered by range (decision 81) | `recon-network.md` |
+| `recon map [--scan] [--json]` | One terminal tree: this machine, router and devices by kind, Bluetooth, the internet's organisations | `recon-map.md` |
+| Recon page | Cards, findings, map (`m`), scan (`s`), Bluetooth search (`b`), public lookup (`p`), found-stick guide (`u`), names (`n`), selectable text and copy keys (`c`, `y`, `1`-`9`) | `recon-copy.md`, `recon-map.md` |
+
+**The shared report layout,** `core/report_view.py` with `tui/report_view.py`, is used by recon, the overview, `athena system` and `athena packages`. New big reports should use it (`report-view.md` lists what to move next).
+
+The owner's real data on this machine: the scope holds `192.168.1.0/24`, and `~/.local/share/athena/recon/network.json` holds three scans. Bluetooth memory is off. Don't commit or copy either into notes.
+
+### What the owner plans next
+
+1. **Deeper network recon.** Starting points from `recon-network.md` and `recon-map.md`:
+   - The network memory keeps no ports or services, so the map shows them only after a new scan. Decide whether to keep them.
+   - The classification word lists need tuning on real devices.
+   - No LLMNR. IPv6 ranges only get an all-nodes ping and the neighbour table.
+   - nmap isn't run, because the sandbox has no network variant. The findings offer nmap commands to copy. A network-allowed, scope-bound sandbox would be a decision for the owner.
+2. **Recon on plugged-in phones and other USB devices.** Today `recon usb` lists a phone as USB parts: MTP or PTP, a network adapter for tethering, ADB. Starting points:
+   - A real phone needs recording as a fixture. `scripts/record_recon_fixtures.py --usb-only` is how the plain stick was recorded, with its serial redacted.
+   - Decide what's read-only and safe: sysfs and descriptors, and whether `adb devices` or `gio`/MTP listing goes through `safety/probe.py`.
+   - Anything that reads files on a phone must stay sandboxed and copy-out-as-data, like the found-stick image.
+   - The `recon.usb.adds_network` rule already flags a phone that tethers.
+
+### Left, and known rough edges
+
+- Not tried with real hardware: the found-stick steps a to f, per-interface authorisation and `blockdev --setro`.
+- R6: an opt-in USB baseline and background warnings.
+- R2's `guide_checks.py` sysfs reader should be merged with R1's `hardware.devices()`.
+- Radio has no `--brief`.
+- Some recon reasons still show probe codes like "(missing_program)".
+- Whether a network without IPv6 makes the public check `skipped` rather than `failed`.
+- No real request to `stat.ripe.net` has been sent: `recon-r5.md` has the owner's test steps.
+- A drag selection on the page is lost if the Hardware card's 2-second re-read changes the findings mid-drag.
 - **Fixed on this branch only:** `athena debug-bundle` no longer saves BlueZ's raw reply, which held nearby devices' names. `linux-poweruser` still has that leak until `recon` is merged.
-- **Flaky under parallel load, each seen once:** `tests/test_assist_ui.py::test_the_run_button_runs_a_script_in_the_sandbox` and `tests/test_themes.py::test_holding_a_key_in_the_theme_list_previews_only_where_it_stops`. Both pass alone.
+- **Flaky under parallel load, each seen once:** `tests/test_assist_ui.py::test_the_run_button_runs_a_script_in_the_sandbox`, `tests/test_themes.py::test_holding_a_key_in_the_theme_list_previews_only_where_it_stops` and `tests/domains/test_tips.py::test_closing_the_window_tells_athena[bash]`. All pass alone. The three Recon page flakes were fixed at their cause (`recon-map.md`).
+
+### Decisions made on 2026-12-09, in `docs/recon-plan.md`
+
+- **51 to 63:** accepted as recommended, except 57: no "hand it in" advice and no repeated warnings for a found stick.
+- **55 changed by 81:** active discovery on the owner's home network, only on ranges a person adds.
+- **58 changed by 80:** opt-in Bluetooth memory.
+- **64 to 79 belong to `docs/agent-harness-plan.md`.** The harness comes after recon, with no MCP server for now.
 
 ## Where things stand
 
