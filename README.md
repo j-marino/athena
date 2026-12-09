@@ -64,6 +64,7 @@ Flags ────────────────────────�
 | **Games** | Teaches git by fixing real problems with the real program, in a sandbox | `athena games play git` |
 | **Ask** | Plain-English questions, matched to written answers, without AI | `athena ask "is this wifi safe"` |
 | **Packages** | Security updates, leftovers and broken packages. It changes nothing | `athena packages` |
+| **Tips** | Where your own commands could be shorter. Off until you turn it on | `athena tips` |
 | **Overview** | Your machine on one screen: who can get in, and what to improve. It only reads | `athena overview` |
 | **System** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
 
@@ -124,6 +125,16 @@ athena ask "what does tar -x do"
 ```
 
 **There's no AI in this,** and nothing leaves your machine. Your question is matched against a written list, the way a search engine would, and the answer comes from the same read-only checks as `athena overview`, so it's always about your machine as it is now. It doesn't understand language, so it will miss some phrasings. It always shows which question it's answering, and when it isn't sure it asks, rather than guessing. Add `--json` to read the result from a script.
+
+## Tips on your commands
+
+`athena tips` notices serious time saves and missed flags in your own commands: an alias you keep typing out, or a command that keeps failing until you add the same flag. **It's off until you turn it on,** with `athena tips on`, which explains what it keeps and asks first. There's no AI in it, and nothing leaves your machine.
+
+It's meant to say very little. It only covers what you really repeat, stops once you've shown you know it, and backs off if you ignore it. At most one dim line appears above your first prompt of the day, and never mid-work. Most days, nothing appears. `athena tips quiet` stops those lines, and tips then only show when you run `athena tips`.
+
+**What it keeps.** While it's on, your shell writes each command to a private file in memory. Commands that look like they hold a secret, or start with a space, aren't written. When a terminal closes, Athena keeps only shapes and counts by week, like `tar -x -f <arg>`, then deletes the commands. Your arguments are never kept, and neither is what your aliases do. A terminal left open for days keeps its commands in memory that long, and on a machine with swap on disk, they could reach the disk. It never reads your shell history or any output.
+
+`athena tips data` shows everything it has kept, `athena tips forget` deletes some or all of it, `athena tips ignore ssh` never records a program, and `athena tips off --purge` stops it and deletes everything. It needs the shell hook, so run `athena assist install` after turning it on.
 
 ## System
 
@@ -297,7 +308,7 @@ To use it without the TUI, run `athena assist` in a spare terminal or split pane
 
 Ideas that need more than the sandbox allows stay copy-only: installing a program (`sudo`), connecting to a server (`nc`, `curl`, `nmap`), or using your own files. Read those before you run them yourself.
 
-**What the hook sends, and when.** Only the command you ran, its exit code and its folder, after it finishes. Never what you type before pressing Enter, and never output. It only sends anything while an assistant is running, to a file in your private runtime folder (`$XDG_RUNTIME_DIR`, kept in memory and cleared when you log out), which Athena deletes when the last assistant stops. A command that starts with a space isn't sent, the same as for shell history. Passwords, tokens and keys in commands are hidden before Athena looks at them. `athena assist status` shows whether it's installed and watching, and `athena assist uninstall` removes it.
+**What the hook sends, and when.** Only the command you ran, its exit code and its folder, after it finishes. Never what you type before pressing Enter, and never output. If you've turned on [tips](#tips-on-your-commands), it also writes commands to a separate private file in memory, until that terminal closes. Apart from that, it only sends anything while an assistant is running, to a file in your private runtime folder (`$XDG_RUNTIME_DIR`, kept in memory and cleared when you log out), which Athena deletes when the last assistant stops. A command that starts with a space isn't sent, the same as for shell history. Passwords, tokens and keys in commands are hidden before Athena looks at them. `athena assist status` shows whether it's installed and watching, and `athena assist uninstall` removes it.
 
 ## Privacy
 

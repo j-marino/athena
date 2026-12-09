@@ -59,7 +59,8 @@
    "tools": [
     "system",
     "overview",
-    "packages"
+    "packages",
+    "tips"
    ],
    "commands": [
     "collect"
