@@ -135,9 +135,12 @@ def watch() -> None:
 
 
 @trust_app.command("list")
-def trust_list() -> None:
+def trust_list(as_json: JsonOption = False) -> None:
     """List the networks you trust."""
     names = collect.trusted_networks()
+    if as_json:
+        typer.echo(json.dumps(contract.data_envelope("overview", "trust list", names), indent=2))
+        return
     console.print(Text("\n".join(map(sanitize, names)) or "None yet."))
 
 

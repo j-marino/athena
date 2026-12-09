@@ -67,7 +67,7 @@ def analyze(
             err_console.print(Text(f"Error: {exc}", style="red"))
             raise typer.Exit(1) from exc
     if as_json:
-        print_json(console, findings)
+        print_json(console, findings, "ctf", "analyze")
         return
     print_findings(console, findings, details=details)
 

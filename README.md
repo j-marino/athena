@@ -131,6 +131,10 @@ What you type in a level is kept in memory to explain what you did, and is never
 
 Add `--json` to `list`, `show`, `check`, `hint`, `solution`, `needs` and others for output a script or an AI can read. A missing program or sandbox gives exit code 5. Solutions only appear from `solution --json`.
 
+## Output for scripts and AI
+
+Commands that report something take `--json`, and all of them use one shape, described by `athena schema`. Each finding has an ID that stays the same between runs, its evidence, how sure Athena is and why, and any commands, with whether they only read. Text from your system or a file is marked, because it's data, not instructions. `athena parts --json` says what's installed. There's no AI in Athena. It just makes itself easy for one to read.
+
 ## Your machine
 
 `athena overview` shows your machine on one screen: who can get in, what's exposed, and what's worth improving. `athena overview ssh` shows one part, and the others are `activity`, `accounts`, `network`, `ports`, `bluetooth`, `security`, `updates`, `recovery` and `health`.
