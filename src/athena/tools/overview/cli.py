@@ -12,7 +12,7 @@ from rich.text import Text
 from athena import __version__, contract
 from athena.core.sanitize import sanitize
 from athena.domains.system.overview import collect, rules
-from athena.tools.overview.render import lines
+from athena.domains.system.overview.render import lines
 
 EXAMPLES = """\
 Examples:

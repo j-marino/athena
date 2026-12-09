@@ -69,9 +69,7 @@ def test_every_shipped_tool_belongs_to_exactly_one_part():
     owned = [tool for part in parts.installed().parts for tool in part.tools]
     assert len(owned) == len(set(owned))
     shipped = {tool.name for tool in discover().tools}
-    assert shipped - set(owned) == {"recipes"}, (
-        "recipes stays in core, and everything else in a part"
-    )
+    assert shipped - set(owned) == {"ask", "recipes"}, "those stay in core, the rest in a part"
     assert set(owned) <= shipped
 
 

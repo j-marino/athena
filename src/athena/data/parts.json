@@ -13,6 +13,19 @@
    ],
    "commands": [
     "writeup"
+   ],
+   "topics": [
+    "flag",
+    "ctf",
+    "steganography",
+    "stego",
+    "buffer overflow",
+    "exploit",
+    "reverse engineering",
+    "rsa",
+    "base64",
+    "ret2win",
+    "wordlist"
    ]
   },
   "osint": {
@@ -21,6 +34,11 @@
    "tools": [
     "osint",
     "indicators"
+   ],
+   "topics": [
+    "username",
+    "osint",
+    "cve"
    ]
   },
   "screen": {
@@ -28,6 +46,11 @@
    "summary": "Capture the screen, and read QR codes and text from it.",
    "tools": [
     "screen"
+   ],
+   "topics": [
+    "qr code",
+    "screenshot",
+    "ocr"
    ]
   },
   "linux": {
@@ -39,6 +62,20 @@
    ],
    "commands": [
     "collect"
+   ],
+   "topics": [
+    "ssh",
+    "firewall",
+    "memory",
+    "ram",
+    "wifi",
+    "bluetooth",
+    "disk",
+    "kernel",
+    "boot",
+    "sudo",
+    "secure",
+    "slow"
    ]
   },
   "games": {
@@ -46,6 +83,12 @@
    "summary": "Learn git and more by fixing real problems with real commands, in a sandbox.",
    "tools": [
     "games"
+   ],
+   "topics": [
+    "game",
+    "games",
+    "practice git",
+    "learn git"
    ]
   }
  }

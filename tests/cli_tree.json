@@ -6,6 +6,10 @@
   "--theme",
   "-h"
  ],
+ "ask": [
+  "--json",
+  "question"
+ ],
  "assist": [
   "--no-flags"
  ],

@@ -1,0 +1,463 @@
+{
+ "questions": [
+  {
+   "id": "ssh.who",
+   "question": "Who can log in to this machine over SSH?",
+   "ask": [
+    "who can ssh into my laptop",
+    "who has ssh access",
+    "who can get into my machine remotely",
+    "can someone log in remotely",
+    "who has access to my computer from outside"
+   ],
+   "sections": [
+    "ssh"
+   ],
+   "lesson": "ssh-basics"
+  },
+  {
+   "id": "ssh.running",
+   "question": "Is the SSH server running?",
+   "ask": [
+    "is ssh on",
+    "is sshd running",
+    "do i have an ssh server",
+    "should i turn off ssh",
+    "how do i stop ssh"
+   ],
+   "sections": [
+    "ssh"
+   ],
+   "rules": [
+    "ssh.off",
+    "ssh.reachable",
+    "ssh.running"
+   ],
+   "lesson": "ssh-basics"
+  },
+  {
+   "id": "ssh.keys",
+   "question": "Which SSH keys can log in as me?",
+   "ask": [
+    "what keys are in authorized_keys",
+    "whose keys can log in",
+    "list my authorized keys"
+   ],
+   "sections": [
+    "ssh"
+   ],
+   "rules": [
+    "ssh.your_keys",
+    "ssh.no_keys",
+    "ssh.other_keys"
+   ],
+   "lesson": "ssh-basics"
+  },
+  {
+   "id": "ssh.password",
+   "question": "Does SSH accept passwords or root logins?",
+   "ask": [
+    "can root log in over ssh",
+    "is password login on for ssh",
+    "is ssh password authentication enabled"
+   ],
+   "sections": [
+    "ssh"
+   ],
+   "rules": [
+    "ssh.root_login",
+    "ssh.password_login",
+    "ssh.who_may"
+   ],
+   "lesson": "ssh-basics"
+  },
+  {
+   "id": "accounts.who",
+   "question": "Which accounts can log in here?",
+   "ask": [
+    "who has an account on this machine",
+    "what users are on my system",
+    "list the users",
+    "how many users are there"
+   ],
+   "sections": [
+    "accounts"
+   ],
+   "rules": [
+    "accounts.logins"
+   ],
+   "lesson": "sudo-and-groups"
+  },
+  {
+   "id": "accounts.root",
+   "question": "Who can become root?",
+   "ask": [
+    "who has sudo",
+    "who is an admin",
+    "who are the administrators",
+    "who can use sudo",
+    "who has root access",
+    "who has admin rights",
+    "do i have sudo without a password"
+   ],
+   "sections": [
+    "accounts"
+   ],
+   "rules": [
+    "accounts.admins",
+    "accounts.passwordless_sudo",
+    "accounts.docker_group",
+    "accounts.libvirt_group",
+    "accounts.lxd_group",
+    "accounts.disk_group"
+   ],
+   "lesson": "sudo-and-groups"
+  },
+  {
+   "id": "accounts.docker",
+   "question": "Why does being in the docker group matter?",
+   "ask": [
+    "is the docker group dangerous",
+    "is docker group like root",
+    "does docker give root"
+   ],
+   "sections": [
+    "accounts"
+   ],
+   "rules": [
+    "accounts.docker_group"
+   ],
+   "lesson": "sudo-and-groups"
+  },
+  {
+   "id": "network.safe",
+   "question": "Is this network safe to be on?",
+   "ask": [
+    "is this wifi safe",
+    "should i be on this network",
+    "should i disconnect from this wifi",
+    "can i trust this wifi",
+    "is this wifi secure",
+    "am i on a safe network",
+    "is it safe to use this wifi"
+   ],
+   "sections": [
+    "network"
+   ]
+  },
+  {
+   "id": "network.current",
+   "question": "Which network am I on?",
+   "ask": [
+    "what wifi am i connected to",
+    "what's my current network",
+    "what network is this",
+    "what is my gateway"
+   ],
+   "sections": [
+    "network"
+   ],
+   "rules": [
+    "net.current"
+   ]
+  },
+  {
+   "id": "network.encrypted",
+   "question": "Is my Wi-Fi encrypted?",
+   "ask": [
+    "does this wifi have a password",
+    "is this wifi using wpa2",
+    "what encryption is my wifi using"
+   ],
+   "sections": [
+    "network"
+   ],
+   "rules": [
+    "net.current",
+    "net.wifi.open",
+    "net.wifi.weak"
+   ]
+  },
+  {
+   "id": "ports.open",
+   "question": "What ports are open on this machine?",
+   "ask": [
+    "what is listening on my machine",
+    "which ports are exposed",
+    "what services are listening",
+    "what can other machines reach on my computer"
+   ],
+   "sections": [
+    "ports"
+   ],
+   "lesson": "ports-and-firewalls"
+  },
+  {
+   "id": "firewall.on",
+   "question": "Is my firewall on?",
+   "ask": [
+    "do i have a firewall",
+    "is the firewall running",
+    "what does my firewall allow",
+    "is firewalld enabled"
+   ],
+   "sections": [
+    "security"
+   ],
+   "rules": [
+    "sec.firewall"
+   ],
+   "lesson": "ports-and-firewalls"
+  },
+  {
+   "id": "bluetooth.connected",
+   "question": "What's connected over Bluetooth?",
+   "ask": [
+    "what bluetooth devices are connected",
+    "is bluetooth on",
+    "are my headphones connected",
+    "is my machine discoverable over bluetooth"
+   ],
+   "sections": [
+    "bluetooth"
+   ]
+  },
+  {
+   "id": "security.overall",
+   "question": "How secure is my machine?",
+   "ask": [
+    "is my laptop secure",
+    "how do i secure my computer",
+    "what should i do to make my machine safer",
+    "how can i harden my system",
+    "is my system secure",
+    "can i be hacked"
+   ],
+   "sections": [
+    "ssh",
+    "accounts",
+    "network",
+    "ports",
+    "security"
+   ]
+  },
+  {
+   "id": "security.encrypted",
+   "question": "Is my disk encrypted?",
+   "ask": [
+    "is my drive encrypted",
+    "do i have full disk encryption",
+    "what happens if my laptop is stolen",
+    "is luks on"
+   ],
+   "sections": [
+    "security"
+   ],
+   "rules": [
+    "sec.disk_encryption"
+   ],
+   "lesson": "disk-encryption"
+  },
+  {
+   "id": "security.secure_boot",
+   "question": "Is Secure Boot on?",
+   "ask": [
+    "do i have secure boot",
+    "should i turn on secure boot"
+   ],
+   "sections": [
+    "security"
+   ],
+   "rules": [
+    "sec.secure_boot"
+   ]
+  },
+  {
+   "id": "security.selinux",
+   "question": "Is SELinux or AppArmor on?",
+   "ask": [
+    "is selinux enforcing",
+    "is apparmor enabled",
+    "what does selinux do"
+   ],
+   "sections": [
+    "security"
+   ],
+   "rules": [
+    "sec.selinux",
+    "sec.apparmor"
+   ]
+  },
+  {
+   "id": "security.lock",
+   "question": "Does my screen lock by itself?",
+   "ask": [
+    "does my screen lock automatically",
+    "is my screen lock on",
+    "is auto lock on"
+   ],
+   "sections": [
+    "security"
+   ],
+   "rules": [
+    "sec.screen_lock"
+   ]
+  },
+  {
+   "id": "memory.used",
+   "question": "What's using my memory?",
+   "ask": [
+    "why is so much ram being used",
+    "why is 8gb of ram being used",
+    "what is eating my memory",
+    "how much memory is free",
+    "how much ram do i have",
+    "which program uses the most ram",
+    "is my memory full"
+   ],
+   "sections": [
+    "health"
+   ],
+   "rules": [
+    "health.memory"
+   ],
+   "lesson": "memory"
+  },
+  {
+   "id": "memory.killed",
+   "question": "Why was a process killed?",
+   "ask": [
+    "why did the kernel kill a process",
+    "what is the oom killer",
+    "the kernel told me a process was killed",
+    "did i run out of memory",
+    "why was my program killed",
+    "out of memory error"
+   ],
+   "sections": [
+    "health"
+   ],
+   "rules": [
+    "health.oom_system",
+    "health.oom_limited",
+    "health.memory"
+   ],
+   "lesson": "memory"
+  },
+  {
+   "id": "slow.why",
+   "question": "Why is my machine slow?",
+   "ask": [
+    "why is my computer slow",
+    "why is my laptop so sluggish",
+    "what is slowing down my system",
+    "what's the bottleneck",
+    "my computer is laggy",
+    "why does everything feel slow"
+   ],
+   "sections": [
+    "health"
+   ],
+   "rules": [
+    "health"
+   ],
+   "lesson": "pressure"
+  },
+  {
+   "id": "disk.full",
+   "question": "Is my disk full?",
+   "ask": [
+    "how much disk space do i have",
+    "am i running out of space",
+    "is my storage full",
+    "what's using my disk"
+   ],
+   "sections": [
+    "health"
+   ],
+   "rules": [
+    "health.disk_full"
+   ]
+  },
+  {
+   "id": "services.failed",
+   "question": "Have any services failed?",
+   "ask": [
+    "what services failed",
+    "is anything broken on my system",
+    "which services are failing",
+    "why did a service crash",
+    "what's failing on my machine"
+   ],
+   "sections": [
+    "health"
+   ],
+   "rules": [
+    "health.failed_system",
+    "health.failed_user"
+   ]
+  },
+  {
+   "id": "updates.reboot",
+   "question": "Do I need to restart?",
+   "ask": [
+    "do i need to reboot",
+    "should i restart my computer",
+    "is a reboot needed",
+    "is my kernel up to date",
+    "is there a new kernel"
+   ],
+   "sections": [
+    "updates"
+   ]
+  },
+  {
+   "id": "recovery.backups",
+   "question": "Do I have backups?",
+   "ask": [
+    "am i backing up my files",
+    "is anything backing up my machine",
+    "should i set up backups",
+    "what if my disk dies"
+   ],
+   "sections": [
+    "recovery"
+   ]
+  },
+  {
+   "id": "improve.general",
+   "question": "What should I improve on this machine?",
+   "ask": [
+    "how can i improve my system",
+    "what should i fix on my computer",
+    "what's wrong with my machine",
+    "give me a health check",
+    "how is my system doing",
+    "check my machine"
+   ],
+   "sections": [
+    "ssh",
+    "accounts",
+    "network",
+    "ports",
+    "bluetooth",
+    "security",
+    "updates",
+    "recovery",
+    "health"
+   ]
+  },
+  {
+   "id": "boot.slow",
+   "question": "Why does my machine take so long to start?",
+   "ask": [
+    "why is my boot slow",
+    "how long does my computer take to start",
+    "what's slowing my startup",
+    "how can i make it boot faster"
+   ],
+   "lesson": "boot-phases",
+   "says": "athena system boot shows what took the time on your last boot."
+  }
+ ]
+}

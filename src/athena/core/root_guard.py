@@ -12,6 +12,7 @@ _HELP_FLAGS = {"-h", "--help"}
 # These read challenge files, including any section you've added, as the TUI can too. With root, a
 # sandbox is required for them: without one, a crafted file would have full root.
 _SAFE_WITHOUT_SANDBOX = {
+    "ask",
     "decode",
     "explain",
     "indicators",
