@@ -9,7 +9,8 @@ teaches = ["rebase"]
 goal = "Remove the commit 'Add debug password' from main's history. The commits around it should stay."
 brief = """
 A password went into a commit, with another commit after it. Nothing has been pushed yet, so you can
-rewrite it. The folder is called shop. git rebase -i opens an editor, which is nano here.
+rewrite it. The folder is called shop. git rebase -i opens an editor, which is nano here: Ctrl+O then
+Enter saves, and Ctrl+X leaves.
 """
 
 [setup]
@@ -76,7 +77,7 @@ says = "The password is gone, but so is the opening hours commit. git reflog can
 steps = [
   "Deleting the file in a new commit won't do: the old commit would still hold the password.",
   "git rebase -i HEAD~2 lists the last two commits, and lets you choose what happens to each.",
-  "In git rebase -i HEAD~2, change 'pick' to 'drop' on the password's line, or delete that line, then save.",
+  "In git rebase -i HEAD~2, change 'pick' to 'drop' on the password's line. In nano, Ctrl+O then Enter saves, and Ctrl+X leaves. The rebase carries on when you leave.",
 ]
 
 [[solutions]]
@@ -99,4 +100,7 @@ expect_says = "so is the opening hours commit"
 
 [explain]
 what_changed = "The opening hours commit was copied onto 'Add shop name', with a new hash. The password's commit is on no branch now."
-bites = "If it was pushed, treat the password as leaked and change it. Rewriting history doesn't reach other people's copies."
+bites = "If it was pushed, treat the password as leaked and change it first. Rewriting history doesn't reach other people's copies."
+links = [
+  { title = "Pro Git: rewriting history", url = "https://git-scm.com/book/en/v2/Git-Tools-Rewriting-History" },
+]

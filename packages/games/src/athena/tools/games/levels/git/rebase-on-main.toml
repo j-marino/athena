@@ -135,3 +135,7 @@ expect_says = "main has moved"
 [explain]
 what_changed = "Your two commits were copied on top of main as new commits, with new hashes. The old ones have no name now. main didn't move."
 bites = "Don't rebase a branch others are using. They still have the old commits, and their history no longer matches yours."
+links = [
+  { title = "Pro Git: rebasing, and when not to", url = "https://git-scm.com/book/en/v2/Git-Branching-Rebasing" },
+  { title = "git rebase", url = "https://git-scm.com/docs/git-rebase" },
+]
