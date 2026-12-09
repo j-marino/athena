@@ -43,7 +43,7 @@ output = "1\n2\n4\n5\n7\n9\n11"
 [[checks]]
 type = "sql.query"
 db = "shop/shop.db"
-sql = "SELECT ii.name FROM pragma_index_list('subscribers') il JOIN pragma_index_info(il.name) ii WHERE il.\"unique\" = 1"
+sql = "SELECT ii.name FROM pragma_index_list('subscribers') il JOIN pragma_index_info(il.name) ii WHERE il.\"unique\" = 1 AND il.partial = 0"
 output = "email"
 
 [[feedback]]
@@ -57,12 +57,12 @@ when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'newest' WHERE E
 [[feedback]]
 says = "The duplicates are gone, but nothing stops the same bug adding them again. The database can refuse them, if you tell it each email must be unique."
 when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'clean' WHERE (SELECT COUNT(*) FROM subscribers) = 7", contains = "clean" }
-unless = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'has' FROM pragma_index_list('subscribers') WHERE \"unique\" = 1", contains = "has" }
+unless = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'has' FROM pragma_index_list('subscribers') WHERE \"unique\" = 1 AND partial = 0", contains = "has" }
 
 [hints]
 steps = [
   "First see the problem: SELECT email, COUNT(*) FROM subscribers GROUP BY email HAVING COUNT(*) > 1. A unique index can't be made until these are gone.",
-  "SELECT MIN(id) FROM subscribers GROUP BY email gives the id of each row to keep. Delete all the others, using NOT IN. Then look at CREATE UNIQUE INDEX.",
+  "SELECT MIN(id) FROM subscribers GROUP BY email gives the id of each row to keep. Delete all the others, using NOT IN. That's safe here, because MIN(id) is never NULL. Then look at CREATE UNIQUE INDEX.",
   "DELETE FROM subscribers WHERE id NOT IN (SELECT MIN(id) FROM subscribers GROUP BY email), and then CREATE UNIQUE INDEX one_email ON subscribers (email)",
 ]
 
@@ -91,6 +91,14 @@ run = ['''python3 -m sqlite3 shop.db "DELETE FROM subscribers WHERE id NOT IN (S
 expect_says = "kept the newest"
 
 [[not_solutions]]
+why = "An index with a WHERE only covers some rows, so duplicates can still get in."
+run = [
+  '''python3 -m sqlite3 shop.db "DELETE FROM subscribers WHERE id NOT IN (SELECT MIN(id) FROM subscribers GROUP BY email)"''',
+  '''python3 -m sqlite3 shop.db "CREATE UNIQUE INDEX one_email ON subscribers (email) WHERE id > 100"''',
+]
+expect_says = "nothing stops"
+
+[[not_solutions]]
 why = "Clean data with no rule gets dirty again."
 run = ['''python3 -m sqlite3 shop.db "DELETE FROM subscribers WHERE id NOT IN (SELECT MIN(id) FROM subscribers GROUP BY email)"''']
 expect_says = "nothing stops"
@@ -98,3 +106,6 @@ expect_says = "nothing stops"
 [explain]
 what_changed = "Each email now has one row, its oldest. The unique index makes the database refuse a second row with the same email."
 bites = "A unique index compares exactly, so Ana@mail.example and ana@mail.example both get in. For emails, use ON subscribers (email COLLATE NOCASE). The form must also cope with the refusal, or signups will show an error."
+links = [
+  { title = "SQLite: CREATE INDEX and UNIQUE", url = "https://www.sqlite.org/lang_createindex.html" },
+]

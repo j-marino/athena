@@ -92,3 +92,6 @@ expect_says = "Product 7 is back"
 [explain]
 what_changed = "Nine products went back to this morning's price. Stock, product 7's 9.99 and product 11 stayed as they were."
 bites = "UPDATE ... FROM needs SQLite 3.33 or newer, and other databases write it differently. A subquery in SET gives NULL when there's no match, so always limit it with WHERE. Next time, run the WHERE as a SELECT first."
+links = [
+  { title = "SQLite: UPDATE, including UPDATE FROM", url = "https://www.sqlite.org/lang_update.html" },
+]
