@@ -36,6 +36,11 @@ MEMORY_KB = 2 * 1024 * 1024
 MAX_FILE_KB = 256 * 1024
 _SYSTEM_DIRS = ("usr", "bin", "sbin", "lib", "lib32", "lib64", "etc", "opt")
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+# A program that crashes in the sandbox shouldn't reach your system's crash reporter. With a crash
+# reporter like systemd-coredump, the kernel ignores a core limit of 0 and logs every crash, which
+# fills crash viewers. It skips the reporter only for a limit of exactly 1 byte. bash's ulimit
+# counts in kilobytes, so prlimit sets that, and ulimit -c 0 is the fallback if prlimit is missing.
+NO_CRASH_REPORTS = "prlimit --pid $$ --core=1:1 2>/dev/null || ulimit -c 0 2>/dev/null; "
 
 
 @dataclass(frozen=True)
@@ -96,7 +101,7 @@ def run(
     executable, and within MAX_KEPT_FILES and MAX_KEPT_BYTES. They replace out_dir's contents.
     """
     timeout = max(1, min(timeout, MAX_TIMEOUT))
-    limits = f"ulimit -t {timeout} -v {MEMORY_KB} -f {MAX_FILE_KB} -c 0 2>/dev/null\n"
+    limits = f"{NO_CRASH_REPORTS}ulimit -t {timeout} -v {MEMORY_KB} -f {MAX_FILE_KB} 2>/dev/null\n"
     with tempfile.TemporaryDirectory(prefix="athena-context-") as context:
         binds = []
         for name, content in (extra or {}).items():
@@ -354,12 +359,12 @@ def lab_limits(memory: bool = True, tasks: int = LAB_TASKS) -> list[str]:
     They're set inside on purpose. There, ulimit -u counts only the sandbox's own processes. It's
     the fallback for a fork bomb when there's no cgroup, and it's harmless alongside one.
     """
-    limits = ["-c 0", f"-f {MAX_FILE_KB}"]
+    limits = [f"-f {MAX_FILE_KB}"]
     if _tasks_limit_is_per_sandbox():
         limits.append(f"-u {tasks}")
     if memory:
         limits.append(f"-v {LAB_MEMORY_KB}")
-    script = "".join(f"ulimit {limit} 2>/dev/null; " for limit in limits)
+    script = NO_CRASH_REPORTS + "".join(f"ulimit {limit} 2>/dev/null; " for limit in limits)
     return ["bash", "-c", f'{script}exec "$@"', "athena-lab"]
 
 

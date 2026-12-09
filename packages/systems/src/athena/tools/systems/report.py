@@ -109,3 +109,37 @@ def needs(command: str) -> Report:
         status = "ran" if chain.found else "skipped"
         checks.append(Check(f"systems.{subject.name}.toolchain", status, ""))
     return build(command, checks=tuple(checks))
+
+
+def level_text(command: str, level: Level, text: str) -> Report:
+    """One piece of a level's own text, like a hint or what it taught."""
+    return build(command, findings=(level_finding(level, text),))
+
+
+def error_note(command: str, code: str, note: dict, link: str) -> Report:
+    finding = Finding(
+        rule="systems.compiler_error",
+        subject=code,
+        domain="systems",
+        severity="info",
+        confidence="certain",
+        confidence_basis="This is Athena's own note on this compiler error.",
+        title=sanitize(f"{code}: {note['title']}"),
+        detail=sanitize(f"{note['plain']}\n\nWhat to try: {note['try']}\n\nMore: {link}"),
+    )
+    return build(command, findings=(finding,))
+
+
+def verified(command: str, results: dict[str, list[str]]) -> Report:
+    """Each level's proof, and its problems, if any."""
+    checks = tuple(
+        Check(f"systems.{level_id}.proof", "ran" if not found else "failed", "")
+        for level_id, found in results.items()
+    )
+    errors = tuple(
+        sanitize(f"{level_id}: {problem}")
+        for level_id, found in results.items()
+        for problem in found
+    )
+    code = EXIT_FAILED if errors else EXIT_OK
+    return build(command, "error" if errors else "ok", checks=checks, errors=errors, exit_code=code)

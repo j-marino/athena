@@ -14,7 +14,40 @@ MAX_STEPS = 5
 MAX_STEPS_PER_FAMILY = 1
 # The flag format a challenge states, as the CTF tool reports it.
 _FORMAT_TITLE = re.compile(r"^Using the flag format (\S+?)\{\.\.\.\} from (.+)$")
-# Clues worth doing first, with how much. Anything else counts by its kind.
+# Clues worth doing first, with how much, by their permanent rule id. Rewording a title
+# doesn't change these, and text a challenge put in a title can't raise its own rank.
+RULE_WEIGHTS = {
+    "ctf.file.disguised": 10,
+    "ctf.file.bad_header": 10,
+    "ctf.archive.zip_password": 9,
+    # Random-looking data is often encrypted, so it ranks with the encryption clues.
+    "ctf.file.high_entropy": 9,
+    "ctf.git.history": 9,
+    "ctf.git.removed_secret": 9,
+    "ctf.web.git_exposed": 9,
+    "ctf.rsa.decrypted": 9,
+    "ctf.rsa.broken_key": 9,
+    "ctf.rsa.small_e": 9,
+    "ctf.brief.hint": 8,
+    "ctf.decode.layers": 8,
+    "ctf.decode.shifted_flag": 8,
+    "ctf.web.robots": 7,
+    "ctf.web.sitemap": 7,
+    "ctf.web.hidden_field": 7,
+    "ctf.web.html_comment": 7,
+    "ctf.web.cookie": 7,
+    "ctf.file.embedded": 7,
+    "ctf.image.trailing_data": 7,
+    "ctf.media.embedded": 7,
+    "ctf.media.trailing_data": 7,
+    "ctf.media.tag_picture": 7,
+    "ctf.media.tag_file": 7,
+    "athena.scan.inside": 6,
+    "athena.scan.skipped_subfolders": 6,
+}
+DISGUISED_RULE = "ctf.file.disguised"
+# The same, by title, for findings with no rule id yet: recipes' findings, the rest of the
+# Python checks, and progress files saved before rule ids. Anything else counts by its kind.
 _PRIORITIES = (
     (r"^It's really|first bytes aren't", 10),
     (r"Password-protected|Encrypted entry|encrypted", 9),
@@ -105,6 +138,8 @@ def family(title: str) -> str:
 def _weight(finding: Finding) -> int:
     if finding.kind not in ("clue", "tip"):
         return _KIND_WEIGHT.get(finding.kind, 0)
+    if finding.rule:
+        return RULE_WEIGHTS.get(finding.rule, _KIND_WEIGHT.get(finding.kind, 0))
     for pattern, weight in _COMPILED:
         if pattern.search(finding.title):
             return weight
@@ -124,7 +159,10 @@ def route(flag: Finding, findings: list[Finding]) -> str:
     parts: list[str] = []
     outer, _, inner = flag.path.partition("!")
     for finding in findings:
-        if finding.path == outer and finding.title.startswith("It's really"):
+        # The rule says what it is. The title is only read for the type to show, and is matched
+        # alone only for a finding that has no rule.
+        disguised = finding.rule in (DISGUISED_RULE, "")
+        if finding.path == outer and disguised and finding.title.startswith("It's really"):
             really = finding.title.removeprefix("It's really ").split(", not", 1)[0]
             parts.append(f"{outer} is really {really}")
             break

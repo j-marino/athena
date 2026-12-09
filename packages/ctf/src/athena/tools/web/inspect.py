@@ -86,8 +86,12 @@ def _curl(url: str, *options: str) -> str:
     return " ".join(["curl", *options, shlex.quote(url)])
 
 
-def _finding(path: str, kind: str, title: str, detail: str = "", *commands: str) -> Finding:
-    return Finding(sanitize(path), kind, CATEGORY, sanitize(title), sanitize(detail), commands)
+def _finding(
+    path: str, kind: str, title: str, detail: str = "", *commands: str, rule: str = ""
+) -> Finding:
+    return Finding(
+        sanitize(path), kind, CATEGORY, sanitize(title), sanitize(detail), commands, rule=rule
+    )
 
 
 def _path_of(url: str) -> str:
@@ -184,6 +188,7 @@ def _cookie(path: str, raw: str, url: str) -> Iterator[Finding]:
         f"Value: {value[:200]}\n"
         + "\n".join(notes)
         + "\nTry changing it in your browser's developer tools (F12, Storage) and reloading.",
+        rule="ctf.web.cookie",
     )
 
 
@@ -314,6 +319,7 @@ def _html_findings(page: Page, parser: _Parser, prefix: str) -> Iterator[Finding
             f"HTML comment: {comment[:60]}",
             f"<!-- {comment[:MAX_COMMENT]} -->\nDevelopers often leave notes, old links or "
             "credentials in comments. View the page source (Ctrl+U) to see them in context.",
+            rule="ctf.web.html_comment",
         )
     for name, value in parser.hidden[:MAX_ITEMS]:
         yield _finding(
@@ -322,6 +328,7 @@ def _html_findings(page: Page, parser: _Parser, prefix: str) -> Iterator[Finding
             f"Hidden form field {name}",
             f"value={value[:200]!r}\nHidden fields are sent with the form and are easy to "
             "change, for example a price, a role or an admin flag.",
+            rule="ctf.web.hidden_field",
         )
     for form in parser.forms[:MAX_ITEMS]:
         inputs = ", ".join(form["inputs"]) or "no inputs"
@@ -379,6 +386,7 @@ def _robots(client: Client, base: str, prefix: str, stop) -> Iterator[Finding]:
             "\n".join(paths[:40]) + "\nrobots.txt asks search engines to skip these, which "
             "often points straight at something hidden. Visit each one.",
             *(_curl(urljoin(base, item), "-i") for item in paths[:5]),
+            rule="ctf.web.robots",
         )
 
 
@@ -395,6 +403,7 @@ def _sitemap(client: Client, base: str, prefix: str, stop) -> Iterator[Finding]:
         f"sitemap.xml lists {len(locations)} pages",
         "\n".join(locations[:40]) + "\nA sitemap can list pages that nothing links to.",
         _curl(url),
+        rule="ctf.web.sitemap",
     )
 
 
@@ -409,6 +418,7 @@ def _git(client: Client, base: str, prefix: str, stop) -> Iterator[Finding]:
             f"{page.text.strip()}\nThe whole source code and its history can often be "
             "downloaded, including deleted secrets. git-dumper does this for you.",
             f"git-dumper {shlex.quote(urljoin(base, '/.git/'))} site-source",
+            rule="ctf.web.git_exposed",
         )
 
 

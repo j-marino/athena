@@ -6,6 +6,7 @@ from athena.core.registry import Discovery
 from athena.core.tool import Tool
 from athena.tui.app import AthenaApp
 from athena.tui.pane import ToolPane
+from athena.tui.sidebar import Sidebar
 
 
 class FakePane(ToolPane):
@@ -85,10 +86,9 @@ async def test_no_tools_still_starts():
 async def test_real_tools_load_into_the_shell():
     app = AthenaApp()
     async with app.run_test(size=(100, 30)) as pilot:
-        sidebar = app.query_one("#tools", OptionList)
-        names = [sidebar.get_option_at_index(i).id for i in range(sidebar.option_count)]
-        assert {"osint", "screen"} <= set(names)
-        sidebar.highlighted = names.index("screen")
+        sidebar = app.query_one("#tools", Sidebar)
+        assert {"osint", "screen"} <= set(sidebar.page_names())
+        sidebar.show_page("screen")
         await pilot.pause()
         assert current_page(app) == "tool-screen"
         app.query_one("#tool-screen").focus()
@@ -111,10 +111,9 @@ async def test_every_real_tab_keeps_quit_in_the_footer_at_a_normal_width():
             return text
 
         assert "q Quit" in await footer()
-        sidebar = app.query_one("#tools", OptionList)
-        names = [sidebar.get_option_at_index(i).id for i in range(sidebar.option_count)]
-        for name in names:
-            sidebar.highlighted = names.index(name)
+        sidebar = app.query_one("#tools", Sidebar)
+        for name in sidebar.page_names():
+            sidebar.show_page(name)
             await pilot.pause(0.1)
             app.query_one(f"#tool-{name}").focus()
             await pilot.pause(0.2)
