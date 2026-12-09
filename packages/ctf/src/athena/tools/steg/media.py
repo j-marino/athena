@@ -65,14 +65,18 @@ class Media:
     # Checks the steg recipes are doing instead, like "flags".
     delegate: frozenset[str] = frozenset()
 
-    def finding(self, kind: str, title: str, detail: str = "", *commands: str) -> Finding:
-        return Finding(self.relative, kind, CATEGORY, sanitize(title), sanitize(detail), commands)
+    def finding(
+        self, kind: str, title: str, detail: str = "", *commands: str, rule: str = ""
+    ) -> Finding:
+        return Finding(
+            self.relative, kind, CATEGORY, sanitize(title), sanitize(detail), commands, rule=rule
+        )
 
-    def clue(self, title: str, detail: str = "", *commands: str) -> Finding:
-        return self.finding("clue", title, detail, *commands)
+    def clue(self, title: str, detail: str = "", *commands: str, rule: str = "") -> Finding:
+        return self.finding("clue", title, detail, *commands, rule=rule)
 
-    def tip(self, title: str, detail: str = "", *commands: str) -> Finding:
-        return self.finding("tip", title, detail, *commands)
+    def tip(self, title: str, detail: str = "", *commands: str, rule: str = "") -> Finding:
+        return self.finding("tip", title, detail, *commands, rule=rule)
 
     def command(self, template: str) -> str:
         return template.format(file=sanitize(shlex.quote(self.absolute)))
@@ -121,6 +125,7 @@ def _common(media: Media) -> list[Finding]:
                     "Another file's signature appears inside this one.",
                     media.command("binwalk {file}"),
                     media.command(f"dd if={{file}} bs=1 skip={offset} of=carved.bin"),
+                    rule="ctf.media.embedded",
                 )
             )
     return results
@@ -277,6 +282,7 @@ def _trailing(media: Media, offset: int, length: int) -> Finding:
         f"{length} bytes after the end of the file's real data",
         "Players and viewers ignore data here, which makes it a classic hiding place.",
         media.command(f"dd if={{file}} bs=1 skip={offset} of=trailing.bin"),
+        rule="ctf.media.trailing_data",
     )
 
 
@@ -439,6 +445,7 @@ def _parse_id3(media: Media) -> tuple[int, list[Finding]]:
                     f"Picture embedded in the tags ({length} bytes)",
                     "Extract and analyse it as an image.",
                     media.command("ffmpeg -i {file} -an -c:v copy cover.jpg"),
+                    rule="ctf.media.tag_picture",
                 )
             )
         elif label == "GEOB":
@@ -447,6 +454,7 @@ def _parse_id3(media: Media) -> tuple[int, list[Finding]]:
                     f"File embedded in the tags ({length} bytes)",
                     "ID3 GEOB frames can hold any file.",
                     media.command("exiftool -b -GEOB {file}"),
+                    rule="ctf.media.tag_file",
                 )
             )
         elif label == "PRIV":

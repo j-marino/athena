@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from athena.core import sandbox
-from athena.core.findings import KIND_ORDER, Finding
+from athena.core.findings import KIND_ORDER, Finding, valid_rule
 
 _YIELD, _ERROR, _DONE = "yield", "error", "done"
 _TEXT_FIELDS = ("path", "kind", "category", "title", "detail")
@@ -78,7 +78,10 @@ def finding_from(data: Any) -> Finding:
         if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
             raise IsolationError("The analysis sent a finding with a bad list.")
         lists.append(tuple(items))
-    return Finding(*(data[field] for field in _TEXT_FIELDS), *lists)
+    rule = data.get("rule", "")
+    if rule and not valid_rule(rule):
+        raise IsolationError("The analysis sent a finding with a bad rule id.")
+    return Finding(*(data[field] for field in _TEXT_FIELDS), *lists, rule=rule)
 
 
 def error_from(type_name: Any, message: Any) -> Exception:

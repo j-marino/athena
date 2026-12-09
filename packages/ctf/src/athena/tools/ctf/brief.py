@@ -117,6 +117,7 @@ def findings(brief: Brief, prefix_given: str) -> list[Finding]:
                 hint["category"],
                 hint["title"],
                 f'From {source}: "{sanitize(quote)}"\n{hint["detail"]}',
+                rule="ctf.brief.hint",
             )
         )
     return results
