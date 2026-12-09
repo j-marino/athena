@@ -15,7 +15,14 @@ from dataclasses import dataclass
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 DEFAULT_TIMEOUT = 30
 # Plain and fixed, so results don't depend on the language or a pager.
-_ENVIRONMENT = {"LC_ALL": "C", "TZ": "UTC", "NO_COLOR": "1", "PAGER": "cat", "SYSTEMD_PAGER": ""}
+_ENVIRONMENT = {
+    "LC_ALL": "C",
+    "TZ": "UTC",
+    "NO_COLOR": "1",
+    "PAGER": "cat",
+    "SYSTEMD_PAGER": "",
+    "MANWIDTH": "200",
+}
 ALLOWED: frozenset[tuple[str, ...]] = frozenset(
     {
         ("systemd-analyze", "time", "--no-pager"),
@@ -123,6 +130,7 @@ ROOT_ALLOWED: frozenset[tuple[str, ...]] = frozenset(
         ("ss", "-H", "-tulnp"),
     }
 )
+_PROGRAM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,60}")
 _ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}\$?")
 
 
@@ -164,6 +172,19 @@ def run_dnf(query: str) -> ProbeResult:
     # The folder's name changes every time, and means nothing to anyone reading a report.
     clean = (*argv[:4], "--setopt=logdir=(temporary)", *argv[5:])
     return ProbeResult(clean, result.stdout, result.exit_code, result.failure, result.truncated)
+
+
+def valid_program(name: str) -> bool:
+    """A bare program name. Never a path, since man would read any file it's pointed at."""
+    return bool(_PROGRAM.fullmatch(name))
+
+
+def read_manual(name: str) -> str:
+    """A program's manual page as plain text. Reading its page never runs the program."""
+    if not valid_program(name):
+        return ""
+    result = _execute(("man", "-P", "cat", name), 10)
+    return result.stdout if result.ok else ""
 
 
 def run_as_root(argv: tuple[str, ...], timeout: int = DEFAULT_TIMEOUT) -> ProbeResult:

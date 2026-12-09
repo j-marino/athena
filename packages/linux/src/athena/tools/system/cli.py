@@ -16,6 +16,7 @@ from athena.tools.system.render import lines
 EXAMPLES = """\
 Examples:
 athena system boot                     what took the time on your last boot
+athena system bottlenecks              what's holding your machine back right now
 athena system boot --json              the same, for a script or an AI to read
 athena system boot --save-snapshot f   keep what was read, to compare or share
 athena system boot --from-snapshot f   the answer from a saved snapshot
@@ -65,6 +66,49 @@ def boot(
         for indent, text, style in lines(report):
             console.print(Padding(Text(text, style=style), (0, 0, 0, indent), expand=False))
     raise typer.Exit(report.exit_code)
+
+
+@app.command()
+def bottlenecks(
+    window: Annotated[float, typer.Option("--window", help="Seconds to measure, 1 to 30.")] = 3.0,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+    stable: Annotated[
+        bool, typer.Option("--stable", help="With --json, leave out what differs between runs.")
+    ] = False,
+    save_snapshot: Annotated[
+        Path | None, typer.Option("--save-snapshot", help="Save what was read to this file.")
+    ] = None,
+    from_snapshot: Annotated[
+        Path | None, typer.Option("--from-snapshot", help="Use a saved snapshot, reading nothing.")
+    ] = None,
+) -> None:
+    """What's holding your machine back right now, measured over a few seconds."""
+    from athena.core import practice
+    from athena.domains.system import bottlenecks as checks
+
+    try:
+        if from_snapshot:
+            raw = json.loads(from_snapshot.expanduser().read_text(encoding="utf-8"))
+            snapshot = checks.check_snapshot(raw)
+        else:
+            snapshot = checks.collect(window)
+    except (OSError, ValueError, checks.BadSnapshot) as exc:
+        message = f"Couldn't read the snapshot: {exc}"
+        if as_json:
+            typer.echo(
+                json.dumps({"schema": contract.SCHEMA, "status": "error", "errors": [message]})
+            )
+        else:
+            err_console.print(Text(message, style="red"))
+        raise typer.Exit(contract.EXIT_FAILED) from exc
+    if save_snapshot:
+        save_snapshot.expanduser().write_text(json.dumps(snapshot, indent=1), encoding="utf-8")
+    report = practice.added_to(checks.report(snapshot, __version__))
+    if as_json:
+        typer.echo(report.to_json(stable))
+        return
+    for indent, text, style in lines(report):
+        console.print(Padding(Text(text, style=style), (0, 0, 0, indent), expand=False))
 
 
 def _load(path: Path) -> dict:

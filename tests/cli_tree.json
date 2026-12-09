@@ -25,6 +25,15 @@
  "assist uninstall": [
   "shell"
  ],
+ "cmd": [],
+ "cmd check": [
+  "--json",
+  "command"
+ ],
+ "cmd explain": [
+  "--json",
+  "command"
+ ],
  "collect": [
   "--forget",
   "--print"
@@ -342,6 +351,13 @@
   "--json",
   "--save-snapshot",
   "--stable"
+ ],
+ "system bottlenecks": [
+  "--from-snapshot",
+  "--json",
+  "--save-snapshot",
+  "--stable",
+  "--window"
  ],
  "tips": [
   "--all"

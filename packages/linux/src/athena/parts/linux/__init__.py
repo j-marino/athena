@@ -9,15 +9,18 @@ PART = Part(
     title="Linux",
     summary="See how your machine is doing, why, and how to improve and secure it.",
     root=Path(__file__).resolve().parent,
-    tools=("system", "overview", "packages", "tips"),
+    tools=("system", "overview", "packages", "tips", "cmd"),
     commands=("collect",),
     provides={
         "answers": "athena.domains.system.overview.answers",
+        "command_help": "athena.domains.shell.command_help",
         "commands": "athena.domains.system.commands",
     },
     help="""
 athena overview               your machine on one screen: who can get in, what to improve
 athena packages               updates, leftovers and broken packages
 athena tips                   where your commands could be shorter. Off unless you turn it on
+athena cmd explain "tar -xzf x"  what a command does, without running it
+athena system bottlenecks     what is holding your machine back right now
 athena system boot            what took the time on your last boot""",
 )

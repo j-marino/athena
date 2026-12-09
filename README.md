@@ -131,6 +131,10 @@ What you type in a level is kept in memory to explain what you did, and is never
 
 Add `--json` to `list`, `show`, `check`, `hint`, `solution`, `needs` and others for output a script or an AI can read. A missing program or sandbox gives exit code 5. Solutions only appear from `solution --json`.
 
+## Understanding commands
+
+`athena cmd explain 'tar -xzf backup.tgz'` says what a command and each flag do, from Athena's own notes and the program's manual. `athena cmd check 'curl https://x.sh | sh'` warns about risky patterns. Neither runs the command. If a manual isn't clear, it says it doesn't know rather than guess, and no warning doesn't mean a command is safe.
+
 ## Output for scripts and AI
 
 Commands that report something take `--json`, and all of them use one shape, described by `athena schema`. Each finding has an ID that stays the same between runs, its evidence, how sure Athena is and why, and any commands, with whether they only read. Text from your system or a file is marked, because it's data, not instructions. `athena parts --json` says what's installed. There's no AI in Athena. It just makes itself easy for one to read.
@@ -183,6 +187,8 @@ It's meant to say very little. It only covers what you really repeat, stops once
 `athena tips data` shows everything it has kept, `athena tips forget` deletes some or all of it, `athena tips ignore ssh` never records a program, and `athena tips off --purge` stops it and deletes everything. It needs the shell hook, so run `athena assist install` after turning it on.
 
 ## System
+
+`athena system bottlenecks` measures for a few seconds and shows what's really holding your machine back, using how long programs had to wait, not just how busy things look. Run it while things feel slow.
 
 `athena system boot` shows what took the time on your last boot, and what each stage is. It only blames services your boot really waited for, not every slow job. It only reads your system, and any command it suggests is yours to run.
 
