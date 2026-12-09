@@ -7,7 +7,6 @@ only might be the cause, it says so and is marked low confidence. Every command 
 copy. None of them can be run from the assistant, since they need your files, root or the network.
 """
 
-import difflib
 import os
 import re
 import stat
@@ -56,8 +55,8 @@ def _not_found(program: str) -> list[Suggestion]:
             _offer(
                 f"Did you mean {close}?",
                 close,
-                f"There's no {program} command here, but {close} is installed and its name is "
-                "very close. Check the spelling, then run it again.",
+                f"There's no {program} command here, but {close} is installed: the same letters "
+                "with two swapped. Check the spelling, then run it again.",
             )
         )
     machine = distro.current()
@@ -77,7 +76,13 @@ def _not_found(program: str) -> list[Suggestion]:
 
 
 def _close_command(program: str) -> str:
-    """An installed command whose name is one typing slip away, like git for gti."""
+    """An installed command that's the same name with two letters swapped, like git for gti.
+
+    Only swaps count. A letter more or less is often a different program that just isn't
+    installed, like htop and top, so suggesting it would be wrong.
+    """
+    if len(program) < 3:
+        return ""
     names: set[str] = set()
     for folder in os.environ.get("PATH", "").split(os.pathsep):
         try:
@@ -88,10 +93,11 @@ def _close_command(program: str) -> str:
                         break
         except OSError:
             continue
-    if len(program) < 3:
-        return ""
-    matches = difflib.get_close_matches(program, names, n=1, cutoff=0.8)
-    return matches[0] if matches and matches[0] != program else ""
+    for index in range(len(program) - 1):
+        swapped = program[:index] + program[index + 1] + program[index] + program[index + 2 :]
+        if swapped != program and swapped in names:
+            return swapped
+    return ""
 
 
 def _program_file(command: Command, word: str) -> Path | None:
@@ -217,7 +223,8 @@ def _permissions(command: Command, words: list[str]) -> list[Suggestion]:
                 " It's a system file, so it's meant to need root. If you trust what you ran, run "
                 "it again with sudo in front."
             )
-        return [_offer(f"You can't {'open' if folder else 'read'} {path.name}", _ls(shown), why)]
+        named = str(path) if len(str(path)) <= 40 else path.name
+        return [_offer(f"You can't {'open' if folder else 'read'} {named}", _ls(shown), why)]
     return []
 
 
@@ -400,7 +407,9 @@ def _tar(command: Command, words: list[str]) -> list[Suggestion]:
     if not (reading or creating):
         return []
     if not named:
-        example = "tar -xf archive.tar.gz" if reading else "tar -czf archive.tar.gz FOLDER"
+        given = [w for w in words[2:] if not w.startswith("-")]
+        name = _q(given[0]) if given and reading else "archive.tar.gz"
+        example = f"tar -xf {name}" if reading else "tar -czf archive.tar.gz FOLDER"
         return [
             _offer(
                 "Tell tar which file to use, with -f",
