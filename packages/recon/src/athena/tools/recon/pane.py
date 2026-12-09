@@ -24,7 +24,7 @@ from athena.tui.pane import ToolPane
 
 STATUS = (
     "F5 checks again. Enter on a card shows only its findings. "
-    "u: found a USB stick. p: public lookup."
+    "u: found a USB stick. p: public lookup (asks stat.ripe.net, after you say yes)."
 )
 
 
