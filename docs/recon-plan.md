@@ -487,7 +487,7 @@ The sysfs root is a parameter (`SYS_ROOT`, default `/sys`), so tests can point i
 
 Added to `safety/probe.py`'s `ALLOWED`, each fixed:
 
-```python
+```text
 ("ss", "-H", "-tunae"),
 ("ss", "-H", "-tunap"),
 ("ip", "-j", "-6", "route", "show", "default"),
