@@ -383,6 +383,14 @@
   "--stable",
   "--watch"
  ],
+ "recon map": [
+  "--ascii",
+  "--json",
+  "--names",
+  "--scan",
+  "--yes",
+  "-y"
+ ],
  "recon network": [],
  "recon network devices": [
   "--json"
