@@ -17,7 +17,7 @@ def _pane():
 
 TOOL = Tool(
     name="overview",
-    title="Overview",
+    title="Machine overview",
     description="See what this machine is, who can get in, and what's worth improving.",
     cli=_cli,
     pane=_pane,

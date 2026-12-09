@@ -1,4 +1,4 @@
-"""The Ask page."""
+"""The ask tool's page, called Ask a question in the sidebar."""
 
 from textual import on, work
 from textual.app import ComposeResult

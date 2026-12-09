@@ -1,4 +1,4 @@
-"""The System page."""
+"""The system tool's page, called Boot time in the sidebar."""
 
 from textual import work
 from textual.app import ComposeResult

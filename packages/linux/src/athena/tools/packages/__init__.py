@@ -11,7 +11,7 @@ def _cli():
 
 TOOL = Tool(
     name="packages",
-    title="Packages",
+    title="Package health",
     description="See updates, leftovers and broken packages. It changes nothing.",
     cli=_cli,
 )

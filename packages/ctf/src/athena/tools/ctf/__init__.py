@@ -23,7 +23,7 @@ def _suggest(text):
 
 TOOL = Tool(
     name="ctf",
-    title="CTF",
+    title="Analyze challenge",
     description="Analyse challenge files for flags, clues and what to try next.",
     cli=_cli,
     pane=_pane,

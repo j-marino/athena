@@ -11,7 +11,7 @@ def _cli():
 
 TOOL = Tool(
     name="tips",
-    title="Tips",
+    title="Shell tips",
     description="See where your own commands could be shorter. Off unless you turn it on.",
     cli=_cli,
 )
