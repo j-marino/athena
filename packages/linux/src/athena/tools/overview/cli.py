@@ -6,14 +6,13 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
-from rich.padding import Padding
 from rich.text import Text
 
 from athena import __version__, contract
 from athena.core import practice
 from athena.core.sanitize import sanitize
 from athena.domains.system.overview import collect, rules
-from athena.domains.system.overview.render import lines
+from athena.domains.system.overview.render import renderables
 
 EXAMPLES = """\
 Examples:
@@ -23,6 +22,7 @@ athena overview network             the network you're on, and reasons to be car
 athena overview activity            has anyone tried something against this machine
 athena overview watch               warn about new attempts while it runs
 athena overview --details           every explanation and command
+athena overview --brief             only what needs attention, or couldn't be checked
 athena overview --json              the same, for a script or an AI to read
 athena overview trust add NAME      say you trust a Wi-Fi network
 
@@ -38,6 +38,12 @@ StableOption = Annotated[
     bool, typer.Option("--stable", help="With --json, leave out what differs between runs.")
 ]
 DetailsOption = Annotated[bool, typer.Option("--details", help="Every explanation and command.")]
+BriefOption = Annotated[
+    bool,
+    typer.Option(
+        "--brief", help="Only what needs attention. What couldn't be checked still shows."
+    ),
+]
 SaveOption = Annotated[
     Path | None, typer.Option("--save-snapshot", help="Save what was read to this file.")
 ]
@@ -46,7 +52,7 @@ FromOption = Annotated[
 ]
 
 
-def _show(sections, as_json, stable, details, save_snapshot, from_snapshot) -> None:
+def _show(sections, as_json, stable, details, save_snapshot, from_snapshot, brief=False) -> None:
     try:
         if from_snapshot:
             raw = json.loads(from_snapshot.expanduser().read_text(encoding="utf-8"))
@@ -70,8 +76,8 @@ def _show(sections, as_json, stable, details, save_snapshot, from_snapshot) -> N
     if as_json:
         typer.echo(report.to_json(stable))
         return
-    for indent, text, style in lines(report, details):
-        console.print(Padding(Text(text, style=style), (0, 0, 0, indent), expand=False))
+    for part in renderables(report, details, brief):
+        console.print(part)
 
 
 @app.callback()
@@ -80,12 +86,13 @@ def main(
     as_json: JsonOption = False,
     stable: StableOption = False,
     details: DetailsOption = False,
+    brief: BriefOption = False,
     save_snapshot: SaveOption = None,
     from_snapshot: FromOption = None,
 ) -> None:
     """See what this machine is, who can get in, and what's worth improving. It changes nothing."""
     if ctx.invoked_subcommand is None:
-        _show((), as_json, stable, details, save_snapshot, from_snapshot)
+        _show((), as_json, stable, details, save_snapshot, from_snapshot, brief)
 
 
 def _add_section(name: str, title: str) -> None:
@@ -93,9 +100,10 @@ def _add_section(name: str, title: str) -> None:
         as_json: JsonOption = False,
         stable: StableOption = False,
         details: DetailsOption = True,
+        brief: BriefOption = False,
         from_snapshot: FromOption = None,
     ) -> None:
-        _show((name,), as_json, stable, details, None, from_snapshot)
+        _show((name,), as_json, stable, details, None, from_snapshot, brief)
 
     show_section.__doc__ = f"{title}: just this part of the overview."
     app.command(name)(show_section)

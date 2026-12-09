@@ -692,12 +692,14 @@ async def test_the_page_shows_the_overview_without_freezing(monkeypatch):
     monkeypatch.setattr(collect, "collect", snapshot)
     app = AthenaApp(Discovery(tools=[TOOL]))
     async with app.run_test(size=(120, 40)) as pilot:
-        output = app.query_one("#overview-output", Static)
+        app.query_one("#overview-output", Static)
         for _ in range(40):
-            if "SSH" in str(output.content):
-                break
             await pilot.pause(0.1)
-        assert "SSH server" in str(output.content) and "Not checked" in str(output.content)
+            shown = "\n".join(strip.text for strip in app.screen._compositor.render_strips())
+            if "SSH server" in shown:
+                break
+        # What couldn't be checked is said in words, never as an internal id.
+        assert "SSH server" in shown and "Not checked, because it needs root" in shown
 
 
 def test_a_radio_with_no_service_is_described_plainly():
@@ -731,3 +733,174 @@ def test_trimming_is_only_mentioned_for_ssds_with_it_off():
 def test_many_kernels_are_noted():
     kernels = "".join(f"kernel-7.0.{n} Mon\n" for n in range(5))
     assert by_rule(snapshot(kernels=kernels))["improve.old_kernels"].severity == "info"
+
+
+# ---- How the overview looks to a person
+
+
+def made(*findings, checks=()):
+    from athena.contract import Report
+
+    return Report("overview", "all", "ok", {}, (), tuple(checks), tuple(findings))
+
+
+def finding(rule, severity, title, detail="What it means, and what to try."):
+    from athena.contract import Finding
+
+    return Finding(rule, title, "system", severity, "certain", "Read.", title, detail)
+
+
+def layout(report, **options):
+    from athena.domains.system.overview.render import text
+
+    return text(report, **options)
+
+
+def test_the_summary_counts_what_needs_doing():
+    from athena.contract import Check
+
+    report = made(
+        finding("ssh.a", "high", "Very bad"),
+        finding("ssh.b", "medium", "Bad"),
+        finding("sec.c", "medium", "Also bad"),
+        finding("sec.d", "low", "Worth knowing"),
+        finding("sec.e", "info", "Fine one"),
+        finding("sec.f", "info", "Fine two"),
+        finding("bt.on", "info", "Bluetooth isn't switched off"),
+        checks=[
+            Check("bluetooth.devices", "failed", "timeout"),
+            Check("ssh.settings", "skipped", "needs_root"),
+        ],
+    )
+    first = layout(report, width=120).splitlines()[0]
+    assert first == (
+        "This machine: 3 things to fix (1 urgent), 1 worth knowing, 2 fine, 2 couldn't check."
+    )
+
+
+def test_within_a_section_the_worst_comes_first_and_fine_comes_last():
+    from athena.contract import Check
+
+    report = made(
+        finding("ssh.fine", "info", "All good here"),
+        finding("ssh.low", "low", "Small thing"),
+        finding("ssh.high", "high", "Big thing"),
+        finding("ssh.medium", "medium", "Middle thing"),
+        checks=[Check("ssh.settings", "skipped", "needs_root")],
+    )
+    rows = [
+        line for line in layout(report).splitlines() if line.startswith("  ") and line[2] != " "
+    ]
+    assert [row.split()[0] for row in rows] == ["URGENT", "FIX", "NOTE", "UNKNOWN", "OK"]
+    assert "Big thing" in rows[0] and "All good here" in rows[-1]
+
+
+def test_details_wrap_under_their_title_at_80_columns():
+    long = "This sentence is long enough to wrap more than once at eighty columns. " * 4
+    printed = layout(made(finding("sec.x", "medium", "Something to fix", long)), width=80)
+    lines = printed.splitlines()
+    assert all(len(line) <= 80 and line == line.rstrip() for line in lines)
+    start = next(n for n, line in enumerate(lines) if "Something to fix" in line)
+    body = lines[start + 1 : start + 6]
+    # Every line of the explanation starts in the same column as the title, after the status word.
+    column = lines[start].index("Something")
+    assert column == 11 and len(body) == 5
+    assert all(line[:column].isspace() and not line[column].isspace() for line in body)
+    assert " ".join(line.strip() for line in body) == long.strip()
+
+
+def test_piped_and_no_color_output_is_plain_ascii_and_keeps_its_words(tmp_path):
+    from io import StringIO
+
+    from rich.console import Console
+
+    from athena.domains.system.overview.render import renderables
+
+    file = tmp_path / "s.json"
+    file.write_text(json.dumps(snapshot()))
+    result = runner.invoke(build_app(discover()), ["overview", "--from-snapshot", str(file)])
+    assert result.exit_code == 0 and "\x1b" not in result.stdout
+    assert result.stdout.isascii(), "piped output must be plain ASCII"
+    assert "== SSH " in result.stdout and "FIX      The SSH server is running" in result.stdout
+    report = found(snapshot())
+    out = StringIO()
+    console = Console(file=out, force_terminal=True, no_color=True, width=80)
+    for part in renderables(report):
+        console.print(part)
+    assert out.getvalue().isascii() and "FIX" in out.getvalue()
+    out = StringIO()
+    console = Console(file=out, force_terminal=True, color_system="standard", width=80)
+    for part in renderables(report):
+        console.print(part)
+    assert "\x1b[" in out.getvalue() and "──" in out.getvalue(), "a colour terminal gets colour"
+
+
+def test_what_could_not_be_checked_is_plain_english_and_joins_its_finding():
+    printed = layout(found(fail(snapshot(), "bluetooth", "timeout"), ("bluetooth",)))
+    assert "bluetooth.devices" not in printed and "Not checked:" not in printed
+    lines = printed.splitlines()
+    title = next(n for n, line in enumerate(lines) if "Bluetooth isn't switched off" in line)
+    assert lines[title].split()[0] == "UNKNOWN", "a finding Athena couldn't finish is never OK"
+    rest = " ".join(lines[title : title + 6])
+    assert "Couldn't check what's connected over Bluetooth, because it took too long." in " ".join(
+        rest.split()
+    )
+    assert "1 couldn't check" in lines[0] and "fine" not in lines[0]
+
+
+def test_a_check_athena_has_no_name_for_never_shows_its_id():
+    from athena.contract import Check
+
+    printed = layout(made(checks=[Check("health.new_thing", "failed", "made_up_reason")]))
+    assert "new_thing" not in printed and "made_up_reason" not in printed
+    assert "UNKNOWN  One of the checks in this section" in printed
+
+
+def test_brief_shows_only_what_needs_attention_but_never_hides_what_was_not_checked(tmp_path):
+    file = tmp_path / "s.json"
+    file.write_text(json.dumps(snapshot()))
+    result = runner.invoke(
+        build_app(discover()), ["overview", "--brief", "--from-snapshot", str(file)]
+    )
+    printed = result.stdout
+    assert result.exit_code == 0
+    assert "FIX      The SSH server is running" in printed
+    assert "UNKNOWN  How the SSH server is set up" in printed
+    assert not any(line.startswith("  OK ") for line in printed.splitlines())
+    assert "The firewall is on" not in printed
+    assert "fine items aren't shown" in printed
+    assert printed.splitlines()[0] == layout(found(snapshot())).splitlines()[0]
+
+
+def test_the_json_is_the_same_whatever_the_layout(tmp_path):
+    file = tmp_path / "s.json"
+    file.write_text(json.dumps(snapshot()))
+    app = build_app(discover())
+    plain = runner.invoke(app, ["overview", "--json", "--stable", "--from-snapshot", str(file)])
+    brief = runner.invoke(
+        app, ["overview", "--json", "--stable", "--brief", "--from-snapshot", str(file)]
+    )
+    assert plain.exit_code == 0 and plain.stdout == brief.stdout
+    assert json.loads(plain.stdout)["schema"] == "athena.report/1"
+
+
+async def test_the_page_folds_away_what_is_fine(monkeypatch):
+    from textual.widgets import Collapsible
+
+    from athena.core.registry import Discovery
+    from athena.tools.overview import TOOL
+    from athena.tui.app import AthenaApp
+
+    monkeypatch.setattr(collect, "collect", lambda: snapshot())
+    app = AthenaApp(Discovery(tools=[TOOL]))
+    async with app.run_test(size=(120, 50)) as pilot:
+        for _ in range(50):
+            await pilot.pause(0.1)
+            if app.query(Collapsible):
+                break
+        shown = "\n".join(strip.text for strip in app.screen._compositor.render_strips())
+        assert "This machine:" in shown and "── SSH " in shown
+        assert "FIX      The SSH server is running and reachable" in shown
+        folds = list(app.query(Collapsible))
+        assert folds and all(fold.collapsed for fold in folds)
+        assert "The firewall is on" not in shown

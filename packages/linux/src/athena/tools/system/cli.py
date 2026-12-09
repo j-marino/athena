@@ -6,12 +6,11 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
-from rich.padding import Padding
 from rich.text import Text
 
 from athena import __version__, contract
 from athena.domains.system import boot as boot_checks
-from athena.tools.system.render import lines
+from athena.tools.system.render import renderables
 
 EXAMPLES = """\
 Examples:
@@ -63,8 +62,8 @@ def boot(
     if as_json:
         typer.echo(report.to_json(stable))
     else:
-        for indent, text, style in lines(report):
-            console.print(Padding(Text(text, style=style), (0, 0, 0, indent), expand=False))
+        for part in renderables(report):
+            console.print(part)
     raise typer.Exit(report.exit_code)
 
 
@@ -107,8 +106,8 @@ def bottlenecks(
     if as_json:
         typer.echo(report.to_json(stable))
         return
-    for indent, text, style in lines(report):
-        console.print(Padding(Text(text, style=style), (0, 0, 0, indent), expand=False))
+    for part in renderables(report):
+        console.print(part)
 
 
 def _load(path: Path) -> dict:
