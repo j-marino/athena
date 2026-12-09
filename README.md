@@ -62,6 +62,7 @@ Flags ────────────────────────�
 | **OSINT** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
 | **Screen** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
 | **Games** | Teaches git by fixing real problems with the real program, in a sandbox | `athena games play git` |
+| **Ask** | Plain-English questions, matched to written answers, without AI | `athena ask "is this wifi safe"` |
 | **Overview** | Your machine on one screen: who can get in, and what to improve. It only reads | `athena overview` |
 | **System** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
 
@@ -105,6 +106,17 @@ athena collect --forget          # deletes it
 ```
 
 `collect` runs a fixed list of read-only commands. It never keeps password hashes (only the names of accounts with an empty password), never reads private keys, and changes nothing. After 30 days what it saved is ignored. `athena collect --print` shows what it gathered without saving. Everything else in Athena refuses to run as root.
+
+## Asking questions
+
+```sh
+athena ask "who can ssh into my laptop"
+athena ask "is this wifi safe"
+athena ask "why is my computer slow"
+athena ask "what does tar -x do"
+```
+
+**There's no AI in this,** and nothing leaves your machine. Your question is matched against a written list, the way a search engine would, and the answer comes from the same read-only checks as `athena overview`, so it's always about your machine as it is now. It doesn't understand language, so it will miss some phrasings. It always shows which question it's answering, and when it isn't sure it asks, rather than guessing. Add `--json` to read the result from a script.
 
 ## System
 

@@ -11,7 +11,10 @@ PART = Part(
     root=Path(__file__).resolve().parent,
     tools=("system", "overview"),
     commands=("collect",),
-    provides={"commands": "athena.domains.system.commands"},
+    provides={
+        "answers": "athena.domains.system.overview.answers",
+        "commands": "athena.domains.system.commands",
+    },
     help="""
 athena overview               your machine on one screen: who can get in, what to improve
 athena system boot            what took the time on your last boot""",

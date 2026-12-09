@@ -143,7 +143,7 @@ from athena.tui.app import AthenaApp
 
 assert parts.installed().parts == []
 found = discover()
-assert sorted(tool.name for tool in found.tools) == ["recipes"], found.tools
+assert sorted(tool.name for tool in found.tools) == ["ask", "recipes"], found.tools
 app = build_app(found)
 runner = CliRunner()
 result = runner.invoke(app, ["parts"])

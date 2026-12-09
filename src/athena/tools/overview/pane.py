@@ -7,7 +7,7 @@ from textual.widgets import Static
 
 from athena import __version__
 from athena.domains.system.overview import collect, rules
-from athena.tools.overview.render import lines
+from athena.domains.system.overview.render import lines
 from athena.tui.pane import ToolPane
 
 

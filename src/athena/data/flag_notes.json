@@ -40,6 +40,25 @@
     "-sC": "run the default scripts",
     "-sV": "work out service versions"
   }},
+  "rm": {"clusters": true, "flags": {
+    "-r": "go into folders, and remove them too",
+    "-f": "don't ask, and ignore missing files",
+    "-i": "ask before each one"
+  }},
+  "ls": {"clusters": true, "flags": {
+    "-l": "long form, with permissions, owner and size",
+    "-a": "include hidden files",
+    "-h": "sizes people can read, like 4.0K",
+    "-t": "newest first"
+  }},
+  "chmod": {"flags": {
+    "-R": "also everything inside folders"
+  }},
+  "cp": {"clusters": true, "flags": {
+    "-r": "copy folders and what's in them",
+    "-a": "keep permissions and dates too",
+    "-i": "ask before overwriting"
+  }},
   "unzip": {"flags": {
     "-l": "list the contents, without extracting"
   }},
