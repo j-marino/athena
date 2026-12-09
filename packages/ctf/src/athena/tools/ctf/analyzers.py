@@ -38,11 +38,15 @@ class FileContext:
     kind: str
     language: str | None = None
 
-    def clue(self, category: str, title: str, detail: str = "", *commands: str) -> Finding:
-        return Finding(self.relative, "clue", category, title, detail, commands)
+    def clue(
+        self, category: str, title: str, detail: str = "", *commands: str, rule: str = ""
+    ) -> Finding:
+        return Finding(self.relative, "clue", category, title, detail, commands, rule=rule)
 
-    def tip(self, category: str, title: str, detail: str = "", *commands: str) -> Finding:
-        return Finding(self.relative, "tip", category, title, detail, commands)
+    def tip(
+        self, category: str, title: str, detail: str = "", *commands: str, rule: str = ""
+    ) -> Finding:
+        return Finding(self.relative, "tip", category, title, detail, commands, rule=rule)
 
     def command(self, template: str) -> str:
         return template.format(file=sanitize(shlex.quote(self.absolute)))
@@ -76,6 +80,7 @@ def embedded_data(ctx: FileContext) -> list[Finding]:
                     "Another file's signature appears inside this one. Extract it with care.",
                     ctx.command("binwalk {file}"),
                     ctx.command(f"dd if={{file}} bs=1 skip={offset} of=carved.bin"),
+                    rule="ctf.file.embedded",
                 )
             )
     return results
@@ -264,6 +269,7 @@ def _trailing(ctx: FileContext, end: int) -> Finding:
         "Viewers ignore data here, which makes it a classic hiding place.",
         ctx.command(f"dd if={{file}} bs=1 skip={end} of=trailing.bin"),
         ctx.command("binwalk {file}"),
+        rule="ctf.image.trailing_data",
     )
 
 
@@ -377,6 +383,7 @@ def analyze_zip(ctx: FileContext) -> list[Finding]:
                 "Try a wordlist. If you know some of a file's content, also try bkcrack.",
                 ctx.command("zip2john {file} > zip.hash"),
                 "john --wordlist=rockyou.txt zip.hash",
+                rule="ctf.archive.zip_password",
             )
         )
     if comment:
@@ -569,6 +576,7 @@ def analyze_binary(ctx: FileContext) -> list[Finding]:
                 "The data looks random. Look for a key elsewhere, or try XOR if it's short.",
                 ctx.command("binwalk -E {file}"),
                 ctx.command("xxd {file}"),
+                rule="ctf.file.high_entropy",
             )
         ]
     return [

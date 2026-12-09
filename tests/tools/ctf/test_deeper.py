@@ -87,7 +87,7 @@ def test_rsa_with_close_primes_or_a_small_e():
         x for x in range(p + 2, p + 10_000, 2) if all(pow(a, x - 1, x) == 1 for a in (2, 3, 5))
     )
     c = _encrypt(b"flag{fermat_works}", p * q)
-    [(kind, title, detail)] = rsa.analyse(f"n = {p * q}\ne = 65537\nc = {c}")
+    [(kind, title, detail, _rule)] = rsa.analyse(f"n = {p * q}\ne = 65537\nc = {c}")
     assert (kind, title) == ("flag", "flag{fermat_works}") and "Fermat" in detail
     m = int.from_bytes(b"flag{tiny_e}", "big")
     big = _prime(512, rng) * _prime(512, rng)
@@ -96,8 +96,10 @@ def test_rsa_with_close_primes_or_a_small_e():
 
 def test_rsa_that_holds_says_what_was_tried():
     rng = random.Random(3)
-    [(kind, title, detail)] = rsa.analyse(f"n = {_prime(256, rng) * _prime(256, rng)}\ne = 65537")
-    assert kind == "tip" and "factordb" in detail
+    [(kind, title, detail, rule)] = rsa.analyse(
+        f"n = {_prime(256, rng) * _prime(256, rng)}\ne = 65537"
+    )
+    assert kind == "tip" and "factordb" in detail and rule == "ctf.rsa.unbroken"
 
 
 @needs_sandbox
