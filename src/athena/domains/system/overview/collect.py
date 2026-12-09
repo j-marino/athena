@@ -13,6 +13,7 @@ from pathlib import Path
 
 from athena.core import settings
 from athena.domains.system import host as system_host
+from athena.domains.system import packages as package_checks
 from athena.safety import probe
 
 SNAPSHOT_SCHEMA = "athena.overview-snapshot/0"
@@ -226,6 +227,10 @@ def collect() -> dict:
         "host": system_host.describe(),
         "user": _user_name(sources),
         "sources": sources,
+        "packages": {
+            "cache_updated": package_checks.cache_updated(),
+            "sources": package_checks.collect_sources(package_checks.FAST),
+        },
         "files": {name: _read_small(path) for name, path in PROC_FILES.items()},
         "authorized_keys": keys,
         "screen_lock": _read_small(str(home / ".config" / "kscreenlockerrc")),

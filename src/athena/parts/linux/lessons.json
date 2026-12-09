@@ -31,6 +31,10 @@
   "attacks": {
    "title": "Noticing attempts against your machine",
    "text": "Anything reachable from a network gets tried. On the internet, automated guessing against SSH starts within minutes. Most of it is noise, and a good setup shrugs it off.\nWhat matters is whether a try can succeed. Keys instead of passwords mean guessing can't work. A firewall means there's less to try.\nA failed login in the log tells you someone tried. A login that worked after many failures is the one to take seriously.\nBlocking addresses automatically helps with noise, but it can lock you out, and addresses can be forged. So fix the weakness first.\nTry: journalctl -u sshd --since -7d -g Failed, then last -a"
+  },
+  "packages": {
+   "title": "Packages, updates and leftovers",
+   "text": "A package manager like dnf installs programs and whatever they depend on, and keeps them updated from repositories.\nA package no repository provides won't get updates, and that includes security fixes. It's often left behind by an old version of your system.\n'Unneeded' means nothing depends on it, and it wasn't installed on purpose. You could still be using it, so read the list before removing anything.\nTry: dnf repoquery --extras, then dnf history list"
   }
  }
 }

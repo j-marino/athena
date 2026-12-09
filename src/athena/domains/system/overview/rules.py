@@ -11,6 +11,7 @@ from datetime import datetime
 
 from athena import contract
 from athena.contract import Action, Check, Evidence, Finding, Report
+from athena.domains.system import packages as package_checks
 from athena.domains.system.overview import activity as attempts
 
 DOMAIN = "system"
@@ -956,7 +957,19 @@ def updates(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 "Kernel and library updates often need a restart to take effect.",
             )
         )
-    checks.append(Check("updates.packages", "skipped", "not_built_yet"))
+    data = snapshot.get("packages")
+    if isinstance(data, dict) and isinstance(data.get("sources"), dict):
+        found, ran = package_checks.security(
+            {
+                "sources": data["sources"],
+                "cache_updated": data.get("cache_updated", ""),
+                "collected_at": snapshot.get("collected_at", ""),
+            }
+        )
+        findings += found
+        checks += ran
+    else:
+        checks.append(Check("updates.packages", "skipped", "not_asked"))
     return findings, checks
 
 
