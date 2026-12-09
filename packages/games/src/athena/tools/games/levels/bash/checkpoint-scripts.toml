@@ -1,0 +1,254 @@
+format = 1
+id = "bash/checkpoint-scripts"
+revision = 1
+title = "Checkpoint: Make a publish script safe to schedule"
+order = 90
+chapter = "input"
+checkpoint = true
+needs = ["bash", "tar", "gzip", "mktemp"]
+teaches = ["quoting", "|| exit and set -e", "trap", "usage and exit 2"]
+goal = "publish.sh SITE DEST should pack every file of SITE into DEST/site.tar.gz and print published. A wrong call gets a usage line and status 2. A failed step stops it with a non-zero status. It never leaves a temp folder behind."
+brief = """
+publish.sh packs a website folder into an archive, and it's about to run every night with nobody watching. It
+breaks on folder names with spaces, leaves out hidden files like .htaccess, says published even when packing
+failed, and leaves a temp folder in /tmp each time something goes wrong. Called with the wrong arguments, it
+should print a line starting Usage: on stderr and exit 2. Try: ./publish.sh "my site" out. The script is in
+the folder job, and Athena tests it on other folders, from another folder.
+"""
+
+[setup]
+cwd = "job"
+script = '''
+chmod +x job/publish.sh
+mkdir job/out
+'''
+
+[[setup.files]]
+path = "job/publish.sh"
+text = '''
+#!/bin/bash
+# Pack a website folder into DEST/site.tar.gz.
+# Usage: ./publish.sh SITE DEST
+src=$1
+dest=$2
+tmp=$(mktemp -d)
+cp -r $src/* $tmp
+tar -czf $dest/site.tar.gz -C $tmp .
+rm -rf $tmp
+echo "published"
+'''
+
+[[setup.files]]
+path = "job/my site/index.html"
+text = "<h1>Home</h1>\n"
+
+[[setup.files]]
+path = "job/my site/.htaccess"
+text = "Options -Indexes\n"
+
+[[checks]]
+type = "script"
+script = '''
+mkdir -p "/tmp/the site/sub" "/tmp/out dir" /tmp/elsewhere
+echo a > "/tmp/the site/index.html"
+echo b > "/tmp/the site/.htaccess"
+echo c > "/tmp/the site/about us.html"
+echo d > "/tmp/the site/sub/page.html"
+cd /tmp/elsewhere
+out=$(bash /lab/job/publish.sh "/tmp/the site" "/tmp/out dir" 2> /dev/null) || exit 1
+[ "$out" = published ] || exit 1
+tar -tzf "/tmp/out dir/site.tar.gz" | sed 's|^\./||' | grep -v '/$' | grep -v '^$' | LC_ALL=C sort > /tmp/got
+printf '%s\n' .htaccess 'about us.html' index.html sub/page.html | cmp -s - /tmp/got || exit 1
+[ -z "$(find /tmp -mindepth 1 -maxdepth 1 ! -name 'the site' ! -name 'out dir' ! -name elsewhere ! -name got)" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+mkdir -p /tmp/site /tmp/elsewhere
+echo a > /tmp/site/index.html
+cd /tmp/elsewhere
+out=$(bash /lab/job/publish.sh /tmp/site /tmp/no/such/folder 2> /dev/null) && exit 1
+[ -z "$out" ] || exit 1
+[ -z "$(find /tmp -mindepth 1 -maxdepth 1 ! -name site ! -name elsewhere)" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+mkdir -p /tmp/site /tmp/dest
+refused() {
+  out=$(bash /lab/job/publish.sh "$@" 2> /tmp/err)
+  [ "$?" = 2 ] && [ -z "$out" ] && grep -q '^Usage:' /tmp/err
+}
+refused || exit 1
+refused /tmp/site || exit 1
+refused /tmp/site /tmp/dest extra || exit 1
+refused /tmp/missing-site /tmp/dest
+'''
+
+[[feedback]]
+says = "A folder with a space in its name still breaks. Put double quotes around every variable: \"$src\", \"$dest\" and \"$tmp\"."
+when = { type = "script", script = '''
+mkdir -p "/tmp/a site" /tmp/d
+echo a > "/tmp/a site/index.html"
+bash /lab/job/publish.sh "/tmp/a site" /tmp/d > /dev/null 2>&1
+! tar -tzf /tmp/d/site.tar.gz 2> /dev/null | grep -q index.html
+''' }
+
+[[feedback]]
+says = "Hidden files like .htaccess are left out. The pattern * doesn't match names that start with a dot. Copy the folder's contents with \"$src\"/. instead, or have tar read the site folder directly."
+when = { type = "script", script = '''
+mkdir -p /tmp/s /tmp/d
+echo a > /tmp/s/index.html
+echo b > /tmp/s/.htaccess
+bash /lab/job/publish.sh /tmp/s /tmp/d > /dev/null 2>&1 || exit 1
+tar -tzf /tmp/d/site.tar.gz | grep -q index.html && ! tar -tzf /tmp/d/site.tar.gz | grep -q htaccess
+''' }
+
+[[feedback]]
+says = "When packing fails, it still says published, or still exits 0. Stop at the first failed step: || exit after it, or set -e at the top."
+when = { type = "script", script = '''
+mkdir -p /tmp/s
+echo a > /tmp/s/index.html
+out=$(bash /lab/job/publish.sh /tmp/s /tmp/no/such 2> /dev/null)
+status=$?
+[ "$status" = 0 ] || [ -n "$out" ]
+''' }
+
+[[feedback]]
+says = "A temp folder is left in /tmp when something fails. Clean up in one place that always runs: trap 'rm -rf \"$tmp\"' EXIT, straight after mktemp."
+when = { type = "script", script = '''
+mkdir -p /tmp/s
+echo a > /tmp/s/index.html
+bash /lab/job/publish.sh /tmp/s /tmp/no/such > /dev/null 2>&1
+[ -n "$(find /tmp -mindepth 1 -maxdepth 1 ! -name s)" ]
+''' }
+
+[[feedback]]
+says = "Packing works now. A wrong call still doesn't get a usage line on stderr and status 2. Check there are exactly two arguments and that SITE is a folder, before anything else runs."
+when = { type = "script", script = '''
+out=$(bash /lab/job/publish.sh 2> /tmp/err)
+[ "$?" != 2 ] || [ -n "$out" ] || ! grep -q '^Usage:' /tmp/err
+''' }
+
+[hints]
+steps = [
+  "Fix one thing at a time, and test after each: quoting, hidden files, stopping on failure, cleaning up, then checking the arguments. game check says which ones still fail.",
+  "Quote every variable. \"$src\"/. copies hidden files too, where * doesn't. set -e or || exit stops at a failed step. trap '...' EXIT always runs. $# is how many arguments there are, and [ -d \"$1\" ] tests for a folder.",
+  "At the top: usage() { echo \"Usage: $0 SITE DEST\" >&2; exit 2; }, then [ $# -eq 2 ] && [ -d \"$1\" ] || usage, then set -e. After mktemp: trap 'rm -rf \"$tmp\"' EXIT. Then cp -r \"$src\"/. \"$tmp\", and quote the tar line.",
+]
+
+[[solutions]]
+why = "Check the call first, stop on any failure, and let a trap clean up however it ends."
+run = ['''
+cat > publish.sh <<'EOF'
+#!/bin/bash
+usage() {
+  echo "Usage: $0 SITE DEST" >&2
+  exit 2
+}
+[ $# -eq 2 ] && [ -d "$1" ] || usage
+set -e
+src=$1
+dest=$2
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp -r "$src"/. "$tmp"
+tar -czf "$dest/site.tar.gz" -C "$tmp" .
+echo "published"
+EOF
+''']
+
+[[solutions]]
+why = "The temp copy wasn't needed: tar can read the site folder itself, and || exit marks the one step that can fail."
+run = ['''
+cat > publish.sh <<'EOF'
+#!/bin/bash
+if [ $# -ne 2 ] || [ ! -d "$1" ]; then
+  echo "Usage: $0 SITE DEST" >&2
+  exit 2
+fi
+tar -czf "$2/site.tar.gz" -C "$1" . || exit
+echo "published"
+EOF
+''']
+
+[[not_solutions]]
+why = "Quotes and set -e, but the cleanup on the last line is skipped when tar fails."
+run = ['''
+cat > publish.sh <<'EOF'
+#!/bin/bash
+usage() {
+  echo "Usage: $0 SITE DEST" >&2
+  exit 2
+}
+[ $# -eq 2 ] && [ -d "$1" ] || usage
+set -e
+tmp=$(mktemp -d)
+cp -r "$1"/. "$tmp"
+tar -czf "$2/site.tar.gz" -C "$tmp" .
+rm -rf "$tmp"
+echo "published"
+EOF
+''']
+expect_says = "temp folder is left"
+
+[[not_solutions]]
+why = "Everything else is right, but * leaves out hidden files."
+run = ['''
+cat > publish.sh <<'EOF'
+#!/bin/bash
+usage() {
+  echo "Usage: $0 SITE DEST" >&2
+  exit 2
+}
+[ $# -eq 2 ] && [ -d "$1" ] || usage
+set -e
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp -r "$1"/* "$tmp"
+tar -czf "$2/site.tar.gz" -C "$tmp" .
+echo "published"
+EOF
+''']
+expect_says = "Hidden files"
+
+[[not_solutions]]
+why = "It packs well, and still carries on after a failure."
+run = ['''
+cat > publish.sh <<'EOF'
+#!/bin/bash
+usage() {
+  echo "Usage: $0 SITE DEST" >&2
+  exit 2
+}
+[ $# -eq 2 ] && [ -d "$1" ] || usage
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp -r "$1"/. "$tmp"
+tar -czf "$2/site.tar.gz" -C "$tmp" .
+echo "published"
+EOF
+''']
+expect_says = "still says published"
+
+[[not_solutions]]
+why = "The packing is safe, but a wrong call isn't refused."
+run = ['''
+cat > publish.sh <<'EOF'
+#!/bin/bash
+tar -czf "$2/site.tar.gz" -C "$1" . || exit
+echo "published"
+EOF
+''']
+expect_says = "usage line"
+
+[explain]
+what_changed = "The script refuses a wrong call before doing anything, keeps every name whole, packs hidden files too, stops at the first failure, and always removes its temp folder."
+bites = "A script run by a scheduler has no one to read its output. Its exit status is all the scheduler sees, so a script that exits 0 after a failure hides it. Test the failures on purpose, as Athena did here."
+links = [
+  { title = "BashGuide: practices", url = "https://mywiki.wooledge.org/BashGuide/Practices" },
+  { title = "BashFAQ: why set -e doesn't do what you expect", url = "https://mywiki.wooledge.org/BashFAQ/105" },
+  { title = "Greg's wiki: signals and traps", url = "https://mywiki.wooledge.org/SignalTrap" },
+]
