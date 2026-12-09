@@ -28,7 +28,7 @@ Start here. The full plan is `docs/plan.md`, and its progress list at the top is
 
 ## Waiting on the owner's decisions
 
-- **Recon:** decisions 51 to 63 in `docs/recon-plan.md`. Nothing is built.
+- **Recon:** decisions 51 to 63 in `docs/recon-plan.md` are decided. R0, the skeleton, is built on the `recon` branch: see `recon-r0.md`, which also splits R1 to R5 by file.
 - **Agent harness:** decisions 65 to 79 in `docs/agent-harness-plan.md`. The owner decided it comes after recon is built, and that there's no MCP server for now (decision 64 is no, so decision 14 in `docs/plan.md` stands). Nothing is built.
 - **Lab hostname:** the real `/etc/hostname` and `/etc/machine-id` are readable in every lab, because `/etc` is bound read-only (`games.md`). The fix belongs in `core/sandbox.py`. Check first that nothing a level uses needs the real machine id.
 - **Phase 8:** whether man page meanings, which now pass the zero-wrong table, go into the one-line notes.

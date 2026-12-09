@@ -67,6 +67,7 @@ uv tool install '.[all]'
 | `ctf` | CTF, Steg, Decode, Web and Wordlists |
 | `osint` | OSINT, and Links & IPs |
 | `screen` | Screen capture, QR codes and reading text. `.[all,snip]` adds screen snipping |
+| `recon` | What's plugged in, what your machine talks to, and what's around you. Early: see [Recon](#recon) |
 
 ```sh
 uv tool install '.[games]'          # just games
@@ -249,6 +250,20 @@ athena collect --forget          # deletes it
 ```
 
 `collect` runs a fixed list of read-only commands. It never keeps password hashes (only the names of accounts with an empty password), never reads private keys, and changes nothing. After 30 days what it saved is ignored. `athena collect --print` shows what it gathered without saving. Everything else in Athena refuses to run as root.
+
+## Recon
+
+`athena recon` will answer "what's plugged into me, what am I talking to, and what's around me". It has four sections: `usb` (USB devices and ports), `connections` (what your machine talks to), `radio` (Wi-Fi and Bluetooth near you) and `public` (what the internet sees of your connection). The TUI has a Recon dashboard with a card for each.
+
+**Only the skeleton is built so far.** Every section says "isn't built yet" and claims nothing. A section Athena hasn't checked is never reported as fine. Still to come:
+
+- `usb`: what's plugged in, and devices that pretend to be something else, like a "stick" that can type.
+- `usb found` and `usb image`: steps for a USB stick you found, and reading a copy of it in the sandbox, never mounted.
+- `connections`: your connections, grouped by program and by who owns the other end.
+- `radio`: how crowded your Wi-Fi channel is, open networks nearby, and whether your Wi-Fi address is random.
+- `public`: your public address and who owns it.
+
+**Recon only listens.** It reads what your machine already knows: files in `/sys`, and a fixed list of read-only commands like `ss`, `ip` and `nmcli`. It never scans a network, never asks Wi-Fi to rescan, never starts a Bluetooth search, and never needs root. Other people's network names and device addresses are shown on screen at most, and never kept. Only `athena recon public` will contact anything, and only when you run it, naming the service it asks.
 
 ## Asking questions
 
@@ -464,6 +479,7 @@ Athena has no accounts or telemetry, and it doesn't use any AI service.
 
 **Network**
 - CTF, Steg, Decode, Links & IPs and Screen make no network requests of their own, and recipes have no network.
+- Recon sends nothing and transmits nothing on a radio. Its one lookup, `athena recon public`, isn't built yet.
 - The Web tool only contacts hosts in your scope, and only when you start an inspection or discovery. Those sites see your IP address.
 - Learning resources are only links. They open in your browser when you choose one.
 - Wordlists are only downloaded when you ask, from GitHub.

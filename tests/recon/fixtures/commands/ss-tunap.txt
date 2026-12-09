@@ -1,0 +1,78 @@
+udp UNCONN     0      0                                 0.0.0.0:44687                0.0.0.0:*     users:(("kdeconnectd",pid=2781,fd=25))
+udp UNCONN     0      0                                 0.0.0.0:45971                0.0.0.0:*     users:(("kdeconnectd",pid=2781,fd=20))
+udp UNCONN     0      0                                 0.0.0.0:5353                 0.0.0.0:*    
+udp UNCONN     0      0                                 0.0.0.0:5353                 0.0.0.0:*     users:(("kdeconnectd",pid=2781,fd=18))
+udp UNCONN     0      0                                 0.0.0.0:5355                 0.0.0.0:*    
+udp UNCONN     0      0                                 0.0.0.0:54545                0.0.0.0:*     users:(("kdeconnectd",pid=2781,fd=24))
+udp UNCONN     0      0                                 0.0.0.0:38311                0.0.0.0:*     users:(("kdeconnectd",pid=2781,fd=26))
+udp UNCONN     0      0                              127.0.0.54:53                   0.0.0.0:*    
+udp UNCONN     0      0                           127.0.0.53%lo:53                   0.0.0.0:*    
+udp ESTAB      0      0                    192.168.1.159%wlp2s0:68             192.168.1.254:67   
+udp UNCONN     0      0                               127.0.0.1:323                  0.0.0.0:*    
+udp UNCONN     0      0                                       *:1716                       *:*     users:(("kdeconnectd",pid=2781,fd=16))
+udp UNCONN     0      0                                       *:37931                      *:*     users:(("kdeconnectd",pid=2781,fd=21))
+udp UNCONN     0      0                                       *:5353                       *:*     users:(("kdeconnectd",pid=2781,fd=19))
+udp UNCONN     0      0                                    [::]:5353                    [::]:*    
+udp UNCONN     0      0                                    [::]:5355                    [::]:*    
+udp UNCONN     0      0                                       *:54985                      *:*     users:(("kdeconnectd",pid=2781,fd=22))
+udp UNCONN     0      0                                       *:47654                      *:*     users:(("firefox",pid=6372,fd=142))
+udp UNCONN     0      0                                       *:55916                      *:*     users:(("kdeconnectd",pid=2781,fd=23))
+udp UNCONN     0      0                                   [::1]:323                     [::]:*    
+udp UNCONN     0      0      [fe80::5e:1]%wlp2s0:546                     [::]:*    
+tcp LISTEN     0      4096                            127.0.0.1:631                  0.0.0.0:*    
+tcp LISTEN     0      10                                0.0.0.0:27500                0.0.0.0:*    
+tcp LISTEN     0      4096                           127.0.0.54:53                   0.0.0.0:*    
+tcp LISTEN     0      128                               0.0.0.0:33001                0.0.0.0:*    
+tcp LISTEN     0      4096                            127.0.0.1:11434                0.0.0.0:*    
+tcp LISTEN     0      200                             127.0.0.1:5432                 0.0.0.0:*    
+tcp LISTEN     0      511                               0.0.0.0:6379                 0.0.0.0:*    
+tcp LISTEN     0      4096                        127.0.0.53%lo:53                   0.0.0.0:*    
+tcp LISTEN     0      4096                              0.0.0.0:5355                 0.0.0.0:*    
+tcp TIME-WAIT  0      0                               127.0.0.1:44023              127.0.0.1:57224
+tcp TIME-WAIT  0      0                               127.0.0.1:45039              127.0.0.1:41148
+tcp TIME-WAIT  0      0                               127.0.0.1:38309              127.0.0.1:58916
+tcp TIME-WAIT  0      0                               127.0.0.1:39131              127.0.0.1:37072
+tcp ESTAB      0      0                           192.168.1.159:41510          203.0.113.1:443   users:(("claude",pid=9957,fd=10))
+tcp TIME-WAIT  0      0                               127.0.0.1:38309              127.0.0.1:58938
+tcp TIME-WAIT  0      0                               127.0.0.1:38309              127.0.0.1:58970
+tcp ESTAB      0      0                           192.168.1.159:51382          203.0.113.1:443   users:(("claude",pid=9957,fd=16))
+tcp ESTAB      0      0                           192.168.1.159:52664          203.0.113.1:443   users:(("claude",pid=9957,fd=18))
+tcp TIME-WAIT  0      0                               127.0.0.1:58926              127.0.0.1:38309
+tcp TIME-WAIT  0      0                               127.0.0.1:39131              127.0.0.1:37054
+tcp TIME-WAIT  0      0                               127.0.0.1:34597              127.0.0.1:51130
+tcp ESTAB      0      0                           192.168.1.159:36928          203.0.113.2:443   users:(("firefox",pid=6372,fd=146))
+tcp TIME-WAIT  0      0                               127.0.0.1:34597              127.0.0.1:51150
+tcp TIME-WAIT  0      0                               127.0.0.1:41142              127.0.0.1:45039
+tcp TIME-WAIT  0      0                               127.0.0.1:41144              127.0.0.1:45039
+tcp TIME-WAIT  0      0                               127.0.0.1:41152              127.0.0.1:45039
+tcp TIME-WAIT  0      0                               127.0.0.1:38309              127.0.0.1:58944
+tcp ESTAB      0      0                           192.168.1.159:34114          203.0.113.3:443   users:(("firefox",pid=6372,fd=99))
+tcp TIME-WAIT  0      0                               127.0.0.1:38309              127.0.0.1:58960
+tcp TIME-WAIT  0      0                               127.0.0.1:57162              127.0.0.1:44023
+tcp TIME-WAIT  0      0                               127.0.0.1:57176              127.0.0.1:44023
+tcp TIME-WAIT  0      0                               127.0.0.1:57180              127.0.0.1:44023
+tcp TIME-WAIT  0      0                               127.0.0.1:57208              127.0.0.1:44023
+tcp TIME-WAIT  0      0                               127.0.0.1:57216              127.0.0.1:44023
+tcp TIME-WAIT  0      0                               127.0.0.1:45039              127.0.0.1:41158
+tcp TIME-WAIT  0      0                               127.0.0.1:44023              127.0.0.1:57192
+tcp TIME-WAIT  0      0                               127.0.0.1:34597              127.0.0.1:51122
+tcp TIME-WAIT  0      0                               127.0.0.1:34597              127.0.0.1:51136
+tcp TIME-WAIT  0      0                               127.0.0.1:51112              127.0.0.1:34597
+tcp TIME-WAIT  0      0                               127.0.0.1:39131              127.0.0.1:37062
+tcp TIME-WAIT  0      0                               127.0.0.1:39131              127.0.0.1:37100
+tcp TIME-WAIT  0      0                               127.0.0.1:45039              127.0.0.1:41150
+tcp TIME-WAIT  0      0                               127.0.0.1:34597              127.0.0.1:51152
+tcp TIME-WAIT  0      0                               127.0.0.1:39131              127.0.0.1:37096
+tcp TIME-WAIT  0      0                               127.0.0.1:38309              127.0.0.1:58942
+tcp TIME-WAIT  0      0                               127.0.0.1:39131              127.0.0.1:37080
+tcp LISTEN     0      200                                 [::1]:5432                    [::]:*    
+tcp LISTEN     0      50                                      *:1716                       *:*     users:(("kdeconnectd",pid=2781,fd=17))
+tcp LISTEN     0      128                                  [::]:33001                   [::]:*    
+tcp LISTEN     0      511                                  [::]:6379                    [::]:*    
+tcp LISTEN     0      4096                                 [::]:5355                    [::]:*    
+tcp LISTEN     0      4096                                [::1]:631                     [::]:*    
+tcp CLOSE-WAIT 1      0                                   [::1]:34386                  [::1]:631   users:(("kded6",pid=2241,fd=33))
+tcp CLOSE-WAIT 1      0                                   [::1]:34656                  [::1]:631   users:(("plasmashell",pid=2269,fd=34))
+tcp ESTAB      0      0              [2001:db8:0:1::4dc]:45752   [2001:db8:ff00::1]:443   users:(("claude",pid=9957,fd=9))
+tcp ESTAB      0      0              [2001:db8:0:1::4dc]:54194 [2001:db8:ff01::2]:443   users:(("firefox",pid=6372,fd=92))
+tcp ESTAB      0      0              [2001:db8:0:1::4dc]:45692    [2001:db8:ff02::3]:443   users:(("firefox",pid=6372,fd=152))

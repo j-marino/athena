@@ -1,0 +1,30 @@
+Global
+       Protocols: LLMNR=resolve -mDNS -DNSOverTLS DNSSEC=no/unsupported
+resolv.conf mode: stub
+
+Link 4 (br-82b27e8c386f)
+    Current Scopes: none
+         Protocols: -DefaultRoute LLMNR=resolve -mDNS -DNSOverTLS
+                    DNSSEC=no/unsupported
+     Default Route: no
+
+Link 2 (wlp2s0)
+    Current Scopes: DNS LLMNR/IPv4 LLMNR/IPv6
+         Protocols: +DefaultRoute LLMNR=resolve -mDNS -DNSOverTLS
+                    DNSSEC=no/unsupported
+Current DNS Server: 192.168.1.254
+       DNS Servers: 192.168.1.254 2001:db8:0:1::1
+        DNS Domain: lan
+     Default Route: yes
+
+Link 5 (br-46284858e84e)
+    Current Scopes: none
+         Protocols: -DefaultRoute LLMNR=resolve -mDNS -DNSOverTLS
+                    DNSSEC=no/unsupported
+     Default Route: no
+
+Link 3 (docker0)
+    Current Scopes: none
+         Protocols: -DefaultRoute LLMNR=resolve -mDNS -DNSOverTLS
+                    DNSSEC=no/unsupported
+     Default Route: no

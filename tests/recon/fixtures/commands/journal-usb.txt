@@ -1,0 +1,2 @@
+usb 3-4: new full-speed USB device number 2 using xhci_hcd
+usb 3-4: New USB device found, idVendor=8087, idProduct=0029, bcdDevice= 0.01

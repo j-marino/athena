@@ -1,0 +1,1 @@
+[{"dst":"192.168.1.254","dev":"wlp2s0","lladdr":"00:00:5e:00:53:0a","state":["REACHABLE"]},{"dst":"fe80::5e:2","dev":"wlp2s0","lladdr":"00:00:5e:00:53:0a","router":null,"state":["REACHABLE"]}]

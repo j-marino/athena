@@ -19,11 +19,13 @@ screen = ["athena-screen==0.1.0"]
 linux = ["athena-linux==0.1.0"]
 games = ["athena-games==0.1.0"]
 systems = ["athena-systems==0.1.0"]
+recon = ["athena-recon==0.1.0"]
 all = [
     "athena-ctf==0.1.0",
     "athena-games==0.1.0",
     "athena-linux==0.1.0",
     "athena-osint==0.1.0",
+    "athena-recon==0.1.0",
     "athena-screen==0.1.0",
     "athena-systems==0.1.0",
 ]
@@ -33,6 +35,7 @@ snip = [
     "athena-games==0.1.0",
     "athena-linux==0.1.0",
     "athena-osint==0.1.0",
+    "athena-recon==0.1.0",
     "athena-screen[snip]==0.1.0",
     "athena-systems==0.1.0",
 ]
@@ -46,6 +49,7 @@ dev = [
     "athena-games",
     "athena-linux",
     "athena-osint",
+    "athena-recon",
     "athena-screen",
     "athena-systems",
     "pytest>=8",
@@ -63,6 +67,7 @@ athena-ctf = { workspace = true }
 athena-games = { workspace = true }
 athena-linux = { workspace = true }
 athena-osint = { workspace = true }
+athena-recon = { workspace = true }
 athena-screen = { workspace = true }
 athena-systems = { workspace = true }
 

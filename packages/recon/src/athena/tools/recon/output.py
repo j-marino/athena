@@ -1,0 +1,73 @@
+"""What every recon command shares: its options, and printing a report as text or JSON.
+
+Section CLI files (`cli_usb.py`, `cli_connections.py` and so on) call `show`, so each prints the
+same way, and none needs to edit another's file.
+"""
+
+import json
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from rich.text import Text
+
+from athena import __version__, contract
+from athena.domains.recon import render, report
+
+console = Console()
+err_console = Console(stderr=True)
+JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
+StableOption = Annotated[
+    bool, typer.Option("--stable", help="With --json, leave out what differs between runs.")
+]
+SaveOption = Annotated[
+    Path | None, typer.Option("--save-snapshot", help="Save what was read to this file.")
+]
+FromOption = Annotated[
+    Path | None, typer.Option("--from-snapshot", help="Use a saved snapshot, reading nothing.")
+]
+
+
+def fail(message: str, as_json: bool, code: int = contract.EXIT_FAILED) -> None:
+    if as_json:
+        typer.echo(json.dumps({"schema": contract.SCHEMA, "status": "error", "errors": [message]}))
+    else:
+        err_console.print(Text(message, style="red"))
+    raise typer.Exit(code)
+
+
+def show(
+    chosen: tuple[str, ...],
+    command: str,
+    as_json: bool = False,
+    stable: bool = False,
+    save_snapshot: Path | None = None,
+    from_snapshot: Path | None = None,
+    options: dict[str, dict] | None = None,
+) -> None:
+    """Read (or load) the chosen sections, judge them, and print the report."""
+    try:
+        if from_snapshot:
+            raw = json.loads(from_snapshot.expanduser().read_text(encoding="utf-8"))
+            snapshot = report.check_snapshot(raw)
+            snapshot = {
+                **snapshot,
+                "sections": {
+                    name: data for name, data in snapshot["sections"].items() if name in chosen
+                },
+            }
+        else:
+            snapshot = report.collect(chosen, options)
+    except (OSError, ValueError) as exc:
+        fail(f"Couldn't read the snapshot: {exc}", as_json)
+    if save_snapshot:
+        path = save_snapshot.expanduser()
+        path.touch(mode=0o600, exist_ok=True)
+        path.write_text(json.dumps(snapshot, indent=1), encoding="utf-8")
+    result = report.build(snapshot, command, __version__)
+    if as_json:
+        typer.echo(result.to_json(stable))
+        return
+    for line in render.renderables(snapshot, result):
+        console.print(line)
