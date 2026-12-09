@@ -257,6 +257,121 @@ def _system_binds() -> list[str]:
 
 LAB_DIR = "/lab"
 LAB_CONTROL_DIR = "/athena"
+LAB_SECRET_DIR = "/athena-secret"
+# Enough for a shell, its programs and a few lab services, and far too few to slow the machine.
+LAB_TASKS = 256
+LAB_MEMORY_KB = MEMORY_KB
+LAB_TMP_BYTES = 256 * 1024 * 1024
+# The whole level's folder. One file is capped by ulimit -f, but many files could still fill a disk.
+LAB_DISK_KB = 1024 * 1024
+LAB_WATCH_SECONDS = 2
+
+
+@functools.cache
+def _bwrap_can_size_tmpfs() -> bool:
+    """Bubblewrap only has --size from version 0.9, and a tmpfs is otherwise half of memory."""
+    try:
+        done = subprocess.run(["bwrap", "--help"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "--size" in done.stdout
+
+
+def _tasks_limit_is_per_sandbox() -> bool:
+    """Since Linux 5.14, ulimit -u set inside a user namespace counts only that namespace.
+
+    On older kernels it counts all of a person's processes, so a desktop already over the limit
+    couldn't start anything in the lab. Those get no process limit from ulimit.
+    """
+    match = re.match(r"(\d+)\.(\d+)", os.uname().release)
+    return bool(match) and (int(match[1]), int(match[2])) >= (5, 14)
+
+
+def _scope_properties() -> list[str]:
+    properties = (
+        f"TasksMax={LAB_TASKS}",
+        f"MemoryMax={LAB_MEMORY_KB * 1024}",
+        # Swapping a runaway program would slow the whole machine, rather than just stopping it.
+        "MemorySwapMax=0",
+        # Stop only the program that went over, not the learner's shell and everything else.
+        "OOMPolicy=continue",
+    )
+    return [word for item in properties for word in ("-p", item)]
+
+
+@functools.cache
+def _scope_works(_runtime_dir: str | None) -> bool:
+    """Whether systemd really applies the limits. Not every system delegates these controllers."""
+    if shutil.which("systemd-run") is None:
+        return False
+    script = (
+        'c=$(sed -n "s/^0:://p" /proc/self/cgroup); '
+        'cat "/sys/fs/cgroup$c/pids.max" "/sys/fs/cgroup$c/memory.max"'
+    )
+    base = ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
+    try:
+        done = subprocess.run(
+            [*base, *_scope_properties(), "--", "sh", "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0 and done.stdout.split() == [
+        str(LAB_TASKS),
+        str(LAB_MEMORY_KB * 1024),
+    ]
+
+
+def lab_scope() -> list[str]:
+    """Words that put a lab under a cgroup limit, or nothing if this system can't do that.
+
+    A cgroup is the stronger limit: it counts every process and all memory, including what's kept
+    in the lab's in-memory folders. It costs about 40 ms, so it's used for a lab's shell, setup and
+    solutions, and not for the small read-only checks that run after every command.
+    """
+    if not _scope_works(os.environ.get("XDG_RUNTIME_DIR")):
+        return []
+    base = ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
+    return [*base, *_scope_properties(), "--"]
+
+
+def lab_limits(memory: bool = True) -> list[str]:
+    """Words that set limits from inside the sandbox, and then run the command that follows.
+
+    They're set inside on purpose. There, ulimit -u counts only the sandbox's own processes. It's
+    the fallback for a fork bomb when there's no cgroup, and it's harmless alongside one.
+    """
+    limits = ["-c 0", f"-f {MAX_FILE_KB}"]
+    if _tasks_limit_is_per_sandbox():
+        limits.append(f"-u {LAB_TASKS}")
+    if memory:
+        limits.append(f"-v {LAB_MEMORY_KB}")
+    script = "".join(f"ulimit {limit} 2>/dev/null; " for limit in limits)
+    return ["bash", "-c", f'{script}exec "$@"', "athena-lab"]
+
+
+def lab_disk_kb(lab: Path) -> int | None:
+    """How much a level's folder holds, or None if that couldn't be found in time.
+
+    It's measured from a read-only sandbox, so Athena never walks a folder a level wrote to.
+    """
+    arguments = lab_arguments(lab, read_only=True)
+    command = [*arguments, *lab_limits(), "du", "-sk", "--one-file-system", LAB_DIR]
+    done = _run(command, 10, None)
+    if done.exit_code is None:
+        return None
+    # du also complains about unreadable folders, and still prints the total last.
+    match = re.match(r"(\d+)\s", done.output.strip().splitlines()[-1]) if done.output else None
+    return int(match[1]) if match else None
+
+
+def lab_too_big(lab: Path) -> bool:
+    """A folder too large to measure in ten seconds counts as too big."""
+    size = lab_disk_kb(lab)
+    return size is None or size > LAB_DISK_KB
 
 
 def lab_arguments(
@@ -267,6 +382,8 @@ def lab_arguments(
     interactive: bool = False,
     workdir: str = LAB_DIR,
     env: dict[str, str] | None = None,
+    secret: Path | None = None,
+    secret_writable: bool = False,
 ) -> list[str]:
     """The sandbox for a game level. It differs from a recipe's in what a level needs.
 
@@ -276,6 +393,9 @@ def lab_arguments(
     An interactive lab leaves out --new-session, which would stop a shell using its terminal. So it
     must only ever be given a private terminal of its own (see tools/games/play.py), so that nothing
     run inside can type into yours.
+
+    `secret` holds what only setup and checks may see, like the answer to a level. The learner's
+    shell is never given it.
     """
     arguments = [
         "bwrap",
@@ -305,12 +425,22 @@ def lab_arguments(
     if not interactive:
         arguments.append("--new-session")
     arguments += _system_binds()
-    arguments += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+    # In-memory folders are capped, and /dev is read-only, so they can't quietly use up memory on a
+    # system where there's no cgroup to count them.
+    size = ["--size", str(LAB_TMP_BYTES)] if _bwrap_can_size_tmpfs() else []
+    arguments += ["--proc", "/proc", "--dev", "/dev"]
+    arguments += [*size, "--tmpfs", "/dev/shm", "--remount-ro", "/dev", *size, "--tmpfs", "/tmp"]
+    # ssh refuses files owned by a user the sandbox can't see, and root isn't mapped in here. Labs
+    # also have no need of your machine's ssh settings.
+    if os.path.isdir("/etc/ssh"):
+        arguments += ["--tmpfs", "/etc/ssh"]
     arguments += ["--ro-bind" if read_only else "--bind", str(lab), LAB_DIR]
     if control is not None:
         arguments += ["--ro-bind", str(control), LAB_CONTROL_DIR]
         for name in ("passwd", "group"):
             arguments += ["--ro-bind-try", str(control / name), f"/etc/{name}"]
+    if secret is not None:
+        arguments += ["--bind" if secret_writable else "--ro-bind", str(secret), LAB_SECRET_DIR]
     for name, value in (env or {}).items():
         arguments += ["--setenv", name, value]
     return [*arguments, "--chdir", workdir]
@@ -325,10 +455,44 @@ def run_in_lab(
     env: dict[str, str] | None = None,
     workdir: str = LAB_DIR,
     stop: threading.Event | None = None,
+    secret: Path | None = None,
+    secret_writable: bool = False,
 ) -> RunResult:
     """Run something in a level's sandbox without a terminal: setup, a check or a solution."""
-    arguments = lab_arguments(lab, read_only=read_only, workdir=workdir, env=env)
-    return _run([*arguments, *command], max(1, min(timeout, MAX_TIMEOUT)), stop)
+    arguments = lab_arguments(
+        lab,
+        read_only=read_only,
+        workdir=workdir,
+        env=env,
+        secret=secret,
+        secret_writable=secret_writable,
+    )
+    limit = max(1, min(timeout, MAX_TIMEOUT))
+    if read_only:
+        return _run([*arguments, *lab_limits(), *command], limit, stop)
+    scope = lab_scope()
+    full = [*scope, *arguments, *lab_limits(memory=not scope), *command]
+    return _watching_disk(lab, full, limit, stop)
+
+
+def _watching_disk(
+    lab: Path, command: list[str], timeout: int, stop: threading.Event | None
+) -> RunResult:
+    """Run something that can write, and stop it if the level's folder grows too far."""
+    stop = stop or threading.Event()
+    finished = threading.Event()
+
+    def watch() -> None:
+        while not finished.wait(LAB_WATCH_SECONDS):
+            if lab_too_big(lab):
+                stop.set()
+                return
+
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        return _run(command, timeout, stop)
+    finally:
+        finished.set()
 
 
 def _bwrap_arguments(file: Path | None) -> list[str]:

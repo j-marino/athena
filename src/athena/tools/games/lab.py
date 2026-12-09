@@ -5,15 +5,20 @@ level's own files in a brand-new folder, and never follows anything a learner pu
 """
 
 import os
+import re
 import shutil
 import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
 from athena.core import sandbox
-from athena.tools.games import checks
+from athena.tools.games import checks, netlab, progress
 from athena.tools.games.levels import Level
 
+STALE_DAYS = 30
 _GITCONFIG = """\
 [user]
 \tname = Sam Learner
@@ -33,7 +38,14 @@ _SETUP_ENV = {
     "GIT_COMMITTER_DATE": "2026-01-15T10:00:00+0000",
     "TZ": "UTC",
     "LC_ALL": "C",
+    "ATHENA_SECRET": sandbox.LAB_SECRET_DIR,
 }
+# Lets a solution end with 'game answer VALUE' when there's no lab shell to take it.
+_ANSWER_MARK = "@@athena-answer@@"
+_ANSWER_SHIM = (
+    f'game() {{ if [ "$1" = answer ]; then shift; printf "\\n{_ANSWER_MARK}%s\\n" "$*"; fi; }}\n'
+)
+_GIVEN = re.compile(re.escape(_ANSWER_MARK) + r"(.*)")
 
 
 class LabError(Exception):
@@ -45,12 +57,27 @@ def cache_dir() -> Path:
     return Path(base) / "athena" / "games"
 
 
+def runs_dir(root: Path | None = None) -> Path:
+    return root or cache_dir() / "run"
+
+
 def run_dir(level: Level, root: Path | None = None) -> Path:
-    return (root or cache_dir() / "run") / level.id.replace("/", "__")
+    return runs_dir(root) / level.id.replace("/", "__")
 
 
 def lab_dir(level: Level, root: Path | None = None) -> Path:
     return run_dir(level, root) / "lab"
+
+
+def secret_dir(level: Level, root: Path | None = None) -> Path:
+    """What only setup and checks can see, like the answer to a level."""
+    folder = run_dir(level, root) / "secret"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return folder
+
+
+def control_dir(level: Level, root: Path | None = None) -> Path:
+    return run_dir(level, root) / "control"
 
 
 def _write_new(base: Path, relative: str, text: str) -> None:
@@ -73,10 +100,44 @@ def build(level: Level, root: Path | None = None) -> Path:
     for relative, text in level.files:
         _write_new(lab, relative, text)
     if level.script:
-        done = sandbox.run_in_lab(lab, ["bash", "-euc", level.script], env=_SETUP_ENV, timeout=30)
+        done = sandbox.run_in_lab(
+            lab,
+            ["bash", "-euc", level.script],
+            env=_SETUP_ENV,
+            timeout=30,
+            secret=secret_dir(level, root),
+            secret_writable=True,
+        )
         if done.exit_code != 0:
             raise LabError(f"Setting up this level failed: {done.output[-400:]}")
+    _stamp(level, root)
     return lab
+
+
+def _stamp_file(run: Path) -> Path:
+    return run / "played"
+
+
+def _stamp(level: Level, root: Path | None = None) -> None:
+    """Note the revision and the time. Only Athena writes here, and the lab can't see it."""
+    file = _stamp_file(run_dir(level, root))
+    temporary = file.with_name(f".{file.name}.tmp")
+    temporary.write_text(str(level.revision), encoding="utf-8")
+    os.replace(temporary, file)
+
+
+def touch(level: Level, root: Path | None = None) -> None:
+    """Remember that this run is still wanted, so it isn't cleared as stale."""
+    if run_dir(level, root).is_dir():
+        _stamp(level, root)
+
+
+def changed_since_start(level: Level, root: Path | None = None) -> bool:
+    """Whether Athena's version of this level changed after this run began."""
+    try:
+        return _stamp_file(run_dir(level, root)).read_text(encoding="utf-8") != str(level.revision)
+    except OSError:
+        return False
 
 
 def exists(level: Level, root: Path | None = None) -> bool:
@@ -87,59 +148,132 @@ def exists(level: Level, root: Path | None = None) -> bool:
         return False
 
 
-def clear(level: Level, root: Path | None = None) -> None:
-    """Throw a level's world away, from inside the sandbox.
+def _wipe(folder: Path) -> bool:
+    """Empty a folder from inside the sandbox.
 
     A learner may have made unreadable folders or links, and a link must never lead a delete
     anywhere else. Inside, only this folder exists to be deleted.
     """
-    lab = lab_dir(level, root)
-    if lab.is_dir():
-        sandbox.run_in_lab(
-            lab,
-            [
-                "bash",
-                "-c",
-                f"chmod -R u+rwX {sandbox.LAB_DIR} 2>/dev/null; "
-                f"find {sandbox.LAB_DIR} -mindepth 1 -delete",
-            ],
-            timeout=60,
-        )
-        if any(lab.iterdir()):
+    sandbox.run_in_lab(
+        folder,
+        [
+            "bash",
+            "-c",
+            f"chmod -R u+rwX {sandbox.LAB_DIR} 2>/dev/null; "
+            f"find {sandbox.LAB_DIR} -mindepth 1 -delete",
+        ],
+        timeout=60,
+    )
+    return not any(folder.iterdir())
+
+
+def _clear_run(run: Path) -> None:
+    for name in ("lab", "secret"):
+        folder = run / name
+        if folder.is_dir() and any(folder.iterdir()) and not _wipe(folder):
             raise LabError("Some of this level's files couldn't be removed.")
-    control = run_dir(level, root) / "control"
     # Only Athena writes here, and the lab sees it read-only.
-    shutil.rmtree(control, ignore_errors=True)
+    shutil.rmtree(run / "control", ignore_errors=True)
 
 
-def forget(level: Level, root: Path | None = None) -> None:
-    """Clear a world and remove its now-empty folders."""
-    clear(level, root)
-    for folder in (lab_dir(level, root), run_dir(level, root)):
+def clear(level: Level, root: Path | None = None) -> None:
+    """Throw a level's world away."""
+    _clear_run(run_dir(level, root))
+
+
+def _remove_run(run: Path) -> None:
+    _clear_run(run)
+    _stamp_file(run).unlink(missing_ok=True)
+    for folder in (run / "lab", run / "secret", run):
         try:
             folder.rmdir()
         except OSError:
             pass
 
 
-def _runner(lab: Path, stop: threading.Event | None = None):
-    return partial(sandbox.run_in_lab, lab, read_only=True, timeout=10, stop=stop)
+def forget(level: Level, root: Path | None = None) -> None:
+    """Clear a world and remove its now-empty folders."""
+    _remove_run(run_dir(level, root))
 
 
-def failing(level: Level, root: Path | None = None) -> list[dict]:
+def saved_runs(root: Path | None = None) -> list[Path]:
+    """Every run folder Athena made. A link found here isn't Athena's, so it's left alone."""
+    try:
+        entries = list(os.scandir(runs_dir(root)))
+    except OSError:
+        return []
+    return sorted(Path(item.path) for item in entries if item.is_dir(follow_symlinks=False))
+
+
+def clean_all(root: Path | None = None) -> tuple[int, list[str]]:
+    """Delete every saved run. Returns how many went, and the names of any that wouldn't."""
+    removed, stuck = 0, []
+    for run in saved_runs(root):
+        try:
+            _remove_run(run)
+        except LabError:
+            stuck.append(run.name)
+            continue
+        removed += not run.exists()
+    return removed, stuck
+
+
+def remove_stale(root: Path | None = None, days: int = STALE_DAYS, now: float | None = None) -> int:
+    """Remove unsolved runs not played for a while. A solved run you kept is left alone."""
+    if not sandbox.available():
+        return 0
+    limit = (time.time() if now is None else now) - days * 86400
+    solved = progress.load()
+    removed = 0
+    for run in saved_runs(root):
+        try:
+            stamp = _stamp_file(run)
+            played = (stamp if stamp.exists() else run).stat().st_mtime
+        except OSError:
+            continue
+        if played >= limit or run.name.replace("__", "/", 1) in solved:
+            continue
+        try:
+            _remove_run(run)
+        except LabError:
+            continue
+        removed += not run.exists()
+    return removed
+
+
+def runner(
+    level: Level,
+    root: Path | None = None,
+    *,
+    live: checks.Call | None = None,
+    given: str | None = None,
+    stop: threading.Event | None = None,
+) -> checks.Runner:
+    static = partial(
+        sandbox.run_in_lab,
+        lab_dir(level, root),
+        read_only=True,
+        timeout=checks.MAX_CHECK_SECONDS + 2,
+        stop=stop,
+        secret=secret_dir(level, root),
+    )
+    return checks.Runner(static, live, given)
+
+
+def failing(level: Level, root: Path | None = None, **options) -> list[dict]:
     """The checks that don't pass yet. An empty list means it's solved."""
-    run = _runner(lab_dir(level, root))
+    run = runner(level, root, **options)
     return [check for check in level.checks if not checks.evaluate(run, check)]
 
 
-def solved(level: Level, root: Path | None = None) -> bool:
-    run = _runner(lab_dir(level, root))
+def solved(level: Level, root: Path | None = None, **options) -> bool:
+    run = runner(level, root, **options)
     return all(checks.evaluate(run, check) for check in level.checks)
 
 
-def near_miss(level: Level, root: Path | None = None) -> str:
+def near_miss(level: Level, root: Path | None = None, **options) -> str:
     """The first thing a level says about a wrong state it recognises."""
-    run = _runner(lab_dir(level, root))
+    run = runner(level, root, **options)
     for item in level.feedback:
         if checks.evaluate(run, item["when"]) and not (
             "unless" in item and checks.evaluate(run, item["unless"])
@@ -150,8 +284,68 @@ def near_miss(level: Level, root: Path | None = None) -> str:
 
 def run_commands(level: Level, commands: list[str], root: Path | None = None) -> sandbox.RunResult:
     """Run a level's own solution, non-interactively. Only `games verify` and tests do this."""
-    workdir = f"{sandbox.LAB_DIR}/{level.cwd}" if level.cwd != "." else sandbox.LAB_DIR
-    script = "\n".join(commands)
     return sandbox.run_in_lab(
-        lab_dir(level, root), ["bash", "-c", script], env=_SETUP_ENV, workdir=workdir, timeout=30
+        lab_dir(level, root),
+        ["bash", "-c", _ANSWER_SHIM + "\n".join(commands)],
+        env=_SETUP_ENV,
+        workdir=level.workdir,
+        timeout=30,
     )
+
+
+def given_answer(output: str) -> str | None:
+    """What a solution said with 'game answer', if it did. The last one counts, as in a lab."""
+    found = _GIVEN.findall(output)
+    return found[-1] if found else None
+
+
+class Attempt:
+    """One fresh try at a level, for `games verify` and tests. Nothing here needs a terminal."""
+
+    def __init__(self, level: Level, root: Path | None, world: netlab.World | None) -> None:
+        self.level = level
+        self.root = root
+        self.world = world
+        self.given: str | None = None
+
+    @property
+    def _options(self) -> dict:
+        return {"live": self.world.call if self.world else None, "given": self.given}
+
+    def run(self, commands: list[str]) -> sandbox.RunResult:
+        if self.world is None:
+            done = run_commands(self.level, commands, self.root)
+        else:
+            script = f"cd {self.level.workdir}\n{_ANSWER_SHIM}" + "\n".join(commands)
+            done = self.world.call(["bash", "-c", script], timeout=30)
+        said = given_answer(done.output)
+        if said is not None:
+            self.given = said
+        return done
+
+    def solved(self) -> bool:
+        return solved(self.level, self.root, **self._options)
+
+    def failing(self) -> list[dict]:
+        return failing(self.level, self.root, **self._options)
+
+    def near_miss(self) -> str:
+        return near_miss(self.level, self.root, **self._options)
+
+
+@contextmanager
+def attempt(level: Level, root: Path | None = None) -> Iterator[Attempt]:
+    """Build the level from nothing, and start its lab if it has one."""
+    clear(level, root)
+    build(level, root)
+    world = None
+    if level.backend == "netlab":
+        world = netlab.World(
+            lab_dir(level, root), netlab.prepare(control_dir(level, root), level, "")
+        )
+        world.start()
+    try:
+        yield Attempt(level, root, world)
+    finally:
+        if world is not None:
+            world.stop()
