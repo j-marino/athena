@@ -25,9 +25,11 @@ _EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
 _FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/=]+")
 _SSH_USER_HOST = re.compile(r"\b[\w.-]+@[\w.-]+\b")
 # These hold your account list, logs and the like. They're summarised by the findings, so the raw
-# output is left out rather than trusted to redaction.
+# output is left out rather than trusted to redaction. "bluetooth" is BlueZ's raw reply, which
+# holds the names and addresses of every device it remembers, other people's included.
 _LEFT_OUT = frozenset(
     {
+        "bluetooth",
         "passwd",
         "group",
         "who",
