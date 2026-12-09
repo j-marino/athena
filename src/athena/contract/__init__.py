@@ -111,6 +111,8 @@ class Report:
     collected_at: str = ""
     exit_code: int = EXIT_OK
     run: dict[str, Any] = field(default_factory=dict)
+    # Exercises that teach the fix for what was found, if any part offers them.
+    practice: tuple[dict, ...] = ()
 
     def ordered_findings(self) -> list[Finding]:
         return sorted(self.findings, key=lambda f: (SEVERITY_ORDER[f.severity], f.rule, f.id))
@@ -128,6 +130,8 @@ class Report:
             "findings": [finding.to_dict() for finding in self.ordered_findings()],
             "errors": list(self.errors),
         }
+        if self.practice:
+            data["practice"] = list(self.practice)
         if not stable:
             data["run"] = {"collected_at": self.collected_at, **self.run}
         return data
