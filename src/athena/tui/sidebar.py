@@ -6,7 +6,6 @@ only one page gets no heading, since a heading over a single row only adds noise
 owns, like Ask, come first without a heading. Recipe folders a person made go under "Your recipes".
 """
 
-import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
@@ -130,10 +129,6 @@ def _owns(owner: Owner, name: str, is_section: bool) -> bool:
     return name in (owner.sections if is_section else owner.tools)
 
 
-# A held arrow key repeats about every 30 to 50 ms. Two moves this close together count as held.
-REPEAT_SECONDS = 0.12
-
-
 class Sidebar(OptionList):
     """An option list with group headings. Enter on a heading folds or unfolds it."""
 
@@ -155,29 +150,8 @@ class Sidebar(OptionList):
         named = {group.name for group in groups if group.name}
         self._folded = {name for name in folded if name in named}
         self._rows: list[tuple[Group, Page | None]] = []
-        self._moves = (0.0, 0.0)
+        self._jumping = False
         self._fill()
-
-    @property
-    def held(self) -> bool:
-        """Whether the last move came from an arrow key held down, rather than one press."""
-        previous, last = self._moves
-        if not previous:
-            return False
-        # A move made by code, like opening a suggestion's page, comes long after any key.
-        recent = time.monotonic() - last < REPEAT_SECONDS
-        return recent and last - previous < REPEAT_SECONDS
-
-    def _moved_by_key(self) -> None:
-        self._moves = (self._moves[1], time.monotonic())
-
-    def action_cursor_down(self) -> None:
-        self._moved_by_key()
-        super().action_cursor_down()
-
-    def action_cursor_up(self) -> None:
-        self._moved_by_key()
-        super().action_cursor_up()
 
     @property
     def folded(self) -> frozenset[str]:
@@ -266,8 +240,15 @@ class Sidebar(OptionList):
         if group.name in self._folded:
             self.set_folded(group.name, False)
         index = self._index_of(name)
-        if index is not None:
+        if index is not None and index != self.highlighted:
+            # A move made by code shows its page at once. Only moves by key wait for a rest.
+            self._jumping = True
             self.highlighted = index
+
+    def take_jump(self) -> bool:
+        """Whether the last move was made by code rather than a key, and forget it."""
+        jumping, self._jumping = self._jumping, False
+        return jumping
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
         # A heading isn't a page, so the page shown stays as it was.

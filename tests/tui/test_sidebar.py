@@ -80,11 +80,12 @@ async def test_headings_fold_and_unfold_with_enter_and_the_arrow_keys():
         await pilot.press("enter")
         assert shown(app) == ["Ask", "▸ CTF (2)", "Games"]
         await pilot.press("down")
+        # Moving by key shows the page once the highlight rests.
+        await pilot.pause(SETTLE_SECONDS + 0.1)
         assert current_page(app) == "tool-games"
         await pilot.press("up", "right")
         assert shown(app)[1] == "▾ CTF"
         await pilot.press("down", "down")
-        # Two quick presses count as a held key, so the page changes once the highlight rests.
         await pilot.pause(SETTLE_SECONDS + 0.1)
         assert current_page(app) == "tool-steg"
         # Left from inside a group folds it and moves to its heading.

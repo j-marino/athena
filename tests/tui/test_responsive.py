@@ -42,11 +42,20 @@ async def send(app, key):
     app._driver.send_message(event)
 
 
-async def test_one_press_shows_its_page_at_once():
+async def test_a_press_shows_its_page_once_the_highlight_rests():
     app = AthenaApp(tools("a", "b", "c"), owners=[])
     async with app.run_test() as pilot:
         app.query_one("#tools").focus()
         await pilot.press("down")
+        await pilot.pause(app_module.SETTLE_SECONDS + 0.1)
+        assert current(app) == "tool-b"
+
+
+async def test_enter_opens_the_highlighted_page_at_once():
+    app = AthenaApp(tools("a", "b", "c"), owners=[])
+    async with app.run_test() as pilot:
+        app.query_one("#tools").focus()
+        await pilot.press("down", "enter")
         assert current(app) == "tool-b"
 
 
@@ -69,9 +78,8 @@ async def test_a_held_key_only_shows_the_page_it_stops_on(monkeypatch):
             await asyncio.sleep(0.03)
         await pilot.pause(app_module.SETTLE_SECONDS + 0.2)
         assert current(app) == "tool-h"
-        # The first press may show its page. The pages passed over while held aren't drawn.
-        assert len(shown) <= 2
-        assert shown[-1] == "h"
+        # Nothing is drawn while the key is held, only the page it stops on.
+        assert shown == ["h"]
 
 
 async def test_a_new_theme_reaches_a_hidden_page_when_it_is_shown():
@@ -114,3 +122,11 @@ async def test_a_theme_change_leaves_hidden_pages_alone(monkeypatch):
         hidden = app._panes["b"][1]
         assert hidden in restyled
         assert not any(node in restyled for node in hidden.query("*"))
+
+
+async def test_a_page_opened_by_code_shows_at_once():
+    app = AthenaApp(tools("a", "b", "c"), owners=[])
+    async with app.run_test() as pilot:
+        app.query_one("#tools").show_page("c")
+        await pilot.pause()
+        assert current(app) == "tool-c"

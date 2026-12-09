@@ -4,7 +4,7 @@ from textual.widgets import ContentSwitcher, Input, OptionList, Static
 
 from athena.core.registry import Discovery
 from athena.core.tool import Tool
-from athena.tui.app import AthenaApp
+from athena.tui.app import SETTLE_SECONDS, AthenaApp
 from athena.tui.pane import ToolPane
 from athena.tui.sidebar import Sidebar
 
@@ -155,6 +155,8 @@ async def test_welcome_comes_first_with_the_sidebar_focused_and_lists_tools():
         text = str(app.query_one("#welcome-tools", Static).content)
         assert "Alpha" in text
         await pilot.press("down")
+        # Moving by key shows the page once the highlight rests.
+        await pilot.pause(SETTLE_SECONDS + 0.1)
         assert current_page(app) == "tool-alpha"
         await pilot.press("enter")
         await pilot.press("x")
@@ -187,7 +189,7 @@ async def test_pages_are_only_built_when_first_shown():
         assert not app._panes["beta"][1].is_attached
         app.query_one("#tools", OptionList).focus()
         await pilot.press("down", "down")
-        await pilot.pause()
+        await pilot.pause(SETTLE_SECONDS + 0.1)
         assert current_page(app) == "tool-gamma"
         assert app._panes["gamma"][1].is_attached
 
