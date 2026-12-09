@@ -153,7 +153,7 @@
       "confidence": "certain",
       "confidence_basis": "A fixed note, true of every machine with a radio.",
       "contains_external_text": false,
-      "detail": "Saw: everything in this section is something any radio near you can hear too.\nMeans: nearby network names can say which shops, homes and businesses are near. Your saved networks say where you've been. Anyone nearby can see your laptop's Wi-Fi, and its Bluetooth while it's on. A random Wi-Fi address helps with the first, but not with a discoverable Bluetooth radio.\nDo: only listen, as Athena does. Hearing network names is how all Wi-Fi works, but capturing what other people send is a crime in many countries, such as under section 48 of the UK's Wireless Telegraphy Act 2006. Athena isn't a lawyer.",
+      "detail": "Saw: everything in this section is something any radio near you can hear too.\nMeans: nearby network names can say which shops, homes and businesses are near. Your saved networks say where you've been. Anyone nearby can see your laptop's Wi-Fi, and its Bluetooth while it's on. A random Wi-Fi address helps with the first, but not with a discoverable Bluetooth radio.\nDo: listen, as Athena does unless you ask it to search. Hearing network names is how all Wi-Fi works, but capturing what other people send is a crime in many countries, such as under section 48 of the UK's Wireless Telegraphy Act 2006. Athena isn't a lawyer.",
       "domain": "recon",
       "evidence": [],
       "id": "recon.radio.reveals:a71797114db3",
