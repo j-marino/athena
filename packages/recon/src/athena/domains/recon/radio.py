@@ -21,7 +21,7 @@ from pathlib import Path
 from athena.contract import Action, Check, Evidence, Finding
 from athena.core import parsing
 from athena.core.sanitize import sanitize
-from athena.domains.recon import section
+from athena.domains.recon import bluetooth, section
 from athena.safety import probe
 
 NAME = "radio"
@@ -134,16 +134,81 @@ def maker_of(address: str, found: dict[str, str]) -> str:
     return found.get(_prefix(address), "")
 
 
+_DEVICE_FIELDS = (
+    "kind",
+    "maker",
+    "rssi",
+    "signal",
+    "address",
+    "paired",
+    "connected",
+    "new",
+    "named",
+    "seen",
+    "label",
+)
+_MEMORY_FIELDS = ("searches", "recent", "new", "again", "missing", "more_than_once")
+_MEMORY_DEVICE_FIELDS = (
+    "id",
+    "shown",
+    "labelled",
+    "kind",
+    "maker",
+    "how",
+    "grouping",
+    "searches",
+    "recent",
+    "now",
+    "new",
+    "first_seen",
+    "last_seen",
+    "strongest",
+    "signal",
+)
+
+
 def _kept_scan(scan: dict, names: bool) -> dict:
-    """Only counts, plain words and, with `names`, names and makers. Checked again in `judge`."""
+    """Only counts, plain words, and each device's kind and signal. Checked again in `judge`.
+
+    Addresses never get here: the search's `sightings` are taken out for the owner's memory
+    first, and dropped here too in case they weren't. Names of devices heard only with `names`.
+    The memory's summary holds names, since the owner turned it on to see them.
+    """
     if not isinstance(scan, dict):
         return {"failure": "unreadable"}
     kept = {
         key: scan.get(key)
-        for key in ("failure", "seconds", "heard", "new", "paired_nearby", "stopped", "restore")
+        for key in (
+            "failure",
+            "seconds",
+            "heard",
+            "new",
+            "paired_nearby",
+            "stopped",
+            "restore",
+            "filtered",
+        )
     }
-    if names and isinstance(scan.get("names"), list):
-        kept["names"] = scan["names"]
+    devices = scan.get("devices") if isinstance(scan.get("devices"), list) else []
+    kept["devices"] = []
+    for device in devices[:500]:
+        if isinstance(device, dict):
+            item = {key: device.get(key) for key in _DEVICE_FIELDS if key in device}
+            if names and isinstance(device.get("name"), str):
+                item["name"] = device["name"]
+            kept["devices"].append(item)
+    memory = scan.get("memory")
+    if isinstance(memory, dict):
+        kept["memory"] = {key: memory.get(key) for key in _MEMORY_FIELDS}
+        kept["memory"]["devices"] = [
+            {key: d.get(key) for key in _MEMORY_DEVICE_FIELDS}
+            for d in (memory.get("devices") if isinstance(memory.get("devices"), list) else [])[
+                :1000
+            ]
+            if isinstance(d, dict)
+        ]
+    elif isinstance(scan.get("memory_error"), str):
+        kept["memory_error"] = scan["memory_error"][:200]
     return kept
 
 
@@ -386,8 +451,11 @@ def _security_word(security: str) -> str:
     return security if security and security != "--" else "no security"
 
 
-def _plural(count: int, word: str) -> str:
-    return f"{count} {word}{'s' if count != 1 else ''}"
+def _plural(count: int, word: str, many: str = "") -> str:
+    """`1 device`, `2 devices`, or `2 of them look` with the plural form given."""
+    if count == 1:
+        return f"{count} {word}"
+    return f"{count} {many or word + 's'}"
 
 
 def _metric(name: str, value) -> Evidence:
@@ -967,6 +1035,46 @@ def _keep_off(bt: dict, blocked: bool) -> list[Finding]:
     ]
 
 
+PHONE_HELP = (
+    "If your phone isn't in the list: phones only answer by name while their Bluetooth "
+    "settings screen is open. The rest of the time they send short signals with a made-up "
+    "address that changes every 15 minutes or so, often with no name, so Athena can only say "
+    '"probably a phone". To find yours, open Bluetooth settings on the phone and keep it open '
+    "while Athena searches, hold it near this computer, and try a longer search with --seconds "
+    "30. A phone that's asleep may send nothing for a while."
+)
+
+
+def _device_line(device: dict, named: bool) -> str:
+    """One device heard, in words: what it probably is, how near, and what else is known."""
+    what = bluetooth.KINDS.get(str(device.get("kind")), bluetooth.KINDS["unknown"])
+    maker = sanitize(str(device.get("maker") or ""))[:40]
+    if maker and maker.lower() not in what.lower():
+        what += f" (made by {maker})"
+    near = bluetooth.NEARNESS.get(str(device.get("signal")), bluetooth.NEARNESS["unknown"])
+    rssi = device.get("rssi")
+    signal = f"{near}, {rssi} dBm" if isinstance(rssi, int) and -150 < rssi < 30 else near
+    extra = []
+    label = sanitize(str(device.get("label") or ""))[:60]
+    name = sanitize(str(device.get("name") or ""))[:60] if named else ""
+    if label:
+        extra.append(f'your "{label}"')
+    elif name:
+        extra.append(f'named "{name}"')
+    if device.get("connected"):
+        extra.append("connected")
+    elif device.get("paired"):
+        extra.append("paired")
+    seen = _int(device.get("seen"))
+    if seen > 1:
+        extra.append(f"in {seen} of your searches")
+    elif device.get("seen") == 1:
+        extra.append("new to your memory")
+    if device.get("address") == "private":
+        extra.append("its address changes")
+    return f"- {what}: {signal}" + (f"; {', '.join(extra)}" if extra else "")
+
+
 def _judge_scan(data: dict) -> tuple[list[Finding], list[Check]]:
     """A Bluetooth search a person asked for this time. Only ever here when they did."""
     scan = data.get("scan")
@@ -1005,31 +1113,51 @@ def _judge_scan(data: dict) -> tuple[list[Finding], list[Check]]:
     seconds = _int(scan.get("seconds"))
     heard, new = _int(scan.get("heard")), _int(scan.get("new"))
     paired = _int(scan.get("paired_nearby"))
+    named = bool(data.get("names"))
+    devices = [d for d in scan.get("devices") or [] if isinstance(d, dict)][:100]
+    kinds: dict[str, int] = {}
+    for device in devices:
+        code = str(device.get("kind") or "unknown")
+        kinds[code] = kinds.get(code, 0) + 1
+    phones = sum(1 for d in devices if str(d.get("kind")) in bluetooth.PHONE_LIKE)
+    unnamed = sum(1 for d in devices if not d.get("named"))
     lines = [
         f"Saw: in a {seconds}-second search, {heard} unpaired device{'s' if heard != 1 else ''} "
-        f"answered ({new} not heard before), and {paired} of your paired ones.",
-        "Means: phones, headphones, watches and other gadgets near you answer a search. Counts "
-        "only: names are left out unless you pass --names, and nothing is kept. Athena can't "
-        "spot a tracker following you, like an AirTag: that needs a history of places, which "
-        "it never keeps. Your phone has a feature for that.",
+        f"answered ({new} not heard before), and {paired} of your paired ones. "
+        f"{_plural(phones, 'of them looks', 'of them look')} like a phone, and "
+        f"{unnamed} sent no name.",
     ]
+    if scan.get("filtered") is False:
+        lines.append(
+            "The Bluetooth service didn't accept a search filter, so it only listed devices "
+            "that say they're discoverable. Phones usually don't, so fewer were heard."
+        )
+    if devices:
+        lines.append(f"Heard, strongest signal first. {bluetooth.NEARNESS_HELP}")
+        lines += [_device_line(d, named) for d in devices[:40]]
+        if len(devices) > 40:
+            lines.append(f"- and {len(devices) - 40} more, farther away")
+    lines.append(
+        "Means: phones, headphones, watches, TVs and other gadgets near you answer a search. "
+        "What each one is comes from what it sends about itself, so it's a guess. "
+        + (
+            "Names are shown this once and not kept, unless remembering is on."
+            if named
+            else "Names are left out unless you pass --names."
+        )
+        + " Athena can't spot a tracker following you, like an AirTag: that needs a history of "
+        "places, which it never keeps. Your phone has a feature for that."
+    )
+    lines.append(PHONE_HELP)
     if scan.get("stopped") is False:
         lines.append(
             "The service didn't confirm the search stopped. It ends anyway once Athena "
             "disconnects, which it has."
         )
-    named = bool(data.get("names")) and isinstance(scan.get("names"), list)
-    if named:
-        shown = []
-        for item in scan["names"][:100]:
-            if isinstance(item, dict):
-                name = sanitize(str(item.get("name") or "unnamed"))[:60]
-                maker = sanitize(str(item.get("maker") or ""))[:60]
-                shown.append(f"{name} ({maker})" if maker else name)
-        if shown:
-            lines.append("Heard, shown this once and not kept: " + ", ".join(sorted(shown)))
     lines.append(put_back)
-    return [
+    evidence = [_metric("scan_heard", heard), _metric("scan_new", new)]
+    evidence += [_metric(f"kind_{code}", count) for code, count in sorted(kinds.items())]
+    findings = [
         section.finding(
             "recon.bt.scan",
             "bluetooth:scan",
@@ -1039,10 +1167,178 @@ def _judge_scan(data: dict) -> tuple[list[Finding], list[Check]]:
             f"Bluetooth search: {heard} device{'s' if heard != 1 else ''} answered",
             "\n".join(lines),
             *restore,
-            evidence=(_metric("scan_heard", heard), _metric("scan_new", new)),
-            external=named,
+            evidence=tuple(evidence),
+            external=named or any(d.get("label") for d in devices),
         )
-    ], [Check(check, "ran")]
+    ]
+    checks = [Check(check, "ran")]
+    if isinstance(scan.get("memory"), dict):
+        findings.append(memory_finding(scan["memory"], after_search=True))
+    elif scan.get("memory_error"):
+        checks.append(
+            Check(
+                section.check_id(NAME, "bluetooth_memory"),
+                "failed",
+                "Remembering is on, but this search couldn't be added to your Bluetooth "
+                f"memory: {sanitize(str(scan['memory_error']))[:200]}",
+            )
+        )
+    return findings, checks
+
+
+MEMORY_NOTE = (
+    "Phones change their Bluetooth address every 15 minutes or so, so one phone can show as "
+    "several devices. Athena groups them by a name or a pattern in what they send, and marks "
+    'that "possibly the same device". A fixed address is the same device for sure.'
+)
+
+
+def _memory_line(device: dict, recent: int) -> str:
+    shown = sanitize(str(device.get("shown") or ""))[:60]
+    what = bluetooth.KINDS.get(str(device.get("kind")), bluetooth.KINDS["unknown"])
+    head = f'"{shown}", {what}' if shown else what[0].upper() + what[1:]
+    parts = [f"{device.get('id')}: {head}"]
+    searches = _int(device.get("searches"))
+    parts.append(f"seen in {_int(device.get('recent'))} of the last {recent} searches")
+    if searches > _int(device.get("recent")):
+        parts.append(f"{searches} in all")
+    if device.get("new"):
+        parts.append("new this time")
+    elif not device.get("now"):
+        parts.append("seen before, not now")
+    near = bluetooth.NEARNESS.get(str(device.get("signal")), "")
+    if near and device.get("signal") != "unknown":
+        parts.append(f"strongest {near}")
+    last = sanitize(str(device.get("last_seen") or ""))[:20]
+    if last:
+        parts.append(f"last seen {last}")
+    if device.get("grouping") == "possible":
+        parts.append("possibly the same device each time")
+    elif device.get("how") == "private":
+        parts.append("its address changes")
+    return "- " + ", ".join(parts)
+
+
+def memory_finding(memory: dict, after_search: bool = False) -> Finding:
+    """Your Bluetooth memory: what's been nearby for more than one search, new, and missing.
+
+    Names show here without --names: it's the owner's own memory, and they turned it on.
+    """
+    searches, recent = _int(memory.get("searches")), _int(memory.get("recent"))
+    devices = [d for d in memory.get("devices") or [] if isinstance(d, dict)]
+    again = [d for d in devices if _int(d.get("searches")) > 1]
+    lines = [
+        f"Saw: your Bluetooth memory holds {_plural(len(devices), 'device')} from "
+        f"{_plural(searches, 'search', 'searches')}. "
+        f"{_plural(len(again), 'has', 'have')} been nearby in more than one search."
+        + (
+            f" This time: {_int(memory.get('new'))} new, {_int(memory.get('again'))} seen "
+            f"before, and {_int(memory.get('missing'))} seen before but not now."
+            if after_search
+            else ""
+        )
+    ]
+    if again:
+        lines.append("Nearby in more than one search:")
+        lines += [_memory_line(d, recent) for d in again[:40]]
+    once = [d for d in devices if _int(d.get("searches")) <= 1]
+    if once and not after_search:
+        lines.append("Seen in one search only:")
+        lines += [_memory_line(d, recent) for d in once[:40]]
+    elif once:
+        lines.append(
+            f"{_plural(len(once), 'other device was', 'other devices were')} seen in one "
+            "search only. athena recon radio devices lists them all."
+        )
+    lines.append(
+        "Means: devices that keep showing up are probably your own, your household's or your "
+        "neighbours'. " + MEMORY_NOTE + " Athena keeps no place, so it can't tell whether "
+        "something follows you around."
+    )
+    lines.append(
+        "Do: name your own devices so they're easy to spot, like athena recon radio name d1 "
+        '"My phone". Forget one with athena recon radio forget d1, or everything with '
+        "athena recon radio forget --all. athena recon radio remember off stops remembering."
+    )
+    return section.finding(
+        "recon.bt.memory",
+        "bluetooth:memory",
+        "info",
+        "likely",
+        "Your Bluetooth memory, kept because you turned remembering on.",
+        f"Bluetooth memory: {_plural(len(again), 'device')} nearby in more than one search",
+        "\n".join(lines),
+        Action(
+            "devices",
+            "See every device in your memory",
+            ("athena", "recon", "radio", "devices"),
+            "read_only",
+        ),
+        evidence=(
+            _metric("memory_devices", len(devices)),
+            _metric("memory_again", len(again)),
+        ),
+        external=True,
+    )
+
+
+def bluetooth_graph(data: dict) -> dict:
+    """The last Bluetooth search as a graph, for a map: this machine's adapter and each device.
+
+    `data` is the radio section's snapshot. Without a search in it, the graph has only the
+    adapter. Nodes and edges are plain JSON:
+
+    - node: `id`, `type` ("adapter" or "device"), `label`, and for devices `kind`, `kind_text`,
+      `maker`, `signal` ("near", "room", "far" or "unknown"), `rssi` (dBm or None), `seen`
+      (searches it was in, from the memory, or None when remembering is off), `address`
+      ("public", "static", "private" or "unknown") and `new`.
+    - edge: `source`, `target` and `link`: "connected", "paired" or "nearby" (only heard).
+
+    No hardware address is ever in it. A device's label is the owner's own name for it, or,
+    only when names were asked for, the name it sent.
+    """
+    scan = data.get("scan") if isinstance(data, dict) else None
+    graph: dict = {
+        "nodes": [{"id": "adapter", "type": "adapter", "label": "This computer's Bluetooth"}],
+        "edges": [],
+        "searched": isinstance(scan, dict) and not scan.get("failure"),
+    }
+    if not graph["searched"]:
+        return graph
+    named = bool(data.get("names"))
+    for number, device in enumerate(d for d in scan.get("devices") or [] if isinstance(d, dict)):
+        code = str(device.get("kind") or "unknown")
+        code = code if code in bluetooth.KINDS else "unknown"
+        label = sanitize(str(device.get("label") or ""))[:60]
+        if not label and named:
+            label = sanitize(str(device.get("name") or ""))[:60]
+        rssi = device.get("rssi")
+        seen = device.get("seen")
+        node_id = f"bt{number + 1}"
+        graph["nodes"].append(
+            {
+                "id": node_id,
+                "type": "device",
+                "label": label or bluetooth.KINDS[code].removeprefix("probably "),
+                "kind": code,
+                "kind_text": bluetooth.KINDS[code],
+                "maker": sanitize(str(device.get("maker") or ""))[:40],
+                "signal": bluetooth.nearness(rssi if isinstance(rssi, int) else None),
+                "rssi": rssi if isinstance(rssi, int) and not isinstance(rssi, bool) else None,
+                "seen": seen if isinstance(seen, int) and not isinstance(seen, bool) else None,
+                "address": str(device.get("address") or "unknown"),
+                "new": bool(device.get("new")),
+            }
+        )
+        link = (
+            "connected"
+            if device.get("connected")
+            else "paired"
+            if device.get("paired")
+            else "nearby"
+        )
+        graph["edges"].append({"source": "adapter", "target": node_id, "link": link})
+    return graph
 
 
 def _int(value) -> int:
@@ -1086,8 +1382,8 @@ def _nearby(bt: dict, blocked: bool, named: bool) -> tuple[list[Finding], Check]
         "a tracker following you, like an AirTag: that needs a history of places, which it never "
         "keeps. Your phone has a feature for that (Find My on iPhone, unknown tracker alerts on "
         "Android).",
-        "Do: for a fresh list, search with Athena. It asks first, transmits for 10 seconds, "
-        "and keeps nothing.",
+        "Do: for a fresh list, search with Athena. It asks first, transmits for 20 seconds, "
+        "and keeps nothing unless you turned remembering on.",
     ]
     if named and bluez.get("names"):
         lines.append("Heard, shown this once and not kept: " + ", ".join(bluez["names"]))
@@ -1101,7 +1397,7 @@ def _nearby(bt: dict, blocked: bool, named: bool) -> tuple[list[Finding], Check]
             f"{heard} Bluetooth device{'s' if heard != 1 else ''} heard nearby",
             "\n".join(lines),
             # Not read-only: a search transmits, so it's never marked safe to run.
-            Action("scan", "Search for 10 seconds, after you say yes", SCAN_COMMAND, "user_change"),
+            Action("scan", "Search for 20 seconds, after you say yes", SCAN_COMMAND, "user_change"),
             evidence=(_metric("heard", heard), _metric("recent", recent)),
             external=named,
         )

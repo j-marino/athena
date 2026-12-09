@@ -64,13 +64,24 @@ def objects(devices=(), powered=True):
 
 
 class FakeBus:
-    """BlueZ on a fake system bus. Devices appear once discovery has started."""
+    """BlueZ on a fake system bus. Devices appear once discovery has started.
+
+    Time is the bus's own clock, which moves on each time Athena waits for a signal, so a long
+    search takes no real time. `signals` are delivered on the first wait.
+    """
 
     def __init__(self, heard=((STRANGER, STRANGER_ADDRESS, True),), powered=True, fail=None):
         self.heard, self.powered, self.fail = heard, powered, fail or {}
         self.calls: list[str] = []
+        self.filters: list = []
         self.discovering = False
         self.closed = False
+        self.watched = False
+        self.pending: list[tuple[str, str, tuple]] = []
+        self.now = 0.0
+
+    def clock(self):
+        return self.now
 
     def __enter__(self):
         return self
@@ -80,15 +91,27 @@ class FakeBus:
         self.closed = True
         self.discovering = False
 
-    def call(self, path, interface, member):
+    def call(self, path, interface, member, signature=None, body=()):
         self.calls.append(member)
         if member in self.fail:
             raise self.fail[member]
         if member == "GetManagedObjects":
             return (objects(self.heard if self.discovering else (), self.powered),)
         assert path == "/org/bluez/hci0" and interface == "org.bluez.Adapter1"
+        if member == "SetDiscoveryFilter":
+            assert signature == "a{sv}"
+            self.filters.append(body[0])
+            return ()
         self.discovering = member == "StartDiscovery"
         return ()
+
+    def watch(self):
+        self.watched = True
+
+    def signals(self, timeout):
+        self.now += timeout
+        found, self.pending = self.pending, []
+        return found
 
 
 @pytest.fixture
@@ -119,7 +142,14 @@ def machine(monkeypatch):
     monkeypatch.setattr(probe, "run", run)
     monkeypatch.setattr(subprocess, "Popen", no_programs)
     monkeypatch.setattr(bt, "Bus", lambda: bus)
-    monkeypatch.setattr(bt, "_wait", lambda seconds, sleep, cancel: None)
+    real_listen = bt._listen
+    monkeypatch.setattr(
+        bt,
+        "_listen",
+        lambda bus, heard, seconds, clock, cancel: real_listen(
+            bus, heard, seconds, bus.clock, cancel
+        ),
+    )
     monkeypatch.setattr(cli_radio, "terminal", lambda: True)
     state["calls"], state["bus"] = calls, bus
     return state
@@ -149,7 +179,7 @@ def test_the_question_says_it_transmits_and_no_means_nothing_is_sent(machine):
     result = invoke("--bluetooth-scan", input="n\n")
     assert result.exit_code == 1 and machine["bus"].calls == []
     assert "A search transmits" in result.stderr and "Nothing was sent" in result.stderr
-    assert "Search for 10 seconds now?" in result.stderr
+    assert "Search for 20 seconds now?" in result.stderr
     result = invoke("--bluetooth-scan", input="\n")
     assert machine["bus"].calls == []
 
@@ -178,7 +208,11 @@ def test_yes_at_the_question_searches_once_and_shows_counts(machine):
 
 def test_seconds_are_capped(machine):
     assert invoke("--bluetooth-scan", "--seconds", "300", input="y\n").exit_code == 2
-    assert bt.scan(300, connect=lambda: FakeBus(), sleep=lambda s: None)["seconds"] == 30
+    assert invoke("--bluetooth-scan", "--seconds", "60", input="y\n").exit_code == 0
+    bus = FakeBus()
+    assert bt.scan(300, connect=lambda: bus, clock=bus.clock)["seconds"] == 60
+    # The whole minute is listened through, on the bus's clock.
+    assert bus.now >= 60
 
 
 # ---- Discovery always stops.
@@ -186,9 +220,10 @@ def test_seconds_are_capped(machine):
 
 def test_discovery_stops_after_the_search():
     bus = FakeBus()
-    found = bt.scan(3, connect=lambda: bus, sleep=lambda s: None)
+    found = bt.scan(3, connect=lambda: bus, clock=bus.clock)
     assert bus.calls == [
         "GetManagedObjects",
+        "SetDiscoveryFilter",
         "StartDiscovery",
         "GetManagedObjects",
         "StopDiscovery",
@@ -199,10 +234,10 @@ def test_discovery_stops_after_the_search():
 def test_ctrl_c_still_stops_discovery(monkeypatch):
     bus = FakeBus()
 
-    def interrupted(seconds, sleep, cancel):
+    def interrupted(*args):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(bt, "_wait", interrupted)
+    monkeypatch.setattr(bt, "_listen", interrupted)
     with pytest.raises(KeyboardInterrupt):
         bt.scan(10, connect=lambda: bus)
     assert bus.calls[-1] == "StopDiscovery" and bus.closed
@@ -212,19 +247,19 @@ def test_an_error_mid_search_still_stops_discovery():
     bus = FakeBus()
     real = bus.call
 
-    def flaky(path, interface, member):
+    def flaky(path, interface, member, *rest):
         if member == "GetManagedObjects" and bus.discovering:
             raise bt.BusError("org.freedesktop.DBus.Error.NoReply")
-        return real(path, interface, member)
+        return real(path, interface, member, *rest)
 
     bus.call = flaky
-    found = bt.scan(3, connect=lambda: bus, sleep=lambda s: None)
+    found = bt.scan(3, connect=lambda: bus, clock=bus.clock)
     assert found["failure"] == "refused" and bus.calls[-1] == "StopDiscovery" and bus.closed
 
 
 def test_a_failed_stop_is_said_and_the_connection_still_closes():
     bus = FakeBus(fail={"StopDiscovery": bt.BusError("org.bluez.Error.Failed")})
-    found = bt.scan(3, connect=lambda: bus, sleep=lambda s: None)
+    found = bt.scan(3, connect=lambda: bus, clock=bus.clock)
     assert found["stopped"] is False and bus.closed
     finding, _ = judged_scan({"scan": found})
     assert "ends anyway once Athena disconnects" in finding.detail
@@ -233,14 +268,14 @@ def test_a_failed_stop_is_said_and_the_connection_still_closes():
 def test_ctrl_c_in_the_cli_says_it_stopped_and_offers_the_way_back(machine, monkeypatch):
     machine["service"] = "inactive"
 
-    def interrupted(seconds, sleep, cancel):
+    def interrupted(*args):
         raise KeyboardInterrupt
 
     def started(*args, **kwargs):
         machine["service"] = "active"
         return True
 
-    monkeypatch.setattr(bt, "_wait", interrupted)
+    monkeypatch.setattr(bt, "_listen", interrupted)
     monkeypatch.setattr(cli_radio.typer, "confirm", started)
     result = invoke("--bluetooth-scan")
     assert result.exit_code == 130
@@ -333,9 +368,9 @@ def test_names_and_makers_only_with_names_and_never_an_address(machine, tmp_path
         ("00-00-5E-00-53-9B", "00:00:5E:00:53:9B", True),
         ("Old-Cache-Entry", "00:00:5E:00:53:9C", False),
     )
-    found = bt.scan(3, names=True, connect=lambda: machine["bus"], sleep=lambda s: None)
+    found = bt.scan(3, names=True, connect=lambda: machine["bus"], clock=machine["bus"].clock)
     assert found["heard"] == 2
-    names = [item["name"] for item in found["names"]]
+    names = [item["name"] for item in found["devices"]]
     # BlueZ names a nameless device after its address. That's an address, so it's dropped.
     assert STRANGER in names and "" in names and "Old-Cache-Entry" not in names
     assert "53:9A" not in json.dumps(found).upper() and "53-9B" not in json.dumps(found).upper()
@@ -375,7 +410,10 @@ def test_a_search_is_never_saved_and_names_reach_no_file(machine, tmp_path):
 def test_a_device_name_is_untrusted_text():
     nasty = "[bold]Phone\x1b[31m‮"
     finding, _ = judged_scan(
-        {"names": True, "scan": {"heard": 1, "names": [{"name": nasty, "maker": "[red]x"}]}}
+        {
+            "names": True,
+            "scan": {"heard": 1, "devices": [{"name": nasty, "maker": "[red]x", "named": True}]},
+        }
     )
     detail = finding.detail
     assert "Phone" in detail and "[bold]" in detail
