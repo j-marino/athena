@@ -77,7 +77,7 @@ This extends the tiers in `docs/plan.md` 4.1. Tier 0 is unchanged.
 | **0 Observe** | Read sysfs, `/proc` and fixed probes. Everything in sections 3, 5 and 6 | Athena, when a person asks | `safety/probe.py`'s list, no shell, no root, no network. Domain code can't import `subprocess` or `socket` |
 | **0r Root collect** | USBGuard's device list and rules | A person, with `sudo athena collect` | `probe.ROOT_ALLOWED`, as in plan 4.14 |
 | **N Contact one service** (new) | The public lookup in section 7 | Athena, **only when a person asks for it that time** | A fixed list of hosts in the recon tool, checked on every request and redirect like `tools/web/scope.py`. Only in the tool, never in a domain or the background job |
-| **A Active on the local network** | Discovering other devices, port scans | **Not in this version.** Copy-only commands at most (12, decision 55) | A person-set scope, if it ever exists |
+| **A Active on the local network** | Discovering other devices, port scans | `athena recon network scan`, only when a person asks that time (decision 81, changing 55) | A person-set scope (`athena recon network scope add`): private, directly connected, at most a /22. Every packet goes through one rate limiter, and only `tools/recon/lan_scan.py` may open sockets |
 | **2-4 Changes** | Installing USBGuard, turning off automount, imaging a stick | The person, by copying | Athena never runs them. Each says what it does and how to undo it |
 
 ### 2.3 Rules recon adds, on top of CLAUDE.md
@@ -583,7 +583,7 @@ Numbered after `docs/plan.md`'s last decision.
 | 52 | How to read the ASN data | **A small standard-library MMDB reader** in the domain, with bounds checks. No process per address, and no new dependency. `mmdblookup` through a probe is the fallback if the reader turns out fiddly |
 | 53 | Where owner names come from | **Fedora's `dbip-lite-asn` package**, credited on screen. An Athena download only if a real user lacks the package, pinned and approved like `games get` |
 | 54 | How opt-in is the public lookup? | **Every time.** A command or button that names the host. No setting that turns it on for good, and never in the background |
-| 55 | Local network discovery (other devices on your Wi-Fi) | **Not in this version.** The neighbour table shows devices your machine already talked to, which is passive. If you want more later: a person-added scope of your own current private network only, rate-limited, with the README promise changed openly. Even then, I'd start with copy-only `nmap -sn` commands |
+| 55 | Local network discovery (other devices on your Wi-Fi) | **Not in this version.** The neighbour table shows devices your machine already talked to, which is passive. If you want more later: a person-added scope of your own current private network only, rate-limited, with the README promise changed openly. Even then, I'd start with copy-only `nmap -sn` commands. **Changed by the owner: see 81** |
 | 56 | Can Athena image a found stick for you, with root? | **No.** Copy-only commands, checked by Athena between steps. `athena collect` takes no paths, and giving root code a device path to read from a hostile stick is the riskiest thing that could be added |
 | 57 | How strongly does the guide discourage plugging in? | **Decided by the owner: not at all.** No "hand it in" advice and no repeated warnings. The guide goes straight to the guarded steps, with one line on what they leave open |
 | 58 | Are other people's network and device names shown at all? | **On screen, yes, with `--names` or the TUI's toggle. Never kept, and not in `--json` without `--names`.** Counts by default, since most of the value is in counts and channels |
@@ -592,6 +592,7 @@ Numbered after `docs/plan.md`'s last decision.
 | 61 | Live USB refresh on the Recon page | **Yes, by re-reading sysfs every 2 s while the page is open.** No udev listener, and nothing resident |
 | 62 | Trackers that follow you (AirTag-style) | **No.** It needs a history of places. Point to the phone features made for it |
 | 63 | Name of the command and page | **`athena recon`, page "Recon".** The README already uses the word. If you'd prefer something gentler for beginners, "Surroundings" fits the "what's around you" idea |
+| 81 | Active discovery on your own network (replaces 55's "not in this version") | **Decided by the owner on 2026-12-09:** "The network recon needs to do more of a deep dive: IoT devices, other devices." and "This is all on my home network, so go ahead with anything you need to." Built as `athena recon network`: a scope only a person adds (`scope add`), private, at most a /22 for IPv4, and directly connected; a scan only on `scan`, asked every time unless `--yes`, rate-limited (50 probes a second by default, 200 at most) with a time limit, no root. It pings, tries 16 ports, asks mDNS, SSDP and NetBIOS, and reads UPnP descriptions and page titles from in-scope addresses only. Devices are remembered per scope range in `~/.local/share/athena/recon/network.json` (0600), never with a Wi-Fi name or location. Python sockets, not nmap, since the sandbox has no network variant. See `docs/handoff/recon-network.md` |
 
 ---
 
