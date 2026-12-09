@@ -9,7 +9,7 @@ from rich.console import Console
 from rich.text import Text
 
 from athena.contract import data_envelope
-from athena.core import history, recipes, sandbox
+from athena.core import flag_notes, history, recipes, sandbox
 from athena.core.recipe_scan import RecipeScanError, collect
 from athena.core.report import DetailsOption, print_findings, print_json
 from athena.core.sanitize import sanitize
@@ -111,12 +111,19 @@ def show(section: SectionArgument, name: NameArgument, as_json: JsonOption = Fal
     recipe = _section(section).get(name)
     if recipe is None:
         _fail(f"There's no recipe called {sanitize(name)} in {sanitize(section)}.")
+    notes = flag_notes.script_notes(recipe.body) if flag_notes.enabled() else []
     if as_json:
-        data = {**_recipe_data(recipe), "body": recipe.body}
+        explain = [{"program": n.program, "flag": n.flag, "meaning": n.meaning} for n in notes]
+        data = {**_recipe_data(recipe), "body": recipe.body, "explain": explain}
         _emit("show", data)
         return
     console.print(Text(f"# {recipe.path} ({recipe.origin})", style="dim"))
     console.print(Text(recipe.path.read_text(encoding="utf-8", errors="replace")))
+    if notes:
+        # Only Athena's own hand-written notes, so none of these can be wrong guesses.
+        console.print(Text("What the flags mean:", style="bold"))
+        for note in notes:
+            console.print(Text(sanitize(f"  {note.program} {note}"), style="dim"))
 
 
 @app.command()

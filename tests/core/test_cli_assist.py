@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from athena.core import cli_assist, history, recipes, sandbox
+from athena.core import cli_assist, distro, history, recipes, sandbox
 from athena.core.suggestion import Suggestion
 from athena.core.terminal import Command
 
@@ -15,10 +15,41 @@ def titles(items):
     return [item.title for item in items]
 
 
-def test_a_missing_tool_gets_an_install_command():
+@pytest.fixture
+def on_fedora(tmp_path, monkeypatch):
+    release = tmp_path / "os-release"
+    release.write_text("ID=fedora\n")
+    monkeypatch.setattr(distro, "OS_RELEASE", (release,))
+    return release
+
+
+def test_a_missing_tool_gets_an_install_command(on_fedora):
     [install, *_] = run("binwalk x.bin", 127)
     assert install.payload == "sudo dnf install binwalk"
     assert run("nosuchtool-x", 127)[0].payload.startswith("dnf provides")
+
+
+def test_install_commands_follow_the_distro(on_fedora):
+    on_fedora.write_text("ID=ubuntu\nID_LIKE=debian\n")
+    assert run("exiftool a.jpg", 127)[0].payload == "sudo apt install libimage-exiftool-perl"
+    on_fedora.write_text("ID=arch\n")
+    assert run("tshark -r a.pcap", 127)[0].payload == "sudo pacman -S wireshark-cli"
+    on_fedora.write_text('ID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"\n')
+    assert run("xxd a.bin", 127)[0].payload == "sudo zypper install xxd"
+
+
+def test_a_package_that_does_not_exist_is_never_named(on_fedora):
+    """Fedora's john has no zip2john, so it mustn't say dnf install john."""
+    [first, *_] = run("zip2john a.zip", 127)
+    assert "dnf install" not in first.payload and "openwall" in first.payload
+    on_fedora.write_text("ID=rocky\nID_LIKE=rhel centos fedora\n")
+    assert all("install binwalk" not in i.payload for i in run("binwalk x.bin", 127))
+    assert "dnf provides '*/bin/binwalk'" in [i.payload for i in run("binwalk x.bin", 127)]
+
+
+def test_without_the_linux_ideas_ctf_still_finds_the_package(on_fedora):
+    cli_assist.set_ideas("linux", False)
+    assert run("nosuchtool-x", 127)[0].payload == "dnf provides '*/bin/nosuchtool-x'"
 
 
 def test_a_failed_steghide_suggests_stegseek():
