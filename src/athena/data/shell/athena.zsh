@@ -28,16 +28,27 @@ _athena_precmd() {
 }
 _athena_tips_on="${XDG_CONFIG_HOME:-$HOME/.config}/athena/tips-on"
 _athena_tips_dir="${XDG_RUNTIME_DIR:-}/athena-tips"
+_athena_tips_pause="${XDG_CONFIG_HOME:-$HOME/.config}/athena/tips-pause"
 _athena_tips_count=0
 _athena_tips_record() {
   [[ -n "$XDG_RUNTIME_DIR" && -e "$_athena_tips_on" && "${ATHENA_TIPS:-1}" != 0 ]] || return 0
   _athena_tips_show
   [[ -n "$_athena_cmd" && "$_athena_cmd" != " "* && "$_athena_cmd" != *$'\n'* ]] || return 0
   (( _athena_tips_count < 5000 )) || return 0
+  _athena_tips_paused && return 0
   [[ "${(L)_athena_cmd}" == *(pass|token|secret|key|auth|://*@)* ]] && return 0
   [[ -d "$_athena_tips_dir" ]] || (umask 077; mkdir -p "$_athena_tips_dir") 2>/dev/null
   (( _athena_tips_count += 1 ))
   printf '%s\t%s\n' "$1" "$_athena_cmd" >> "$_athena_tips_dir/session-$$" 2>/dev/null
+}
+_athena_tips_paused() {
+  [[ -e "$_athena_tips_pause" ]] || return 1
+  local ends=""
+  read -r ends < "$_athena_tips_pause" 2>/dev/null
+  # Without a clock or a readable time, stay paused: recording less is the safe mistake.
+  local now=${(%):-%D{%s}}
+  [[ "$ends" =~ '^[0-9]+$' && "$now" =~ '^[0-9]+$' ]] || return 0
+  (( now < ends ))
 }
 _athena_tips_show() {
   [[ -z "$_athena_tips_seen" ]] || return 0

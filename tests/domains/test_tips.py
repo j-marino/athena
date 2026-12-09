@@ -97,6 +97,7 @@ def test_no_private_text_reaches_the_store_or_its_tips():
         ("cat a | grep b", "<complex>"),
         ("sudo tar -x", "tar -x"),
         ("curl --header=x https://a.invalid", "curl <flag> <arg>"),
+        ("grep -r -i word .", "grep -r -i <arg> <arg>"),
     ],
 )
 def test_shapes_keep_only_what_is_known(typed, shape):
@@ -788,3 +789,170 @@ def test_the_docs_say_what_the_hook_really_does():
     for shell in terminal.SHELLS:
         assert "If you've turned on tips" in terminal.hook(shell)
     assert Path(tips.__file__).read_text().count("No AI") >= 1
+
+
+# ---- Level, pause, wrong tips and alternatives
+
+
+def shapes_of(store, program, uses, flags):
+    for flag in flags:
+        store["shapes"][f"{program} {flag} <arg>"] = {"2026-W50": uses // len(flags)}
+    return store
+
+
+def test_skill_is_per_program():
+    store = tips.new_store()
+    shapes_of(store, "grep", 120, ["-i", "-v", "-n", "-r", "-c", "-o"])
+    shapes_of(store, "tar", 30, ["-x"])
+    assert tips.skill(store, "grep") == "fluent"
+    assert tips.skill(store, "tar") == "regular"
+    assert tips.skill(store, "awk") == "new"
+
+
+def test_a_fluent_user_gets_no_basic_shortening_but_still_gets_missed_flags():
+    store = ingest(tips.new_store(), [(0, "grep --ignore-case a b")] * 40 + retry() * 2)
+    kinds = {tip.kind for tip in tips.find_tips(store, trusting)}
+    assert kinds == {"serious_time_save", "missed_flag"}
+    shapes_of(store, "grep", 200, ["-v", "-n", "-r", "-c", "-o", "-w"])
+    assert [tip.kind for tip in tips.find_tips(store, trusting)] == ["missed_flag"]
+    assert len(tips.find_tips(store, trusting, level="regular")) == 2
+    plain = ingest(tips.new_store(), [(0, "grep --ignore-case a b")] * 40)
+    assert tips.find_tips(plain, trusting, level="fluent") == []
+
+
+def test_a_refused_tip_is_not_mistaken_for_one_you_acted_on():
+    store = ready(ingest(tips.new_store(), [(0, "grep --ignore-case a b")] * 40))
+    [tip] = tips.find_tips(store, trusting)
+    now = tips._total(store["synonym"][tip.source[1]])
+    store["tips"][tip.id] = {"shown": 1, "last_shown": DAY.isoformat(), "count_when_shown": now}
+    ingest(store, [], shell=tips.parse_shell("", "grep\n"))
+    assert tips.find_tips(store, trusting) == []
+    tips.settle_outcomes(store, tips.candidate_tips(store))
+    assert store["tips"][tip.id].get("outcome", "") == ""
+
+
+def grep_folders(times):
+    return ingest(tips.new_store(), [(0, "grep -r word .")] * times)
+
+
+def test_an_alternative_is_offered_only_for_a_job_you_do_often():
+    assert tips.find_alternatives(grep_folders(tips.MIN_ALTERNATIVE_USES - 1), trusting) == []
+    [alternative] = tips.find_alternatives(grep_folders(tips.MIN_ALTERNATIVE_USES), trusting)
+    assert "different tool" in alternative.line and "behaves differently" in alternative.why
+
+
+def test_an_alternative_needs_the_real_tool_and_not_a_function():
+    store = grep_folders(20)
+    assert tips.find_alternatives(store, lambda _program: False) == []
+    ingest(store, [], shell=tips.parse_shell("", "rg\n"))
+    assert tips.find_alternatives(store, trusting) == []
+
+
+def test_alternatives_are_never_tips():
+    store = ready(grep_folders(50))
+    assert tips.find_tips(store, trusting) == []
+
+
+@pytest.mark.parametrize(
+    "text, length",
+    [("30m", timedelta(minutes=30)), ("2h", timedelta(hours=2)), ("3D", timedelta(days=3))],
+)
+def test_pause_lengths(text, length):
+    assert tips.parse_length(text) == length
+
+
+@pytest.mark.parametrize("text", ["", "0h", "h", "1w", "-1h", "1.5h", "1h; rm x", "99999h"])
+def test_anything_else_is_not_a_pause_length(text):
+    assert tips.parse_length(text) is None
+
+
+def test_a_pause_ends_by_itself_and_is_capped():
+    until = tips.pause(timedelta(hours=1), now=1000.0)
+    assert until == 1000.0 + 3600
+    assert tips.paused(now=1000.0 + 3599)
+    assert not tips.paused(now=until) and not tips.pause_marker().exists()
+    assert tips.pause(timedelta(days=400), now=0.0) == tips.MAX_PAUSE.total_seconds()
+
+
+def test_an_unreadable_pause_is_removed():
+    tips.pause_marker().parent.mkdir(parents=True, exist_ok=True)
+    tips.pause_marker().write_text("soon")
+    assert not tips.paused() and not tips.pause_marker().exists()
+
+
+def test_a_wrong_tip_is_muted_and_kept_to_report_without_private_text():
+    store = ingest(tips.new_store(), [(0, text) for text in PLANTED] * 30 + retry() * 2)
+    for tip in tips.candidate_tips(store):
+        assert tips.mark_wrong(tip.id, store, DAY) == tip
+    mutes = tips.load_mutes()
+    assert {entry["id"] for entry in mutes["wrong"]} <= set(mutes["tips"])
+    assert any("mkdir failed" in entry["line"] for entry in mutes["wrong"])
+    text = tips.mutes_file().read_text()
+    for secret in SECRETS:
+        assert secret not in text, secret
+
+
+def test_marking_the_same_tip_wrong_twice_keeps_one_entry():
+    store = ingest(tips.new_store(), retry() * 2)
+    [tip] = tips.find_tips(store, trusting)
+    tips.mark_wrong(tip.id, store, DAY)
+    tips.mark_wrong(tip.id, store, DAY)
+    assert len(tips.load_mutes()["wrong"]) == 1
+
+
+def cli(*arguments):
+    from typer.testing import CliRunner
+
+    from athena.cli import build_app
+    from athena.core.registry import discover
+
+    return CliRunner().invoke(build_app(discover()), ["tips", *arguments])
+
+
+def test_the_cli_pauses_and_resumes():
+    turn_on()
+    paused = cli("pause", "2h")
+    assert paused.exit_code == 0 and "Paused until" in paused.stdout and tips.paused()
+    assert "Paused" in cli().stdout
+    assert cli("resume").exit_code == 0 and not tips.paused()
+    assert cli("pause", "soon").exit_code == 2 and not tips.paused()
+
+
+def test_the_cli_sets_and_shows_a_level():
+    assert cli("level", "fluent").exit_code == 0 and tips.load_mutes()["level"] == "fluent"
+    assert "Level: fluent" in cli("level").stdout
+    assert cli("level", "expert").exit_code == 2
+    assert cli("level", "auto").exit_code == 0 and tips.load_mutes()["level"] == ""
+
+
+def test_the_cli_marks_and_lists_wrong_tips():
+    assert "No tips marked wrong" in cli("wrong").stdout
+    tips.save_store(ingest(tips.new_store(), retry() * 2))
+    [tip] = tips.find_tips(tips.load_store(), trusting)
+    assert cli("wrong", tip.id).exit_code == 0
+    listed = cli("wrong").stdout
+    assert tip.id in listed and "mkdir failed" in listed
+    assert "Nothing worth mentioning" in cli().stdout
+
+
+def test_the_cli_shows_alternatives_only_when_asked(monkeypatch):
+    monkeypatch.setattr(tips, "program_is", trusting)
+    tips.save_store(grep_folders(50))
+    assert "ripgrep" not in cli().stdout
+    shown = cli("--alternatives").stdout
+    assert "ripgrep" in shown and "Different tools, with different behaviour" in shown
+
+
+PAUSE_ENDS = {"future": 4102444800, "past": 1000}
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("when", sorted(PAUSE_ENDS))
+def test_a_pause_stops_the_hook_writing(shell, when, tmp_path):
+    (tmp_path / "config" / "athena").mkdir(parents=True)
+    (tmp_path / "config" / "athena" / "tips-pause").write_text(f"{PAUSE_ENDS[when]}\n")
+    folder, _ended, _output = play_shell(shell, tmp_path, ["true while-paused"], close="exit")
+    files = list(folder.glob("session-*"))
+    written = bool(files) and "while-paused" in files[0].read_text()
+    # fish has no clock, so it waits for Athena to remove a pause that has ended.
+    assert written == (when == "past" and shell != "fish")

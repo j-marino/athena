@@ -15,6 +15,7 @@ import re
 import shlex
 import shutil
 import tempfile
+import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -28,6 +29,17 @@ MAX_LINE = 4096
 MAX_SPOOL_BYTES = 2 * 1024 * 1024
 ON_MARKER = "tips-on"
 QUIET_MARKER = "tips-quiet"
+PAUSE_MARKER = "tips-pause"
+MAX_PAUSE = timedelta(days=30)
+LEVELS = ("new", "regular", "fluent")
+# How much use makes someone regular or fluent with one program. Starting guesses, like the rest.
+REGULAR_USES = 20
+FLUENT_USES = 100
+FLUENT_FLAGS = 6
+# The most skilled a person can be and still get each kind of tip. A shorter spelling is basic, so
+# someone fluent with a program who still types the long one probably means to.
+LEVEL_MAX = {"serious_time_save": "regular"}
+MIN_ALTERNATIVE_USES = 8
 NEXT_TIP = "next-tip"
 # The bars for a tip. They're strict on purpose: fewer is safer than more.
 MIN_MISSED_FLAG = 2
@@ -125,6 +137,7 @@ IDENTITIES = {
     "curl": Identity(frozenset({"curl"}), (b"libcurl",), (b"BusyBox",)),
     "journalctl": Identity(frozenset({"journalctl"}), (b"systemd",)),
     "git": Identity(frozenset({"git"}), (b"git version",)),
+    "rg": Identity(frozenset({"rg"}), (b"ripgrep",)),
 }
 _ELF = b"\x7fELF"
 
@@ -147,6 +160,11 @@ def on_marker() -> Path:
 
 def quiet_marker() -> Path:
     return settings.config_dir() / QUIET_MARKER
+
+
+def pause_marker() -> Path:
+    """Holds the time a pause ends, in seconds. The shell hook reads it with builtins only."""
+    return settings.config_dir() / PAUSE_MARKER
 
 
 def mutes_file() -> Path:
@@ -359,16 +377,16 @@ def shape_of(text: str, installed=is_on_path) -> str:
         parts.append(subcommand)
         rest = rest[1:]
     known = _known_flags(program, subcommand, flag_notes._table())
-    long_ok = {
-        name
-        for key, name in [
-            (k[1], k[1]) for k in SYNONYMS if k[0] in (program, f"{program} {subcommand}")
-        ]
+    curated = {
+        spelling
+        for (name, long_form), short in SYNONYMS.items()
+        if name in (program, f"{program} {subcommand}")
+        for spelling in (long_form, short)
     }
     for word in rest:
         if word.startswith("-") and word != "-":
             name = word.split("=", 1)[0]
-            parts.append(name if name in known or name in long_ok else "<flag>")
+            parts.append(name if name in known or name in curated else "<flag>")
         else:
             parts.append("<arg>")
     return " ".join(parts)
@@ -572,12 +590,23 @@ def _tip_id(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:4]
 
 
-def find_tips(store: dict, identify=program_is) -> list[Tip]:
+def find_tips(store: dict, identify=None, level: str = "") -> list[Tip]:
     """What's worth saying, best first. Usually nothing.
 
     It reads the store, and `identify` reads a program's file for a tip that depends on which
-    program it is. Any doubt about what a name means drops the tip (see `refused`).
+    program it is. Any doubt about what a name means drops the tip (see `refused`), and so does a
+    tip below your skill with that program. `level` is the one you set, if you set one.
     """
+    kept = [
+        tip
+        for tip in candidate_tips(store)
+        if not refused(store, tip, identify) and suits(store, tip, level)
+    ]
+    return sorted(kept, key=lambda tip: (-tip.level, tip.id))
+
+
+def candidate_tips(store: dict) -> list[Tip]:
+    """Every tip the counts would support, before checking it's right for you. Never shown as is."""
     found = []
     for key, weeks in store.get("missed_flag", {}).items():
         count = _total(weeks)
@@ -632,11 +661,10 @@ def find_tips(store: dict, identify=program_is) -> list[Tip]:
                     name.split()[0],
                 )
             )
-    kept = [tip for tip in found if not refused(store, tip, identify)]
-    return sorted(kept, key=lambda tip: (-tip.level, tip.id))
+    return found
 
 
-def refused(store: dict, tip: Tip, identify=program_is) -> bool:
+def refused(store: dict, tip: Tip, identify=None) -> bool:
     """Whether a tip could be wrong for you, so it mustn't be shown.
 
     A name that recently was an alias, a function or a builtin in one of your terminals may not run
@@ -648,7 +676,120 @@ def refused(store: dict, tip: Tip, identify=program_is) -> bool:
         return not tip.name or bool(store.get("unsure_alias", {}).get(tip.name))
     if not tip.name or tip.name in BUILTINS or store.get("shadowed", {}).get(tip.name):
         return True
+    identify = identify or program_is
     return tip.kind == "serious_time_save" and not identify(tip.name)
+
+
+def skill(store: dict, program: str) -> str:
+    """How well you know one program, from how often you use it and how many of its flags.
+
+    Per program, so being fluent with git says nothing about awk. Only known flags count, since
+    unknown ones are stored as <flag>.
+    """
+    uses = 0
+    flags = set()
+    for shape, weeks in store.get("shapes", {}).items():
+        words = shape.split()
+        if words[0] == program:
+            uses += _total(weeks)
+            flags.update(word for word in words[1:] if word.startswith("-"))
+    if uses >= FLUENT_USES and len(flags) >= FLUENT_FLAGS:
+        return "fluent"
+    return "regular" if uses >= REGULAR_USES else "new"
+
+
+def suits(store: dict, tip: Tip, level: str = "") -> bool:
+    """Whether a tip is at your level with its program. A level you set wins over the guess."""
+    highest = LEVEL_MAX.get(tip.kind)
+    if highest is None:
+        return True
+    yours = level if level in LEVELS else skill(store, tip.name)
+    return LEVELS.index(yours) <= LEVELS.index(highest)
+
+
+@dataclass(frozen=True)
+class Alternative:
+    """A different tool for a job you do often. Never a tip, never passive, and never "the same"."""
+
+    id: str
+    line: str
+    why: str
+
+
+# Each says plainly that it's a different tool that behaves differently. Only shown if installed,
+# known by reading its file, and not an alias or function in your shell.
+ALTERNATIVES = {
+    "rg": (
+        "grep",
+        ("-r", "--recursive"),
+        "rg (ripgrep) is a different tool that also searches folders, often faster.",
+        "It behaves differently from grep -r: by default it skips hidden files, binary files and "
+        "anything listed in .gitignore, and its flags aren't all the same. See man rg.",
+    ),
+}
+
+
+def find_alternatives(store: dict, identify=None) -> list[Alternative]:
+    """Other tools worth knowing about, for `athena tips --alternatives` only."""
+    identify = identify or program_is
+    found = []
+    for tool, (program, flags, line, why) in ALTERNATIVES.items():
+        uses = sum(
+            _total(weeks)
+            for shape, weeks in store.get("shapes", {}).items()
+            if shape.split()[0] == program and set(shape.split()) & set(flags)
+        )
+        if (
+            uses >= MIN_ALTERNATIVE_USES
+            and not store.get("shadowed", {}).get(tool)
+            and identify(tool)
+        ):
+            found.append(Alternative(_tip_id(f"alternative {tool}"), line, why))
+    return found
+
+
+def paused(now: float | None = None) -> bool:
+    """Whether recording is paused. An unreadable or past pause is removed, and isn't a pause."""
+    now = time.time() if now is None else now
+    try:
+        until = int(pause_marker().read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        pause_marker().unlink(missing_ok=True)
+        return False
+    if until <= now:
+        pause_marker().unlink(missing_ok=True)
+        return False
+    return True
+
+
+def pause(length: timedelta, now: float | None = None) -> float:
+    """Stop recording for a while. Returns when it ends, in seconds."""
+    now = time.time() if now is None else now
+    until = now + min(length, MAX_PAUSE).total_seconds()
+    _write_private(pause_marker(), f"{int(until)}\n")
+    return until
+
+
+def parse_length(text: str) -> timedelta | None:
+    """30m, 2h or 3d. Anything else is None."""
+    match = re.fullmatch(r"([1-9][0-9]{0,3})([mhd])", text.strip().lower())
+    if not match:
+        return None
+    unit = {"m": "minutes", "h": "hours", "d": "days"}[match[2]]
+    return timedelta(**{unit: int(match[1])})
+
+
+def mark_wrong(tip_id: str, store: dict, day: date) -> Tip | None:
+    """Mute a tip you say is wrong, and keep its line here so you can report it. Never sent."""
+    tip = next((tip for tip in candidate_tips(store) if tip.id == tip_id), None)
+    mutes = load_mutes()
+    mutes["tips"] = sorted({*mutes.get("tips", []), tip_id})
+    wrong = [entry for entry in mutes.get("wrong", []) if entry.get("id") != tip_id]
+    wrong.append({"id": tip_id, "line": tip.line if tip else "", "day": day.isoformat()})
+    mutes["wrong"] = wrong
+    save_mutes(mutes)
+    next_tip_file().unlink(missing_ok=True)
+    return tip
 
 
 def _state(store: dict, tip: Tip) -> dict:
@@ -820,9 +961,10 @@ def session_end(pid: str, day: date | None = None) -> int:
         for used in (file, alias_file, function_file):
             used.unlink(missing_ok=True)
         handled += 1
-    tips = find_tips(store)
-    settle_outcomes(store, tips)
+    settle_outcomes(store, candidate_tips(store))
+    paused()  # Removes a pause that has ended, since fish has no clock to tell.
     if not quiet_marker().exists():
+        tips = find_tips(store, level=mutes.get("level", ""))
         chosen = choose_passive(store, tips, day, frozenset(mutes.get("tips", [])))
         if chosen and not next_tip_file().exists():
             _write_private(next_tip_file(), line_for(chosen) + "\n")
