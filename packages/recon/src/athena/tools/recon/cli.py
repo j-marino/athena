@@ -16,13 +16,15 @@ athena recon usb              what's plugged in, and anything odd about it
 athena recon usb found        steps for a USB stick you found
 athena recon connections      what this machine talks to
 athena recon radio            Wi-Fi and Bluetooth around you
+athena recon radio --bluetooth-scan   search for Bluetooth devices, after you say yes
 athena recon public           what the internet sees of this connection
 athena recon --details        every explanation and command
 athena recon --brief          only what needs attention, or couldn't be checked
 athena recon --json           the same, for a script to read
 
-Recon only listens. It reads what this machine already knows, and never scans a network, rescans
-Wi-Fi or starts Bluetooth discovery. Other people's network names and addresses are never kept.
+Recon only listens, unless you ask. It reads what this machine already knows, and never scans a
+network or rescans Wi-Fi. It searches for Bluetooth devices only with `athena recon radio
+--bluetooth-scan`, after you say yes. Other people's network names and addresses are never kept.
 Only `athena recon public` contacts anything, and only when you run it.
 
 Every section says what it could not check, and never reports that as fine."""
@@ -39,7 +41,7 @@ def main(
     details: output.DetailsOption = False,
     brief: output.BriefOption = False,
 ) -> None:
-    """What's plugged in, what this machine talks to, and what's around you. It only listens."""
+    """What's plugged in, what this machine talks to, and what's around you."""
     if ctx.invoked_subcommand is None:
         output.show(
             DEFAULT, "all", as_json, stable, save_snapshot, from_snapshot, None, details, brief

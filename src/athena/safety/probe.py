@@ -134,6 +134,8 @@ RECON: dict[tuple[str, ...], int] = {
     ("boltctl", "list"): RECON_TIMEOUT,
     ("systemctl", "is-active", "usbguard"): RECON_TIMEOUT,
     ("systemctl", "is-enabled", "usbguard"): RECON_TIMEOUT,
+    # Whether Bluetooth starts at boot, so recon can offer to keep it off for good.
+    ("systemctl", "is-enabled", "bluetooth"): RECON_TIMEOUT,
     ("gsettings", "get", "org.gnome.desktop.media-handling", "automount"): RECON_TIMEOUT,
     ("gsettings", "get", "org.gnome.desktop.media-handling", "automount-open"): RECON_TIMEOUT,
     ("gsettings", "get", "org.gnome.desktop.media-handling", "autorun-never"): RECON_TIMEOUT,

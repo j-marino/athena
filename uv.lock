@@ -213,12 +213,14 @@ source = { editable = "packages/recon" }
 dependencies = [
     { name = "athena" },
     { name = "httpx" },
+    { name = "jeepney" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "athena", editable = "." },
     { name = "httpx", specifier = ">=0.28" },
+    { name = "jeepney", specifier = ">=0.9" },
 ]
 
 [[package]]

@@ -17,6 +17,18 @@ import pytest
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def no_real_mounts(tmp_path, monkeypatch):
+    """An empty mount list, so a stick mounted on the real machine never changes a test."""
+    from athena.domains.recon import mounts
+
+    proc = tmp_path / "no-mounts-proc"
+    (proc / "self").mkdir(parents=True)
+    (proc / "self" / "mountinfo").write_text("")
+    monkeypatch.setattr(mounts, "PROC_ROOT", proc)
+    return proc
+
+
 @pytest.fixture
 def recon_fixtures() -> Path:
     return FIXTURES
