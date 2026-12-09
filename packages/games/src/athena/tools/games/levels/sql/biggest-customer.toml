@@ -12,6 +12,7 @@ The owner wants to thank the biggest customer by name. shop.db has two tables. c
 orders has id, customer_id and amount, and customer_id matches an id in customers. Use the name as stored.
 Ask with: python3 -m sqlite3 shop.db "SELECT ...", or sqlite3 shop.db if you have it. The database is in the folder shop.
 """
+wrong_answer = "That isn't the biggest spender. You need the largest total of amount for each customer, which isn't the most orders or the largest single order."
 
 [setup]
 cwd = "shop"
@@ -43,6 +44,14 @@ open(sys.argv[1], "w").write(names[0])
 [[checks]]
 type = "answer"
 
+[[feedback]]
+says = "Give only the value, with no brackets or comma. python3 -m sqlite3 prints each row as a Python tuple, so a count of 12 shows as (12,), and the answer is 12."
+when = { type = "answer.matches", pattern = "\\(.*\\)" }
+
+[[feedback]]
+says = "Use the whole name as it's stored, like Ana Ruiz."
+when = { type = "answer.matches", pattern = "(ana|bram|chen|dita|emeka|farah|goran|hana|ivo|jun)" }
+
 [hints]
 steps = [
   "The money is in orders and the names are in customers, so you need both. And the most money isn't always the most orders, or the largest one.",
@@ -65,3 +74,6 @@ run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT c.name FROM customer
 [explain]
 what_changed = "Nothing in the database changed. The join paired each order with its customer, and the rest was adding up."
 bites = "Group by the id and not the name. Two customers can share a name, and grouping by name would add their spending together."
+links = [
+  { title = "PostgreSQL tutorial: joining tables", url = "https://www.postgresql.org/docs/current/tutorial-join.html" },
+]

@@ -5,7 +5,7 @@ title = "Get past a rejected push"
 order = 270
 chapter = "sharing"
 needs = ["git"]
-teaches = ["pull --rebase", "force push"]
+teaches = ["pull --rebase", "pull --no-rebase", "force push"]
 goal = "main on shop.git should have your commit 'Add winter hours' and Priya's 'Fix phone number'. Her commit must stay exactly as she pushed it."
 brief = """
 Try git push: the remote refuses it, because Priya pushed while you were working, and your push would wipe
@@ -76,7 +76,7 @@ says = "Your main has both commits now. The remote doesn't have yours yet, so pu
 [hints]
 steps = [
   "The remote has a commit you don't have. Get it, and fit your commit in with it, and then your push will be accepted.",
-  "On its own, git pull stops here and asks how to combine the two. --rebase puts your commit on top of hers, which keeps the history straight.",
+  "On its own, git pull stops here and asks how to combine the two. --rebase puts your commit on top of hers, which keeps the history straight. --no-rebase joins them with a merge commit. Either keeps her work.",
   "git pull --rebase, then git push",
 ]
 
@@ -85,7 +85,7 @@ why = "Bring in her commit, put yours on top of it, then push."
 run = ["git pull --rebase", "git push"]
 
 [[solutions]]
-why = "A merge is correct too. It keeps both commits, and adds a merge commit to join them."
+why = "A merge is correct too. Her commit stays as it was, and a merge commit joins the two. Teams differ on which they like, so follow your team's habit."
 run = ["git pull --no-rebase --no-edit", "git push"]
 
 [[not_solutions]]
@@ -112,5 +112,9 @@ run = ["git pull --rebase"]
 expect_says = "so push again"
 
 [explain]
-what_changed = "The remote has Priya's commit, untouched, and then yours. With --rebase, your commit was copied on top of hers, so it has a new hash."
+what_changed = "The remote has Priya's commit, untouched, and yours. With --rebase, your commit was copied on top of hers, so it has a new hash. With a merge, your commit kept its hash, and a merge commit joins the two."
 bites = "If you ever must force push your own branch, use --force-with-lease. It refuses when the remote has commits you haven't seen."
+links = [
+  { title = "git pull: how to combine with the remote", url = "https://git-scm.com/docs/git-pull" },
+  { title = "git push", url = "https://git-scm.com/docs/git-push" },
+]

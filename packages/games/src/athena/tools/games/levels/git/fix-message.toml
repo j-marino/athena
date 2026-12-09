@@ -68,4 +68,7 @@ expect_says = "still in your history"
 
 [explain]
 what_changed = "The last commit was replaced by a new one, with a new hash. The old one is no longer on main."
-bites = "Amending rewrites history. If you've already pushed the commit, others may have it, and pushing again needs a force."
+bites = "Amending rewrites history. If you've already pushed the commit, others may have it. On your own branch, push again with --force-with-lease, never plain --force. On a shared branch, leave it."
+links = [
+  { title = "Pro Git: undoing things", url = "https://git-scm.com/book/en/v2/Git-Basics-Undoing-Things" },
+]

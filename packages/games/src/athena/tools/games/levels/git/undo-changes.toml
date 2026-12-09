@@ -1,6 +1,6 @@
 format = 1
 id = "git/undo-changes"
-revision = 1
+revision = 2
 title = "Unstage one file, and bring back another"
 order = 40
 chapter = "basics"
@@ -46,7 +46,7 @@ text = "open = false"
 [[checks]]
 type = "file.contains"
 path = "shop/menu.txt"
-text = "Bread"
+text = "Bread\nMilk"
 
 [[feedback]]
 when = { type = "file.contains", path = "shop/config.txt", text = "open = true" }
@@ -80,3 +80,7 @@ expect_says = "edit to config.txt is gone"
 [explain]
 what_changed = "config.txt is unstaged, with your edit still in the file. menu.txt is back as it was last committed."
 bites = "git restore FILE, without --staged, overwrites your uncommitted changes to that file, and git can't bring them back."
+links = [
+  { title = "git restore", url = "https://git-scm.com/docs/git-restore" },
+  { title = "Pro Git: undoing things", url = "https://git-scm.com/book/en/v2/Git-Basics-Undoing-Things" },
+]

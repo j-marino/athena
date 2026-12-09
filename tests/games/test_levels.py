@@ -6,7 +6,7 @@ import pytest
 
 from athena.core import sandbox
 from athena.core.sanitize import sanitize
-from athena.tools.games import levels, netlab, verify
+from athena.tools.games import lab, levels, netlab, verify
 
 LEVELS = levels.all_levels()
 needs_sandbox = pytest.mark.skipif(not sandbox.available(), reason="needs bubblewrap")
@@ -59,7 +59,13 @@ def test_the_level_really_works(level, tmp_path):
         pytest.skip(f"needs {', '.join(missing)}")
     if level.backend == "netlab" and not netlab.available():
         pytest.skip("needs a user namespace inside the sandbox")
-    assert verify.problems(level, tmp_path) == []
+    why = lab.why_not(level)
+    if why:
+        pytest.skip(why)
+    try:
+        assert verify.problems(level, tmp_path) == []
+    except netlab.LabUnavailable as exc:
+        pytest.skip(str(exc))
 
 
 @pytest.mark.parametrize("level", LEVELS, ids=IDS)
@@ -67,3 +73,15 @@ def test_the_flags_in_its_solutions_are_explained(level):
     # What the flag finder can't read as a flag: a word it isn't sure of, not a missing note.
     allowed = {"git -q", "GIT_SEQUENCE_EDITOR=sed -i '/debug password/d' -i"}
     assert verify.unexplained_flags(level) - allowed == set()
+
+
+@pytest.mark.parametrize("level", LEVELS, ids=IDS)
+def test_a_checkpoint_says_it_is_one(level):
+    assert level.checkpoint == level.name.startswith("checkpoint"), level.id
+
+
+def test_the_links_are_https_and_not_repeated():
+    for level in LEVELS:
+        urls = [url for _title, url in level.links]
+        assert len(urls) == len(set(urls)), level.id
+        assert all(url.startswith("https://") for url in urls), level.id

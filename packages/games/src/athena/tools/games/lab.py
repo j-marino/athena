@@ -15,10 +15,16 @@ from functools import partial
 from pathlib import Path
 
 from athena.core import sandbox
-from athena.tools.games import checks, netlab, progress
+from athena.tools.games import checks, cluster, containers, levels, netlab, progress
 from athena.tools.games.levels import Level
 
 STALE_DAYS = 30
+SOLUTION_SECONDS = 60
+NO_NAMESPACES = (
+    "This level has its own private network, and this system doesn't allow that inside a sandbox. "
+    "Some systems restrict user namespaces. On Ubuntu, see its notes on AppArmor and "
+    "unprivileged_userns."
+)
 _GITCONFIG = """\
 [user]
 \tname = Sam Learner
@@ -78,6 +84,55 @@ def secret_dir(level: Level, root: Path | None = None) -> Path:
 
 def control_dir(level: Level, root: Path | None = None) -> Path:
     return run_dir(level, root) / "control"
+
+
+def state_dir(level: Level, root: Path | None = None) -> Path:
+    """Where a running lab's servers keep what should survive leaving and coming back."""
+    folder = run_dir(level, root) / "state"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return folder
+
+
+def why_not(level: Level) -> str:
+    """Why this level can't be played on this system, in plain words, or nothing if it can."""
+    if level.backend == "read":
+        return ""
+    if not sandbox.available():
+        return (
+            "Levels run in a sandbox, and bubblewrap isn't installed. "
+            "Install it with your package manager, for example: sudo dnf install bubblewrap"
+        )
+    missing = levels.missing_programs(level)
+    if missing:
+        return f"This level needs {', '.join(missing)}. 'athena games needs' says how to get it."
+    if level.backend == "netlab" and not netlab.available():
+        return NO_NAMESPACES
+    if level.backend == "container":
+        return containers.why_not()
+    if level.backend == "cluster":
+        return cluster.why_not()
+    return ""
+
+
+def live_options(level: Level, root: Path | None, service: containers.Service | None) -> dict:
+    """What a running lab has that a plain one doesn't, for lab_arguments."""
+    if level.backend == "cluster":
+        return cluster.sandbox_options(state_dir(level, root))
+    if level.backend == "container" and service is not None:
+        return service.sandbox_options(state_dir(level, root))
+    return {}
+
+
+def start_service(level: Level, root: Path | None = None) -> containers.Service | None:
+    """Podman's service, for a container level. Everything else starts inside the sandbox."""
+    if level.backend != "container":
+        return None
+    service = containers.Service(run_dir(level, root), lab_dir(level, root))
+    try:
+        service.start()
+    except containers.ContainerError as exc:
+        raise LabError(str(exc)) from exc
+    return service
 
 
 def _write_new(base: Path, relative: str, text: str) -> None:
@@ -174,7 +229,10 @@ def _wipe(folder: Path) -> bool:
 
 
 def _clear_run(run: Path) -> None:
-    for name in ("lab", "secret"):
+    # Containers can leave files owned by their own users, which this user can only remove
+    # from podman's user namespace. It must come first, or the wipe below can't finish.
+    containers.wipe(run)
+    for name in ("lab", "secret", "state"):
         folder = run / name
         if folder.is_dir() and any(folder.iterdir()) and not _wipe(folder):
             raise LabError("Some of this level's files couldn't be removed.")
@@ -190,7 +248,7 @@ def clear(level: Level, root: Path | None = None) -> None:
 def _remove_run(run: Path) -> None:
     _clear_run(run)
     _stamp_file(run).unlink(missing_ok=True)
-    for folder in (run / "lab", run / "secret", run):
+    for folder in (run / "lab", run / "secret", run / "state", run):
         try:
             folder.rmdir()
         except OSError:
@@ -247,6 +305,10 @@ def remove_stale(root: Path | None = None, days: int = STALE_DAYS, now: float | 
     return removed
 
 
+def _runs_nothing(_argv: list[str]) -> sandbox.RunResult:
+    raise AssertionError("A read level only ever compares an answer, and runs nothing.")
+
+
 def runner(
     level: Level,
     root: Path | None = None,
@@ -255,6 +317,8 @@ def runner(
     given: str | None = None,
     stop: threading.Event | None = None,
 ) -> checks.Runner:
+    if level.backend == "read":
+        return checks.Runner(_runs_nothing, None, given)
     static = partial(
         sandbox.run_in_lab,
         lab_dir(level, root),
@@ -314,16 +378,25 @@ class Attempt:
         self.world = world
         self.given: str | None = None
 
+    def _read_answer(self, commands: list[str]) -> sandbox.RunResult:
+        """A read level runs nothing, so its solutions can only say an answer."""
+        for command in commands:
+            word, _, rest = command.partition(" game answer ")
+            self.given = rest.strip() if word == "" else command.removeprefix("game answer ")
+        return sandbox.RunResult("", 0, False, False)
+
     @property
     def _options(self) -> dict:
         return {"live": self.world.call if self.world else None, "given": self.given}
 
     def run(self, commands: list[str]) -> sandbox.RunResult:
+        if self.level.backend == "read":
+            return self._read_answer(commands)
         if self.world is None:
             done = run_commands(self.level, commands, self.root)
         else:
             script = f"cd {self.level.workdir}\n{_ANSWER_SHIM}" + "\n".join(commands)
-            done = self.world.call(["bash", "-c", script], timeout=30)
+            done = self.world.call(["bash", "-c", script], timeout=SOLUTION_SECONDS)
         said = given_answer(done.output)
         if said is not None:
             self.given = said
@@ -342,16 +415,27 @@ class Attempt:
 @contextmanager
 def attempt(level: Level, root: Path | None = None) -> Iterator[Attempt]:
     """Build the level from nothing, and start its lab if it has one."""
+    if level.backend == "read":
+        yield Attempt(level, root, None)
+        return
     clear(level, root)
     build(level, root)
     world = None
-    if level.backend == "netlab":
-        world = netlab.World(
-            lab_dir(level, root), netlab.prepare(control_dir(level, root), level, "")
-        )
-        world.start()
+    service = None
     try:
+        service = start_service(level, root)
+        if level.is_live:
+            world = netlab.World(
+                lab_dir(level, root),
+                netlab.prepare(control_dir(level, root), level, ""),
+                level,
+                live_options(level, root, service),
+                cluster.START_SECONDS if level.backend == "cluster" else 0,
+            )
+            world.start()
         yield Attempt(level, root, world)
     finally:
         if world is not None:
             world.stop()
+        if service is not None:
+            service.stop()

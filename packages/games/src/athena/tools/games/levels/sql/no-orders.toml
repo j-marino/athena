@@ -12,6 +12,7 @@ Marketing wants to write to everyone who signed up and never bought. shop.db has
 name. orders has id and customer_id. Guest orders have no customer_id. A plain join can't help, as it only keeps
 rows that match. Ask with: python3 -m sqlite3 shop.db "SELECT ...", or sqlite3 shop.db. The database is in the folder shop.
 """
+wrong_answer = "That isn't the number. Count customers, not orders: guest orders belong to nobody, so they don't count, and each customer is counted once however many orders they have."
 
 [setup]
 cwd = "shop"
@@ -40,6 +41,14 @@ open(sys.argv[1], "w").write(str(idle))
 [[checks]]
 type = "answer"
 
+[[feedback]]
+says = "Give only the value, with no brackets or comma. python3 -m sqlite3 prints each row as a Python tuple, so a count of 12 shows as (12,), and the answer is 12."
+when = { type = "answer.matches", pattern = "\\(.*\\)" }
+
+[[feedback]]
+says = "0 is what NOT IN gives here. The guest orders put a NULL in the list, so the test is never true for anyone. There are customers with no orders. Try LEFT JOIN or NOT EXISTS."
+when = { type = "answer.matches", pattern = "0" }
+
 [hints]
 steps = [
   "A LEFT JOIN keeps every row from the left table, even with no match on the right. Where there's no match, the right table's columns are NULL.",
@@ -62,3 +71,7 @@ run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM custom
 [explain]
 what_changed = "Nothing in the database changed. The LEFT JOIN kept all customers, and the ones with no order showed up with NULL on the orders side."
 bites = "NOT IN (SELECT ...) returns no rows at all if the list has even one NULL. It's an easy mistake to miss, because an empty answer looks plausible. Test IS NULL on a column that's never empty in a real row, like the id."
+links = [
+  { title = "SQLite: how NULL is handled", url = "https://www.sqlite.org/nulls.html" },
+  { title = "PostgreSQL tutorial: joining tables", url = "https://www.postgresql.org/docs/current/tutorial-join.html" },
+]

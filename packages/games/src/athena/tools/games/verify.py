@@ -16,7 +16,11 @@ NO_NOTE_NEEDED = {"--", "-"}
 
 
 def problems(level: Level, root: Path) -> list[str]:
-    """Everything wrong with a level, in plain words. An empty list means it's good."""
+    """Everything wrong with a level, in plain words. An empty list means it's good.
+
+    It raises netlab.LabUnavailable if this system can't run the level, which says nothing about
+    whether the level is any good.
+    """
     found: list[str] = []
     missing = levels.missing_programs(level)
     if missing:
@@ -31,6 +35,8 @@ def problems(level: Level, root: Path) -> list[str]:
         found.append("It needs explain.what_changed and explain.bites.")
     try:
         found += _play_through(level, root)
+    except netlab.LabUnavailable:
+        raise
     except (lab.LabError, netlab.NetlabError) as exc:
         found.append(str(exc))
     finally:

@@ -1,0 +1,137 @@
+format = 1
+id = "ssh/user-certificate"
+revision = 1
+title = "Log in with a short-lived certificate"
+order = 70
+chapter = "trust"
+backend = "netlab"
+needs = ["ssh", "sshd", "ssh-keygen", "ip", "ss", "date"]
+teaches = ["ssh certificates", "ssh-keygen -s", "principals", "TrustedUserCAKeys"]
+goal = "Log in to web at 10.31.0.2 as learner, using a certificate that expires within a day."
+brief = """
+web has no list of keys. It trusts one certificate authority, or CA: a key whose signature says "this person's key is good, for this long".
+That saves adding every person's key to every server, and an old certificate stops working by itself.
+Your key is ~/.ssh/id_ed25519. The CA's private key is in ~/ca/user_ca. At work, it would be held somewhere much safer, and you'd ask a service for a certificate.
+A certificate also lists which account names it's good for. These are called principals, and your account here is learner.
+"""
+
+[setup]
+script = """
+chmod 700 servers servers/web
+ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
+mkdir -m 700 .ssh ca
+ssh-keygen -q -t ed25519 -N '' -C learner@laptop -f .ssh/id_ed25519
+ssh-keygen -q -t ed25519 -N '' -C team-ca -f ca/user_ca
+cp ca/user_ca.pub servers/web/user_ca.pub
+printf '10.31.0.2 %s\\n' "$(cut -d' ' -f1,2 servers/web/host_key.pub)" > .ssh/known_hosts
+# Newer sshd locks out an address after a few failed logins, and failing is the point here.
+if /usr/sbin/sshd -t -f /lab/servers/web/sshd_config -o PerSourcePenalties=no 2>/dev/null; then
+  echo 'PerSourcePenalties no' >> /lab/servers/web/sshd_config
+fi
+"""
+boot = """
+lab_host web
+lab_wire laptop 10.31.0.1/24 web 10.31.0.2/24
+lab_service web web /usr/sbin/sshd -D -e -f /lab/servers/web/sshd_config
+lab_wait_port web 22
+"""
+
+[[setup.files]]
+path = "servers/web/sshd_config"
+text = """
+Port 22
+HostKey /lab/servers/web/host_key
+TrustedUserCAKeys /lab/servers/web/user_ca.pub
+AuthorizedKeysFile none
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+# The log names the certificate. A plain key can't get in here at all.
+[[checks]]
+type = "live.script"
+script = "grep -q 'Accepted publickey for learner .*-CERT' /tmp/lab/logs/web.log"
+
+# When it expires, from what ssh-keygen says about it. A day, plus a little for a start in the past.
+[[checks]]
+type = "live.script"
+script = '''
+line=$(ssh-keygen -L -f ~/.ssh/id_ed25519-cert.pub | grep 'Valid:')
+to=$(printf '%s\n' "$line" | sed -n 's/.* to //p')
+[ -n "$to" ] || exit 1
+[ "$(date -d "$to" +%s)" -le "$(( $(date +%s) + 90000 ))" ]
+'''
+
+[[feedback]]
+when = { type = "live.script", script = "[ -f ~/.ssh/id_ed25519-cert.pub ] && ssh-keygen -L -f ~/.ssh/id_ed25519-cert.pub | grep -q 'Valid: forever'" }
+says = "Your certificate never expires, which loses the main reason to have one. Sign it again with a limit, using -V."
+
+[[feedback]]
+when = { type = "live.script", script = "[ -f ~/.ssh/id_ed25519-cert.pub ] && ! ssh-keygen -L -f ~/.ssh/id_ed25519-cert.pub | sed -n '/Principals:/,/Critical/p' | grep -qx '[[:space:]]*learner'" }
+says = "The certificate isn't good for the account learner. Its principals have to include the name you log in as: use -n learner, then sign it again. web's log has the same reason: /tmp/lab/logs/web.log."
+
+[[feedback]]
+when = { type = "live.script", script = "[ -f ~/.ssh/id_ed25519-cert.pub ] && ! grep -q 'Accepted publickey' /tmp/lab/logs/web.log" }
+says = "The certificate looks right. Now log in with it: ssh 10.31.0.2 hostname. ssh finds id_ed25519-cert.pub by itself, next to the key."
+
+[[feedback]]
+when = { type = "live.script", script = "ls ~/.ssh/*-cert.pub >/dev/null 2>&1 && [ ! -f ~/.ssh/id_ed25519-cert.pub ]" }
+says = "There's a certificate, but not with the name ssh looks for. ssh-keygen -s names it after the public key you sign, so sign ~/.ssh/id_ed25519.pub."
+
+[hints]
+steps = [
+  "You sign your public key with the CA's private key. That makes a new file next to it, and ssh uses that file by itself.",
+  "man ssh-keygen, the CERTIFICATES section. -s is the CA's key, -I is a name for the log, -n lists the account names, and -V sets how long it lasts: +1d means one day. ssh-keygen -L -f shows what's in a certificate.",
+  "ssh-keygen -s ~/ca/user_ca -I learner-laptop -n learner -V +1d ~/.ssh/id_ed25519.pub, then ssh 10.31.0.2 hostname",
+]
+
+[[solutions]]
+why = "Sign your public key for one account and one day, then log in. The new file is ~/.ssh/id_ed25519-cert.pub."
+run = [
+  "ssh-keygen -q -s ~/ca/user_ca -I learner-laptop -n learner -V +1d ~/.ssh/id_ed25519.pub",
+  "ssh-keygen -L -f ~/.ssh/id_ed25519-cert.pub",
+  "ssh -o BatchMode=yes 10.31.0.2 hostname",
+]
+
+[[solutions]]
+why = "Eight hours is also fine, and shorter is better: long enough for one working day."
+run = [
+  "ssh-keygen -q -s ~/ca/user_ca -I learner-laptop -n learner -V +8h ~/.ssh/id_ed25519.pub",
+  "ssh -o BatchMode=yes 10.31.0.2 hostname",
+]
+
+[[not_solutions]]
+why = "With no -V, a certificate lasts forever."
+run = [
+  "ssh-keygen -q -s ~/ca/user_ca -I learner-laptop -n learner ~/.ssh/id_ed25519.pub",
+  "ssh -o BatchMode=yes 10.31.0.2 hostname",
+]
+expect_says = "never expires"
+
+[[not_solutions]]
+why = "This certificate is for a different account."
+run = [
+  "ssh-keygen -q -s ~/ca/user_ca -I learner-laptop -n root -V +1d ~/.ssh/id_ed25519.pub",
+  "ssh -o BatchMode=yes 10.31.0.2 hostname || true",
+]
+expect_says = "isn't good for the account learner"
+
+[[not_solutions]]
+why = "A certificate does nothing until you log in with it."
+run = ["ssh-keygen -q -s ~/ca/user_ca -I learner-laptop -n learner -V +1d ~/.ssh/id_ed25519.pub"]
+expect_says = "Now log in with it"
+
+[[not_solutions]]
+why = "Without a certificate, this server has no way to accept your key."
+run = ["ssh -o BatchMode=yes 10.31.0.2 hostname || true"]
+
+[explain]
+what_changed = "~/.ssh/id_ed25519-cert.pub holds your public key with the CA's signature, the account name and an end date. web checked the signature against the one CA key it trusts, and needed no list. Run ssh-keygen -L -f on the file to read all of it."
+bites = "The CA's private key can log in as anyone, on every server that trusts it, so keep it offline or in a service, never on a laptop as it is here. The name given with -I shows in server logs, so make it say who it was issued to. Certificates can also be used the other way round, so servers prove who they are with no known_hosts prompt."
+links = [
+  { title = "ssh-keygen manual: certificates", url = "https://man.openbsd.org/ssh-keygen.1#CERTIFICATES" },
+  { title = "sshd_config manual: TrustedUserCAKeys", url = "https://man.openbsd.org/sshd_config.5#TrustedUserCAKeys" },
+]

@@ -1,9 +1,10 @@
 format = 1
 id = "git/checkpoint-sharing"
-revision = 1
+revision = 2
 title = "Checkpoint: Wrong branch, unfinished work, and a remote that moved"
 order = 300
 chapter = "sharing"
+checkpoint = true
 needs = ["git"]
 teaches = ["fetch", "rebase", "stash", "push -u"]
 goal = "shop.git gets a branch fix/vat with 'Fix VAT rate' on top of the latest main. Your main matches the remote's. You're on fix/vat, with notes.txt still uncommitted."
@@ -85,9 +86,9 @@ repo = "shop"
 branch = "fix/vat"
 
 [[checks]]
-type = "git.ref_exists"
-repo = "shop"
-ref = "fix/vat@{upstream}"
+type = "cmd"
+argv = ["git", "-C", "/lab/shop", "rev-parse", "--abbrev-ref", "fix/vat@{upstream}"]
+output = "origin/fix/vat"
 
 [[checks]]
 type = "git.path_status"

@@ -26,11 +26,15 @@ from pathlib import Path
 
 from athena.core import flag_notes, sandbox, settings
 from athena.core.sanitize import sanitize
-from athena.tools.games import lab, levels, netlab, progress
+from athena.tools.games import cluster, containers, lab, levels, netlab, progress
 from athena.tools.games.escapes import EscapeFilter
 from athena.tools.games.levels import Level
 
 END = "@@athena-end@@"
+# Between the blocks after solving. The lab's shell waits while Athena holds the rest of its reply,
+# so Enter can show the next block. Any other key skips them and goes to the shell as typed.
+PAGE = "@@athena-page@@"
+PAGE_PROMPT = "(Enter: more. Any other key: skip.)"
 MAX_LINE = 4096
 MAX_REPLY = 16 * 1024
 MAX_COMMANDS = 200
@@ -207,10 +211,10 @@ class Play:
         if lab.solved(self.level, self.root, **self._options):
             return self._check_for_solved() or "That's right, and this level is already solved."
         said = lab.near_miss(self.level, self.root, **self._options)
-        return said or "That's not it. 'game hint' can help."
+        return said or level_wrong_answer(self.level)
 
     def _reset(self) -> str:
-        if self.level.backend == "netlab":
+        if self.level.is_live:
             # This shell is running inside the lab, so the whole lab is started again from outside.
             self.wants_restart = True
             return "Starting this level again."
@@ -238,6 +242,17 @@ class Play:
         return f"{said}\n{count}" if said else f"Not yet. {count} 'game hint' can help."
 
 
+def level_wrong_answer(level: Level) -> str:
+    """What to say about a wrong answer. A level can say what's usually behind it."""
+    return level.wrong_answer or "That's not it. 'game hint' can help."
+
+
+def links_text(level: Level) -> list[str]:
+    if not level.links:
+        return []
+    return ["To read more:", *(f"  {title}: {url}" for title, url in level.links)]
+
+
 def solution_text(level: Level) -> str:
     if not level.solutions:
         return "This level has no written solution."
@@ -255,6 +270,8 @@ def explain_text(level: Level) -> str:
         lines += [f"What changed: {level.what_changed}", ""]
     if level.bites:
         lines += [f"Where this bites: {level.bites}", ""]
+    if level.links:
+        lines += [*links_text(level), ""]
     if level.teaches:
         lines.append(f"This covers: {', '.join(level.teaches)}")
     return "\n".join(lines).strip()
@@ -273,6 +290,7 @@ def solved_text(level: Level, commands: list[str]) -> str:
     lines = ["", f"Solved: {level.title}", ""]
     if level.what_changed:
         lines += [f"What changed: {level.what_changed}", ""]
+    lines.append(PAGE)
     shown = [sanitize(command) for command in commands if command.split()[:1] != ["game"]]
     if shown:
         lines.append("What you ran:")
@@ -282,15 +300,19 @@ def solved_text(level: Level, commands: list[str]) -> str:
             notes = flag_notes.short_line(command, seen) if flag_notes.enabled() else ""
             if notes:
                 lines.append(f"      {notes}")
-        lines.append("")
+        lines += ["", PAGE]
     typed = set(shown)
     other = next((s for s in level.solutions if not set(s["run"]) <= typed), None)
     if other:
         lines.append(f"Another way: {other['why']}")
         lines += [f"  $ {command}" for command in other["run"]]
-        lines.append("")
+        lines += ["", PAGE]
     if level.bites:
         lines += [f"Where this bites: {level.bites}", ""]
+    if level.links:
+        lines += [*links_text(level), ""]
+    if lines[-1] == PAGE:
+        lines.pop()
     lines.append(moving_on)
     return "\n".join(lines)
 
@@ -299,7 +321,7 @@ def rc_text(level: Level) -> str:
     done, total = levels.position(level)
     label = f"[{level.subject} {done}/{total} {level.name}]"
     prompt = shlex.quote(f"{label} \\w${{_GAME_BRANCH}} \\$ ")
-    if level.backend == "netlab":
+    if level.is_live:
         reset = '_game_send "game reset"; exit 0'
     else:
         reset = f'_game_send "game reset"; cd {shlex.quote(level.workdir)} 2>/dev/null'
@@ -326,15 +348,54 @@ def _copy_size(source: int, target: int) -> None:
         pass
 
 
-def _send(descriptor: int, text: str) -> None:
+def _send(descriptor: int, text: str, *, finished: bool = True) -> None:
     """Reply without ever waiting. If a learner has broken their hook, that's only their game."""
-    data = (
-        f"{text[:MAX_REPLY]}\n{END}\n".encode("utf-8", "replace") if text else f"{END}\n".encode()
-    )
+    lines = [text[:MAX_REPLY]] if text else []
+    if finished:
+        lines.append(END)
+    if not lines:
+        return
     try:
-        os.write(descriptor, data)
+        os.write(descriptor, ("\n".join(lines) + "\n").encode("utf-8", "replace"))
     except OSError:
         pass
+
+
+def _page_blocks(reply: str) -> list[str]:
+    """Split a reply where it may pause. Blank edges go, so that a pause doesn't look like a gap."""
+    return [block.strip("\n") for block in reply.split(f"\n{PAGE}\n")]
+
+
+class _Pager:
+    """The blocks of a reply still to show. While there are any, the lab's shell is waiting."""
+
+    def __init__(self, replies: int) -> None:
+        self.replies = replies
+        self.blocks: list[str] = []
+
+    def start(self, reply: str) -> None:
+        self.blocks = _page_blocks(reply)
+        self._show_next()
+
+    def _show_next(self) -> None:
+        block = self.blocks.pop(0)
+        if self.blocks:
+            _send(self.replies, f"{block}\n\n{PAGE_PROMPT}", finished=False)
+        else:
+            _send(self.replies, block)
+
+    @property
+    def active(self) -> bool:
+        return bool(self.blocks)
+
+    def key(self, data: bytes) -> bytes:
+        """Take what was typed, and return anything that should still reach the shell."""
+        if data[:1] in (b"\r", b"\n"):
+            self._show_next()
+            return data[1:]
+        self.blocks = []
+        _send(self.replies, "")
+        return data
 
 
 def _write_all(descriptor: int, data: bytes) -> None:
@@ -342,23 +403,31 @@ def _write_all(descriptor: int, data: bytes) -> None:
         data = data[os.write(descriptor, data) :]
 
 
-def lab_command(level: Level, root: Path | None, control: Path) -> list[str]:
+def lab_command(
+    level: Level, root: Path | None, control: Path, service: containers.Service | None = None
+) -> list[str]:
     """The whole command for a lab's shell, with limits around it and a terminal of its own."""
     arguments = sandbox.lab_arguments(
-        lab.lab_dir(level, root), control, interactive=True, workdir=level.workdir
+        lab.lab_dir(level, root),
+        control,
+        interactive=True,
+        workdir=level.workdir,
+        **lab.live_options(level, root, service),
     )
-    if level.backend == "netlab":
-        inner = netlab.lab_command()
+    if level.is_live:
+        inner = netlab.lab_command(level)
     else:
         rc = f"{sandbox.LAB_CONTROL_DIR}/rc"
         inner = ["bash", "--noprofile", "--rcfile", rc, "-i"]
-    scope = sandbox.lab_scope()
-    limits = sandbox.lab_limits(memory=not scope)
+    scope = sandbox.lab_scope(**cluster.scope_options(level))
+    limits = sandbox.lab_limits(**cluster.limit_options(level, bool(scope)))
     return ["setsid", "--ctty", *scope, *arguments, *limits, *inner]
 
 
 def play(level: Level, root: Path | None = None) -> Play:
     """Run the level in this terminal until its shell ends. Files stay, so it can be resumed."""
+    if level.backend == "read":
+        return play_read(level)
     if not lab.exists(level, root):
         lab.build(level, root)
     while True:
@@ -369,19 +438,44 @@ def play(level: Level, root: Path | None = None) -> Play:
         lab.build(level, root)
 
 
+def play_read(level: Level) -> Play:
+    """A read level: some text, a question, and your answer. It runs nothing at all."""
+    session = Play(level)
+    print("\nType your answer. Or: hint, solution, explain, quit.")
+    for number, choice in enumerate(level.choices, 1):
+        print(f"  {number}. {sanitize(choice)}")
+    while not session.solved_now:
+        try:
+            answer = input("> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return session
+        if answer in ("quit", "exit"):
+            return session
+        if answer in ("hint", "solution", "explain"):
+            print(sanitize(session.handle(f"game {answer}")))
+        elif answer:
+            print(sanitize(session.handle(f"game answer {answer}")).replace(f"\n{PAGE}", ""))
+    return session
+
+
 def _play_once(level: Level, root: Path | None) -> Play:
     lab.touch(level, root)
     control = _prepare_control(level, root)
     session = Play(level, root)
     requests = os.open(control / "in", os.O_RDWR | os.O_NONBLOCK)
     replies = os.open(control / "out", os.O_RDWR | os.O_NONBLOCK)
-    if level.backend == "netlab":
+    if level.is_live:
         session.channel = netlab.Channel(control)
+    service = lab.start_service(level, root)
     terminal = sys.stdin.fileno()
     saved = termios.tcgetattr(terminal)
     master, child_end = os.openpty()
     process = subprocess.Popen(
-        lab_command(level, root, control), stdin=child_end, stdout=child_end, stderr=child_end
+        lab_command(level, root, control, service),
+        stdin=child_end,
+        stdout=child_end,
+        stderr=child_end,
     )
     os.close(child_end)
     _copy_size(terminal, master)
@@ -389,7 +483,9 @@ def _play_once(level: Level, root: Path | None) -> Play:
     quit_watching = threading.Event()
     grown = threading.Event()
     threading.Thread(
-        target=_watch_disk, args=(lab.lab_dir(level, root), quit_watching, grown), daemon=True
+        target=_watch_disk,
+        args=(lab.lab_dir(level, root), quit_watching, grown, service),
+        daemon=True,
     ).start()
     try:
         tty.setraw(terminal)
@@ -403,6 +499,8 @@ def _play_once(level: Level, root: Path | None) -> Play:
         if session.channel is not None:
             session.channel.close()
         _end(process)
+        if service is not None:
+            service.stop()
     return session
 
 
@@ -415,10 +513,15 @@ def _end(process: subprocess.Popen) -> None:
         process.wait()
 
 
-def _watch_disk(folder: Path, quit_watching: threading.Event, grown: threading.Event) -> None:
+def _watch_disk(
+    folder: Path,
+    quit_watching: threading.Event,
+    grown: threading.Event,
+    service: containers.Service | None = None,
+) -> None:
     """One file is limited in size, but many files could still fill your disk."""
     while not quit_watching.wait(DISK_WATCH_SECONDS):
-        if sandbox.lab_too_big(folder):
+        if sandbox.lab_too_big(folder) or (service is not None and service.too_big()):
             grown.set()
             return
 
@@ -437,6 +540,7 @@ def _proxy(
     output = sys.stdout.fileno()
     # Only levels you added are filtered. Athena's own need nothing taken out.
     escapes = EscapeFilter() if session.level.yours else None
+    pager = _Pager(replies)
     while True:
         if grown.is_set():
             session.too_big = True
@@ -457,7 +561,10 @@ def _proxy(
             data = os.read(terminal, 65536)
             if not data:
                 return
-            _write_all(master, data)
+            if pager.active:
+                data = pager.key(data)
+            if data:
+                _write_all(master, data)
         if requests in ready:
             buffered += os.read(requests, MAX_LINE)
             *lines, buffered = buffered.split(b"\n")
@@ -470,7 +577,7 @@ def _proxy(
                     continue
                 reply = session.handle(pending)
                 pending = ""
-                _send(replies, sanitize(reply))
+                pager.start(sanitize(reply))
 
 
 def opening_text(level: Level, root: Path | None = None) -> list[str]:
@@ -481,6 +588,10 @@ def opening_text(level: Level, root: Path | None = None) -> list[str]:
         lines += ["", sanitize(level.brief.strip())]
     if level.backend == "netlab":
         lines += ["", "This lab's network and programs start fresh each time you enter it."]
+    if level.backend == "cluster":
+        lines += ["", cluster.NO_REAL_CONTAINERS, cluster.STARTING]
+    if level.backend == "container":
+        lines += ["", containers.WHAT_THIS_IS]
     if lab.exists(level, root) and lab.changed_since_start(level, root):
         lines += ["", "This level has changed since you started it. 'game reset' gets the new one."]
     lines += ["", "Type 'game brief' for more, 'game hint' for help, 'exit' to leave."]
@@ -490,11 +601,9 @@ def opening_text(level: Level, root: Path | None = None) -> list[str]:
 def play_levels(level: Level | None, *, keep: bool = False, root: Path | None = None) -> None:
     """Play a level, and the following ones if asked for. Shared by the CLI and the TUI."""
     while level is not None:
-        missing = levels.missing_programs(level)
-        if missing:
-            print(
-                f"This level needs {', '.join(missing)}. 'athena games needs' says how to get it."
-            )
+        why = lab.why_not(level)
+        if why:
+            print(why)
             return
         notice = notice_for(level)
         if notice:

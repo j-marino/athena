@@ -21,9 +21,11 @@ import time
 from pathlib import Path
 
 from athena.core import sandbox
+from athena.tools.games import cluster, containers
 from athena.tools.games.levels import LAB_PATH, Level
 
 IN, OUT = "live-in", "live-out"
+UNAVAILABLE = "@@athena-unavailable@@"
 START_SECONDS = 15
 DEFAULT_CALL_SECONDS = 8
 MAX_OUTPUT = 65536
@@ -84,6 +86,31 @@ lab_service() {
   _lab_in "$host" "$@" </dev/null >"$_LAB/logs/$name.log" 2>&1 &
 }
 
+# lab_unavailable MESSAGE: this system can't run this level. That isn't the level's fault, so it's
+# reported differently from a boot script that fails, and tests skip rather than fail.
+lab_unavailable() {
+  echo "{unavailable}$1" >&2
+  exit 1
+}
+
+# lab_need_nft: stop early if the kernel won't give this lab a firewall.
+lab_need_nft() {
+  if ! nft add table inet athena_probe 2>/dev/null; then
+    lab_unavailable "This level needs the kernel's nf_tables firewall, and it couldn't be used \
+here. On your own system, 'sudo modprobe nf_tables' loads it. Then play this level again."
+  fi
+  nft delete table inet athena_probe
+}
+
+# Runs a level's [setup].seed the first time its lab starts. Kept in the state folder, so coming
+# back to a level doesn't do it a second time on top of what you've changed.
+lab_seed_once() {
+  [ -s {control}/seed ] || return 0
+  [ -n "${ATHENA_STATE:-}" ] && [ -e "$ATHENA_STATE/seeded" ] && return 0
+  . {control}/seed
+  [ -z "${ATHENA_STATE:-}" ] || : > "$ATHENA_STATE/seeded"
+}
+
 # lab_wait_port HOST PORT: give a service a moment to be ready.
 lab_wait_port() {
   local tries
@@ -111,9 +138,17 @@ done
 
 _INIT = rf"""
 mkdir -p /tmp/lab
-ip link set lo up
-if ! bash -eu -c '. {_CONTROL}/netlib; cd {sandbox.LAB_DIR}; . {_CONTROL}/boot' \
+ip link set lo up 2>/dev/null
+if ! bash -eu -c '. {_CONTROL}/netlib; cd {sandbox.LAB_DIR}; . {_CONTROL}/boot; lab_seed_once' \
     </dev/null >/tmp/lab/boot.log 2>&1; then
+  if grep -q '{UNAVAILABLE}' /tmp/lab/boot.log; then
+    if [ "$1" = batch ]; then
+      grep '{UNAVAILABLE}' /tmp/lab/boot.log >&2
+    else
+      sed -n 's/^{UNAVAILABLE}//p' /tmp/lab/boot.log >&2
+    fi
+    exit 4
+  fi
   echo "This level's lab couldn't start. Here's what it said:" >&2
   tail -n 5 /tmp/lab/boot.log >&2
   exit 3
@@ -128,6 +163,10 @@ exec bash --noprofile --rcfile {_CONTROL}/rc -i
 
 class NetlabError(Exception):
     """A level's lab couldn't start."""
+
+
+class LabUnavailable(NetlabError):
+    """This system can't run this level. The level itself is fine."""
 
 
 @functools.cache
@@ -151,6 +190,13 @@ def available() -> bool:
     return done.returncode == 0
 
 
+def _library(level: Level) -> str:
+    text = _NETLIB.replace("{unavailable}", UNAVAILABLE).replace("{control}", _CONTROL)
+    return text + {"container": containers.LIBRARY, "cluster": cluster.LIBRARY}.get(
+        level.backend, ""
+    )
+
+
 def prepare(control: Path, level: Level, rc_text: str) -> Path:
     """Write what a lab needs to start. Only Athena writes here, and the lab sees it read-only."""
     if control.exists():
@@ -158,12 +204,15 @@ def prepare(control: Path, level: Level, rc_text: str) -> Path:
     control.mkdir(mode=0o700, parents=True)
     write_identity(control)
     (control / "rc").write_text(rc_text, encoding="utf-8")
-    if level.backend == "netlab":
+    if level.backend == "container":
+        containers.write_tools(control)
+    if level.is_live:
         for name, text in (
-            ("netlib", _NETLIB),
+            ("netlib", _library(level)),
             ("helper", _HELPER),
             ("init", _INIT),
-            ("boot", level.boot),
+            ("boot", f"{level.boot}\ncluster_up\n" if level.backend == "cluster" else level.boot),
+            ("seed", level.seed),
         ):
             (control / name).write_text(text, encoding="utf-8")
         os.mkfifo(control / IN, 0o600)
@@ -178,9 +227,14 @@ def write_identity(control: Path) -> None:
     (control / "group").write_text(f"learner:x:{gid}:\n", encoding="utf-8")
 
 
-def lab_command() -> list[str]:
-    """What runs inside the sandbox for a shell in a netlab level."""
-    return [*UNSHARE, "bash", f"{_CONTROL}/init", "shell"]
+def prefix(level: Level) -> list[str]:
+    """Only netlab needs a nested namespace. The others can run where that's not allowed."""
+    return UNSHARE if level.backend == "netlab" else []
+
+
+def lab_command(level: Level) -> list[str]:
+    """What runs inside the sandbox for a shell in a level with a running lab."""
+    return [*prefix(level), "bash", f"{_CONTROL}/init", "shell"]
 
 
 class Channel:
@@ -244,18 +298,23 @@ class Channel:
 class World:
     """A running lab with no terminal, for `games verify` and tests."""
 
-    def __init__(self, lab: Path, control: Path) -> None:
+    def __init__(
+        self, lab: Path, control: Path, level: Level, options: dict, start_seconds: float = 0
+    ) -> None:
         self.lab = lab
         self.control = control
+        self.level = level
+        self.options = options
+        self.start_seconds = start_seconds or START_SECONDS
         self.channel: Channel | None = None
         self.process: subprocess.Popen | None = None
 
     def start(self) -> None:
         self.channel = Channel(self.control)
-        scope = sandbox.lab_scope()
-        arguments = sandbox.lab_arguments(self.lab, self.control)
-        limits = sandbox.lab_limits(memory=not scope)
-        inner = [*UNSHARE, "bash", f"{_CONTROL}/init", "batch"]
+        scope = sandbox.lab_scope(**cluster.scope_options(self.level))
+        arguments = sandbox.lab_arguments(self.lab, self.control, **self.options)
+        limits = sandbox.lab_limits(**cluster.limit_options(self.level, bool(scope)))
+        inner = [*prefix(self.level), "bash", f"{_CONTROL}/init", "batch"]
         self.process = subprocess.Popen(
             [*scope, *arguments, *limits, *inner],
             stdin=subprocess.DEVNULL,
@@ -263,9 +322,19 @@ class World:
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-        if not self.channel.wait_ready(self.process):
+        if not self.channel.wait_ready(self.process, self.start_seconds):
+            said = self._start_output()
             self.stop()
-            raise NetlabError("This level's lab didn't start.")
+            if UNAVAILABLE in said:
+                raise LabUnavailable(said.split(UNAVAILABLE, 1)[1].strip().splitlines()[0])
+            raise NetlabError(f"This level's lab didn't start. {said[-300:]}".strip())
+
+    def _start_output(self) -> str:
+        """What a lab that stopped during start-up said. Only asked for once it has stopped."""
+        assert self.process is not None and self.process.stdout is not None
+        if self.process.poll() is None:
+            return ""
+        return self.process.stdout.read().decode("utf-8", "replace")
 
     def call(self, argv: list[str], timeout: int = DEFAULT_CALL_SECONDS) -> sandbox.RunResult:
         assert self.channel is not None

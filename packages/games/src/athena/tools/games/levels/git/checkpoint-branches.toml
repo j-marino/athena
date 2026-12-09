@@ -4,6 +4,7 @@ revision = 1
 title = "Checkpoint: Sort out a morning on the wrong branch"
 order = 140
 chapter = "branches"
+checkpoint = true
 needs = ["git"]
 teaches = ["branch", "stash", "cherry-pick", "reset"]
 goal = "main ends at 'Fix shop name' with no gift commits. feature/gifts has both gift commits. You're on feature/gifts, with your unfinished line still uncommitted."

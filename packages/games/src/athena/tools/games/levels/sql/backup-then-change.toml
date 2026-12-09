@@ -1,0 +1,134 @@
+format = 1
+id = "sql/backup-then-change"
+revision = 1
+title = "Take a backup, then change the table"
+order = 85
+chapter = "upkeep"
+needs = ["python3"]
+teaches = ["VACUUM INTO", "ALTER TABLE", "NOT NULL", "migrations"]
+goal = "Save the database as backup.db first. Then give customers a plan column that can't be empty: 'free' by default, 'paid' for everyone in paid_customers."
+brief = """
+The billing team needs a new column on the live customers table. Save a copy before you touch it. shop.db has the tables
+customers (id, name, email) and paid_customers (customer_id). VACUUM INTO saves a clean copy of a database, even while
+it's in use. The backup must not have the new column. Use python3 -m sqlite3 shop.db "SQL". The folder is shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import sqlite3
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT)")
+db.execute("CREATE TABLE paid_customers (customer_id INTEGER)")
+db.executemany("INSERT INTO customers (name, email) VALUES (?, ?)", [(f"Customer {n}", f"c{n}@mail.example") for n in range(1, 41)])
+db.executemany("INSERT INTO paid_customers VALUES (?)", [(n,) for n in (2, 3, 5, 8, 13, 21, 34)])
+db.commit()
+'
+'''
+
+[[checks]]
+type = "sql.query"
+db = "shop/backup.db"
+sql = "SELECT COUNT(*), SUM(id) FROM customers"
+output = "40|820"
+
+[[checks]]
+type = "sql.query"
+db = "shop/backup.db"
+sql = "SELECT COUNT(*) FROM pragma_table_info('customers') WHERE name = 'plan'"
+output = "0"
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT \"notnull\", dflt_value FROM pragma_table_info('customers') WHERE name = 'plan'"
+output = "1|'free'"
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT plan, COUNT(*), SUM(id) FROM customers GROUP BY plan ORDER BY plan"
+output = "free|33|734\npaid|7|86"
+
+[[feedback]]
+says = "backup.db has the plan column, so it was made after the change. It can't take you back to how things were. Reset the level, and back up first."
+when = { type = "sql.query", db = "shop/backup.db", sql = "SELECT 'late' FROM pragma_table_info('customers') WHERE name = 'plan'", contains = "late" }
+
+[[feedback]]
+says = "The column is there, but there's no backup.db yet, and the change is already done. Reset the level, and save the copy first: VACUUM INTO 'backup.db'."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'has' FROM pragma_table_info('customers') WHERE name = 'plan'", contains = "has" }
+unless = { type = "file.exists", path = "shop/backup.db" }
+
+[[feedback]]
+says = "The column can be empty. Add it with NOT NULL DEFAULT 'free', so new rows can't leave it out. Reset the level, as SQLite can't add that rule to a column that's already there."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'loose' FROM pragma_table_info('customers') WHERE name = 'plan' AND \"notnull\" = 0", contains = "loose" }
+
+[[feedback]]
+says = "The column is right, but the paying customers aren't marked yet. Update the rows whose id is in paid_customers."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'unset' WHERE (SELECT COUNT(*) FROM customers WHERE plan = 'paid') = 0", contains = "unset" }
+
+[hints]
+steps = [
+  "Three steps, in this order: save the copy, add the column, then fill it in for the paying customers. Each is one statement.",
+  "VACUUM INTO 'backup.db' saves the copy. ALTER TABLE ... ADD COLUMN adds a column, and SQLite refuses NOT NULL unless you also give a DEFAULT. Then UPDATE with WHERE id IN (...). NOT NULL needs care in real databases too: existing rows must get a value.",
+  "VACUUM INTO 'backup.db', then ALTER TABLE customers ADD COLUMN plan TEXT NOT NULL DEFAULT 'free', then UPDATE customers SET plan = 'paid' WHERE id IN (SELECT customer_id FROM paid_customers). Each goes in its own python3 -m sqlite3 shop.db \"...\" command.",
+]
+
+[[solutions]]
+why = "Copy, add the column with a default so old rows get a value, then mark who pays."
+run = [
+  '''python3 -m sqlite3 shop.db "VACUUM INTO 'backup.db'"''',
+  '''python3 -m sqlite3 shop.db "ALTER TABLE customers ADD COLUMN plan TEXT NOT NULL DEFAULT 'free'"''',
+  '''python3 -m sqlite3 shop.db "UPDATE customers SET plan = 'paid' WHERE id IN (SELECT customer_id FROM paid_customers)"''',
+]
+
+[[solutions]]
+why = "A plain file copy also works here, as nothing else is using the database. EXISTS finds the same rows as IN."
+run = [
+  "cp shop.db backup.db",
+  '''python3 -m sqlite3 shop.db "ALTER TABLE customers ADD COLUMN plan TEXT NOT NULL DEFAULT 'free'"''',
+  '''python3 -m sqlite3 shop.db "UPDATE customers SET plan = 'paid' WHERE EXISTS (SELECT 1 FROM paid_customers p WHERE p.customer_id = customers.id)"''',
+]
+
+[[not_solutions]]
+why = "A backup taken after the change is no way back."
+run = [
+  '''python3 -m sqlite3 shop.db "ALTER TABLE customers ADD COLUMN plan TEXT NOT NULL DEFAULT 'free'"''',
+  '''python3 -m sqlite3 shop.db "UPDATE customers SET plan = 'paid' WHERE id IN (SELECT customer_id FROM paid_customers)"''',
+  '''python3 -m sqlite3 shop.db "VACUUM INTO 'backup.db'"''',
+]
+expect_says = "made after the change"
+
+[[not_solutions]]
+why = "There's no way back at all without a backup."
+run = [
+  '''python3 -m sqlite3 shop.db "ALTER TABLE customers ADD COLUMN plan TEXT NOT NULL DEFAULT 'free'"''',
+]
+expect_says = "no backup.db"
+
+[[not_solutions]]
+why = "Without NOT NULL, the column can hold nothing at all."
+run = [
+  '''python3 -m sqlite3 shop.db "VACUUM INTO 'backup.db'"''',
+  '''python3 -m sqlite3 shop.db "ALTER TABLE customers ADD COLUMN plan TEXT DEFAULT 'free'"''',
+  '''python3 -m sqlite3 shop.db "UPDATE customers SET plan = 'paid' WHERE id IN (SELECT customer_id FROM paid_customers)"''',
+]
+expect_says = "can be empty"
+
+[[not_solutions]]
+why = "The column alone leaves every customer on the free plan."
+run = [
+  '''python3 -m sqlite3 shop.db "VACUUM INTO 'backup.db'"''',
+  '''python3 -m sqlite3 shop.db "ALTER TABLE customers ADD COLUMN plan TEXT NOT NULL DEFAULT 'free'"''',
+]
+expect_says = "aren't marked yet"
+
+[explain]
+what_changed = "backup.db holds the data as it was. shop.db's customers table has a plan column that can't be empty, set to paid for 7 customers and free for the other 33."
+bites = "Copying a database file with cp while something is writing to it can give you a broken copy, so use VACUUM INTO, or the backup command of your database. A backup you've never restored is only a hope: open it and count the rows. Adding a column with a default is quick, but on other databases some changes lock the table, so try them on a copy first."
+links = [
+  { title = "SQLite: VACUUM INTO", url = "https://www.sqlite.org/lang_vacuum.html" },
+  { title = "SQLite: ALTER TABLE, and what it can't do", url = "https://www.sqlite.org/lang_altertable.html" },
+]

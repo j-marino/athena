@@ -1,0 +1,9 @@
+title = "Docker"
+order = 80
+about = "Run, build and fix containers, with real containers and a private store."
+note = "Then run: athena games get docker. The docker command in these levels is really podman, which takes the same commands. It has its own images and containers, so nothing of yours is touched. Athena never uses a Docker daemon."
+
+[install]
+Fedora = "sudo dnf install podman"
+Debian-or-Ubuntu = "sudo apt install podman"
+Arch = "sudo pacman -S podman"

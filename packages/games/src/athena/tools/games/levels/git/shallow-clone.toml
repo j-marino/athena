@@ -1,0 +1,124 @@
+format = 1
+id = "git/shallow-clone"
+revision = 1
+title = "Make a shallow clone whole"
+order = 255
+chapter = "sharing"
+needs = ["git"]
+teaches = ["fetch --unshallow", "remote set-branches", "clone --depth"]
+goal = "Your clone should have all of main's history, and you should be on the branch release, following origin/release."
+brief = """
+You cloned with --depth 1 to save time, and now git log shows one commit, git blame blames that commit
+for everything, and git switch release says there's no such branch. --depth gives you only the latest
+commit, of only one branch, so the rest is on the remote and not here. The remote is shop.git, and your
+clone is the folder called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+git init -q --bare shop.git
+git clone -q shop.git seed
+cd seed
+for n in 1 2 3 4 5 6; do
+  echo "$n" > counter.txt
+  git add counter.txt
+  git commit -qm "Change $n"
+done
+git branch release HEAD~2
+git push -q origin main release
+cd ..
+rm -rf seed
+git clone -q --depth 1 file:///lab/shop.git shop
+"""
+
+[[checks]]
+type = "cmd"
+argv = ["git", "-C", "/lab/shop", "rev-parse", "--is-shallow-repository"]
+output = "false"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/remotes/origin/main"
+count = 6
+
+[[checks]]
+type = "git.current_branch"
+repo = "shop"
+branch = "release"
+
+[[checks]]
+type = "cmd"
+argv = ["git", "-C", "/lab/shop", "rev-parse", "--abbrev-ref", "release@{upstream}"]
+output = "origin/release"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "release"
+subject = "Change 4"
+
+[[feedback]]
+when = { type = "cmd", argv = ["git", "-C", "/lab/shop", "rev-parse", "--is-shallow-repository"], output = "false" }
+unless = { type = "git.ref_exists", repo = "shop", ref = "refs/remotes/origin/release" }
+says = "main's history is all here now, but a shallow clone also fetches only one branch, and that setting is still in place. git remote set-branches origin '*' changes it. Then git fetch."
+
+[[feedback]]
+when = { type = "git.ref_exists", repo = "shop", ref = "refs/remotes/origin/release" }
+unless = { type = "cmd", argv = ["git", "-C", "/lab/shop", "rev-parse", "--is-shallow-repository"], output = "false" }
+says = "You have the branch now, but your clone is still shallow, so its history is cut short. git fetch --unshallow gets the rest."
+
+[[feedback]]
+when = { type = "git.ref_exists", repo = "shop", ref = "refs/remotes/origin/release" }
+unless = { type = "git.current_branch", repo = "shop", branch = "release" }
+says = "origin/release is here now. git switch release makes a local branch that follows it."
+
+[hints]
+steps = [
+  "There are two limits to lift. The clone has only the newest commit, and it's set to fetch only one branch.",
+  "git fetch --unshallow gets the missing history. git remote set-branches origin '*' tells your clone to fetch every branch, and then git fetch gets them.",
+  "git fetch --unshallow, git remote set-branches origin '*', git fetch, git switch release",
+]
+
+[[solutions]]
+why = "Lift both limits, then fetch and switch."
+run = [
+  "git fetch --unshallow",
+  "git remote set-branches origin '*'",
+  "git fetch",
+  "git switch release",
+]
+
+[[solutions]]
+why = "Often quicker on a small project: throw the clone away and clone again without --depth."
+run = [
+  "cd ..",
+  "rm -rf shop",
+  "git clone shop.git shop",
+  "cd shop",
+  "git switch release",
+]
+
+[[not_solutions]]
+why = "This gets main's history, and still only main."
+run = ["git fetch --unshallow"]
+expect_says = "fetches only one branch"
+
+[[not_solutions]]
+why = "This gets the branch, but the history stays cut short."
+run = ["git remote set-branches origin '*'", "git fetch --depth 1", "git switch release"]
+expect_says = "still shallow"
+
+[[not_solutions]]
+why = "The branch has arrived, but you're not on it yet."
+run = ["git fetch --unshallow", "git remote set-branches origin '*'", "git fetch"]
+expect_says = "git switch release"
+
+[explain]
+what_changed = "Your clone now has all the commits and all the branches, the same as a normal clone. Nothing on the remote changed."
+bites = "A build system's shallow clone can make git describe, git blame and git merge-base give odd answers, and that's easy to mistake for a bug. To save time on a big project, git clone --filter=blob:none is usually better: it keeps all of the history, and downloads files only when they're needed."
+links = [
+  { title = "git clone, including --depth and --filter", url = "https://git-scm.com/docs/git-clone" },
+  { title = "GitHub blog: partial clone and shallow clone", url = "https://github.blog/open-source/git/get-up-to-speed-with-partial-clone-and-shallow-clone/" },
+]
