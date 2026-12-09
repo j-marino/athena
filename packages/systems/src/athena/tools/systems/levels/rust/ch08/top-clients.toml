@@ -1,0 +1,200 @@
+format = 1
+id = "rust/top-clients"
+revision = 1
+title = "Who's hitting this server? Count a real access log"
+chapter = "ch08"
+order = 30
+book = "https://doc.rust-lang.org/book/ch08-03-hash-maps.html"
+teaches = ["HashMap", "entry API", "sorting", "HashMap order"]
+goal = "Make top_clients count requests per address in an access log, and return the busiest, most first."
+brief = """
+Web servers such as nginx write one line per request. It's called the Common Log Format, and it looks
+like this:
+
+  203.0.113.9 - - [12/Mar/2026:10:00:01 +0000] "GET /index.html HTTP/1.1" 200 512
+
+The client's address comes first. top_clients(log, n) should return the n busiest addresses and their
+request counts, busiest first. Real logs have junk in them, so skip blank lines.
+
+If two addresses have the same count, put the lower address first, comparing them as text, so the
+output is always the same. That matters here: a HashMap has no fixed order, and it changes from run
+to run. So code that forgets this will pass sometimes and fail other times.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+
+/// The `n` busiest addresses in a log, with how many requests each made, busiest first.
+pub fn top_clients(log: &str, n: usize) -> Vec<(String, usize)> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for line in log.lines() {
+        let address = line.split(' ').next().unwrap().to_string();
+        let count = counts.get(&address).unwrap();
+        counts.insert(address, count + 1);
+    }
+    todo!("sort them, and keep the first {n}")
+}
+'''
+
+[[hidden]]
+path = "tests/athena_log.rs"
+text = '''
+use level::top_clients;
+
+const LOG: &str = r#"203.0.113.9 - - [12/Mar/2026:10:00:01 +0000] "GET / HTTP/1.1" 200 512
+198.51.100.7 - - [12/Mar/2026:10:00:02 +0000] "GET /a HTTP/1.1" 404 90
+
+203.0.113.9 - - [12/Mar/2026:10:00:03 +0000] "GET /b HTTP/1.1" 200 12
+192.0.2.1 - bob [12/Mar/2026:10:00:04 +0000] "POST /login HTTP/1.1" 302 0
+203.0.113.9 - - [12/Mar/2026:10:00:05 +0000] "GET /c HTTP/1.1" 200 9
+198.51.100.7 - - [12/Mar/2026:10:00:06 +0000] "GET /d HTTP/1.1" 200 44
+"#;
+
+fn pairs(found: &[(String, usize)]) -> Vec<(&str, usize)> {
+    found.iter().map(|(address, count)| (address.as_str(), *count)).collect()
+}
+
+#[test]
+fn the_busiest_comes_first() {
+    let found = top_clients(LOG, 2);
+    assert_eq!(pairs(&found), [("203.0.113.9", 3), ("198.51.100.7", 2)]);
+}
+
+#[test]
+fn asking_for_more_than_there_are_gives_them_all() {
+    assert_eq!(top_clients(LOG, 50).len(), 3);
+    assert_eq!(top_clients(LOG, 0).len(), 0);
+}
+
+#[test]
+fn an_empty_log_gives_nothing() {
+    assert!(top_clients("", 3).is_empty());
+    assert!(top_clients("\n\n", 3).is_empty());
+}
+
+#[test]
+fn equal_counts_come_out_in_a_fixed_order() {
+    let mut log = String::new();
+    for letter in ('a'..='z').rev() {
+        log += &format!("10.0.0.{letter} - - [x] \"GET / HTTP/1.1\" 200 1\n");
+    }
+    let found = top_clients(&log, 26);
+    let mut sorted = found.clone();
+    sorted.sort();
+    assert_eq!(found, sorted, "with equal counts, the lower address goes first");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "equal_counts_come_out_in_a_fixed_order"
+says = "A HashMap has no order, and sort only compared the counts. Sort on the address as well, for equal counts."
+
+[hints]
+steps = [
+  "Two things need changing. First the counting: get(...).unwrap() panics the first time you see an address. Then the sorting: a HashMap has no order, so move the pairs into a Vec.",
+  "*counts.entry(address).or_insert(0) += 1; handles first and later visits in one line. Then collect the map into a Vec and sort it with sort_by.",
+  "found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))); found.truncate(n); found",
+]
+
+[[solutions]]
+why = "entry counts in one lookup. A sort with a tie-break gives the same order every time."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+
+/// The `n` busiest addresses in a log, with how many requests each made, busiest first.
+pub fn top_clients(log: &str, n: usize) -> Vec<(String, usize)> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for line in log.lines() {
+        let Some(address) = line.split_whitespace().next() else {
+            continue;
+        };
+        *counts.entry(address.to_string()).or_insert(0) += 1;
+    }
+    let mut found: Vec<(String, usize)> = counts.into_iter().collect();
+    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    found.truncate(n);
+    found
+}
+'''
+
+[[solutions]]
+why = "Borrow slices of the log as keys, so no address is copied unless it's in the answer."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
+/// The `n` busiest addresses in a log, with how many requests each made, busiest first.
+pub fn top_clients(log: &str, n: usize) -> Vec<(String, usize)> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for address in log.lines().filter_map(|line| line.split(' ').next()) {
+        if !address.is_empty() {
+            *counts.entry(address).or_default() += 1;
+        }
+    }
+    let mut found: Vec<(&str, usize)> = counts.into_iter().collect();
+    found.sort_by_key(|&(address, count)| (Reverse(count), address));
+    found.into_iter().take(n).map(|(address, count)| (address.to_string(), count)).collect()
+}
+'''
+
+[[not_solutions]]
+why = "This only sorts by count. With equal counts, the order comes from the HashMap, and that's random."
+expect_says = "the lower address goes first"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+
+/// The `n` busiest addresses in a log, with how many requests each made, busiest first.
+pub fn top_clients(log: &str, n: usize) -> Vec<(String, usize)> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for line in log.lines() {
+        if let Some(address) = line.split_whitespace().next() {
+            *counts.entry(address.to_string()).or_insert(0) += 1;
+        }
+    }
+    let mut found: Vec<(String, usize)> = counts.into_iter().collect();
+    found.sort_by(|a, b| b.1.cmp(&a.1));
+    found.truncate(n);
+    found
+}
+'''
+
+[[not_solutions]]
+why = "A blank line's first word is empty, so it gets counted as an address called nothing."
+expect_says = "an empty log gives nothing"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+
+/// The `n` busiest addresses in a log, with how many requests each made, busiest first.
+pub fn top_clients(log: &str, n: usize) -> Vec<(String, usize)> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for line in log.lines() {
+        let address = line.split(' ').next().unwrap_or("").to_string();
+        *counts.entry(address).or_insert(0) += 1;
+    }
+    let mut found: Vec<(String, usize)> = counts.into_iter().collect();
+    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    found.truncate(n);
+    found
+}
+'''
+
+[explain]
+what_changed = "You counted with one lookup per line using the entry API. Then you made the order explicit by moving pairs into a Vec and sorting with a tie-break."
+bites = "A HashMap's order is deliberately random per run, because that helps stop attackers from filling a table with colliding keys. So a test that happens to pass on map order will fail later, at random. Sort before you compare or print."
+real_world = "This is what 'awk ... | sort | uniq -c | sort -n' does, and it's how you'd start looking at a web attack or a noisy client. As a compiled tool, it handles logs of many gigabytes in seconds."
+simplified = "A real log parser checks the whole line, and real addresses compare better as numbers than as text. Comparing them as text keeps this level about the map."
+links = ["https://doc.rust-lang.org/std/collections/hash_map/enum.Entry.html", "https://doc.rust-lang.org/std/collections/struct.HashMap.html"]

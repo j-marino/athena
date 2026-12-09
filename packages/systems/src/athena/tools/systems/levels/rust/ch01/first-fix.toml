@@ -1,0 +1,159 @@
+format = 1
+id = "rust/first-fix"
+revision = 1
+title = "Your first check: read an error, fix it"
+chapter = "ch01"
+order = 10
+book = "https://doc.rust-lang.org/book/ch01-03-hello-cargo.html"
+teaches = ["cargo", "compiler errors", "how levels work"]
+start_error = "E0425"
+goal = "Fix uptime_text so it builds, and turns 7380 seconds into \"2h 3m\"."
+brief = """
+Every level works the same way. You get a real Rust package in its own folder, and you edit it
+in any editor you like. A check copies your code into a sandbox, builds it with the real compiler,
+and runs tests against it. So any correct answer passes, however you wrote it.
+
+This small function formats how long a machine has been running, the way uptime does. It has one
+typing mistake. Run a check and read what the compiler says. Athena shows its words in full,
+next to a plain-English note.
+
+This first picture shows what a check does.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// Formats a number of seconds like "2h 3m".
+pub fn uptime_text(seconds: u64) -> String {
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    format!("{hours}h {minuts}m")
+}
+'''
+
+[[hidden]]
+path = "tests/athena_uptime.rs"
+text = '''
+use level::uptime_text;
+
+#[test]
+fn two_hours_three_minutes() {
+    assert_eq!(uptime_text(7380), "2h 3m");
+}
+
+#[test]
+fn just_started() {
+    assert_eq!(uptime_text(0), "0h 0m");
+}
+
+#[test]
+fn seconds_are_dropped() {
+    assert_eq!(uptime_text(3659), "1h 0m");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0425"
+says = "The compiler can't find a name. Compare what the format string asks for with the variables above it. It even suggests a similar name."
+
+[hints]
+steps = [
+  "Read the compiler's own words first. Its arrows point at the exact spot.",
+  "The name inside the braces has to match a variable. Look at the spelling on the line above.",
+  "Change {minuts} to {minutes}.",
+]
+
+[[solutions]]
+why = "Fix the spelling, so the name refers to the variable."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Formats a number of seconds like "2h 3m".
+pub fn uptime_text(seconds: u64) -> String {
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    format!("{hours}h {minutes}m")
+}
+'''
+
+[[solutions]]
+why = "Another way to write it passes too, because only what it does counts."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Formats a number of seconds like "2h 3m".
+pub fn uptime_text(seconds: u64) -> String {
+    format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
+}
+'''
+
+[[not_solutions]]
+why = "This builds, because the name exists, but it's the wrong number."
+expect_says = "two hours three minutes"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Formats a number of seconds like "2h 3m".
+pub fn uptime_text(seconds: u64) -> String {
+    let hours = seconds / 3600;
+    format!("{hours}h {hours}m")
+}
+'''
+
+[explain]
+what_changed = "One name changed, and the package builds. The tests that passed were Athena's: they were copied in beside your code, in the sandbox, and never touched your folder."
+bites = "Compiler errors look long at first. Read the first error first, because later ones are often caused by it."
+real_world = "This is what work in Rust feels like. You run cargo check, read, fix and repeat. Rust's compiler catches many mistakes that other languages only show when the program runs."
+links = ["https://doc.rust-lang.org/cargo/commands/cargo-test.html"]
+
+[[visuals]]
+title = "What happens when Athena checks your code"
+kind = "art"
+[[visuals.steps]]
+note = "Your folder is yours. It holds a normal Cargo package, and you can open it in any editor. During a check, the sandbox can read it and can't change it."
+art = '''
+  your folder (read-only during a check)
+  ┌───────────────────────┐
+  │ Cargo.toml            │
+  │ src/lib.rs   ◀── you  │
+  └───────────────────────┘
+'''
+[[visuals.steps]]
+note = "Inside the sandbox, your code is copied to a build folder. Athena's tests are added to the copy. The sandbox has no network and can't see your other files."
+art = '''
+  your folder            sandbox: build folder
+  ┌───────────────┐      ┌──────────────────────────┐
+  │ Cargo.toml    │ copy │ Cargo.toml               │
+  │ src/lib.rs    │─────▶│ src/lib.rs               │
+  └───────────────┘      │ tests/athena_*.rs ◀ added│
+                         └──────────────────────────┘
+'''
+[[visuals.steps]]
+note = "The real cargo builds it with the real rustc. If the compiler has something to say, you see its words, with what they mean in plain English."
+art = '''
+  sandbox: build folder
+  ┌──────────────────────────┐      ┌───────┐
+  │ Cargo.toml               │      │ cargo │──▶ rustc
+  │ src/lib.rs               │─────▶│ build │
+  │ tests/athena_*.rs        │      └───────┘
+  └──────────────────────────┘          │
+                                        ▼
+                              compiler errors, or a program
+'''
+[[visuals.steps]]
+note = "Then the tests run your code. They look only at what it does, never at how it's written. So any correct answer passes."
+art = '''
+  ┌─────────────┐  calls   ┌───────────┐
+  │ Athena's    │─────────▶│ your code │
+  │ tests       │◀─────────│           │
+  └─────────────┘ answers  └───────────┘
+        │
+        ▼
+  ok: two hours three minutes
+  ok: just started
+  ok: seconds are dropped
+'''

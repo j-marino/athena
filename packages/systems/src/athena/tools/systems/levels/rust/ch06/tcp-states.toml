@@ -1,0 +1,352 @@
+format = 1
+id = "rust/tcp-states"
+revision = 1
+title = "A TCP connection as an enum"
+chapter = "ch06"
+order = 10
+book = "https://doc.rust-lang.org/book/ch06-02-match.html"
+teaches = ["enums", "match", "exhaustive checking", "Option", "state machines", "E0004"]
+start_error = "E0004"
+goal = "Finish next so it follows a server's side of a TCP connection, and gives None for anything else."
+brief = """
+Every TCP connection on your machine moves through a set of states. An enum fits this exactly,
+because a connection is in exactly one state at a time. Then match makes you consider every case.
+
+Write next(state, event). It returns the new state, or None if that event isn't valid in that state.
+This is a server's path, taken from the TCP standard, RFC 9293:
+
+  Closed      + AppListen  → Listen
+  Listen      + RecvSyn    → SynReceived   (sends SYN+ACK)
+  SynReceived + RecvAck    → Established
+  Established + RecvFin    → CloseWait     (sends ACK)
+  CloseWait   + AppClose   → LastAck       (sends FIN)
+  LastAck     + RecvAck    → Closed
+
+The start doesn't compile, because the match doesn't cover every case. Step through the picture.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// Where a connection is, on the server's side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Closed,
+    Listen,
+    SynReceived,
+    Established,
+    CloseWait,
+    LastAck,
+}
+
+/// Something that happens to a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    AppListen,
+    AppClose,
+    RecvSyn,
+    RecvAck,
+    RecvFin,
+}
+
+/// The new state after an event, or None if this event isn't valid in this state.
+pub fn next(state: State, event: Event) -> Option<State> {
+    match (state, event) {
+        (State::Closed, Event::AppListen) => Some(State::Listen),
+        (State::Listen, Event::RecvSyn) => Some(State::SynReceived),
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_tcp.rs"
+text = '''
+use level::{Event, State, next};
+
+const ALL_STATES: [State; 6] = [
+    State::Closed,
+    State::Listen,
+    State::SynReceived,
+    State::Established,
+    State::CloseWait,
+    State::LastAck,
+];
+const ALL_EVENTS: [Event; 5] =
+    [Event::AppListen, Event::AppClose, Event::RecvSyn, Event::RecvAck, Event::RecvFin];
+
+const VALID: [(State, Event, State); 6] = [
+    (State::Closed, Event::AppListen, State::Listen),
+    (State::Listen, Event::RecvSyn, State::SynReceived),
+    (State::SynReceived, Event::RecvAck, State::Established),
+    (State::Established, Event::RecvFin, State::CloseWait),
+    (State::CloseWait, Event::AppClose, State::LastAck),
+    (State::LastAck, Event::RecvAck, State::Closed),
+];
+
+#[test]
+fn a_connection_from_start_to_finish() {
+    let mut state = State::Closed;
+    for event in [
+        Event::AppListen,
+        Event::RecvSyn,
+        Event::RecvAck,
+        Event::RecvFin,
+        Event::AppClose,
+        Event::RecvAck,
+    ] {
+        state = next(state, event).unwrap_or_else(|| panic!("{event:?} is valid in {state:?}"));
+    }
+    assert_eq!(state, State::Closed);
+}
+
+#[test]
+fn each_valid_step_goes_to_the_right_state() {
+    for (from, event, to) in VALID {
+        assert_eq!(next(from, event), Some(to), "{from:?} + {event:?}");
+    }
+}
+
+#[test]
+fn everything_else_is_refused() {
+    for state in ALL_STATES {
+        for event in ALL_EVENTS {
+            if !VALID.iter().any(|(from, on, _)| *from == state && *on == event) {
+                assert_eq!(next(state, event), None, "{state:?} + {event:?} isn't valid");
+            }
+        }
+    }
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0004"
+says = "The compiler lists the pairs you haven't covered. There are 30 pairs in all, and only 6 are valid, so you need one more arm for 'everything else'."
+
+[hints]
+steps = [
+  "There are 6 states and 5 events, so 30 possible pairs. Six of them are valid. What should the other 24 do?",
+  "An arm with the pattern _ matches anything that earlier arms didn't. Arms are tried from top to bottom.",
+  "Add the four other valid arms, in the same form as the first two, and end with: _ => None,",
+]
+
+[[solutions]]
+why = "List the valid moves, and let _ say that everything else is refused."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Where a connection is, on the server's side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Closed,
+    Listen,
+    SynReceived,
+    Established,
+    CloseWait,
+    LastAck,
+}
+
+/// Something that happens to a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    AppListen,
+    AppClose,
+    RecvSyn,
+    RecvAck,
+    RecvFin,
+}
+
+/// The new state after an event, or None if this event isn't valid in this state.
+pub fn next(state: State, event: Event) -> Option<State> {
+    match (state, event) {
+        (State::Closed, Event::AppListen) => Some(State::Listen),
+        (State::Listen, Event::RecvSyn) => Some(State::SynReceived),
+        (State::SynReceived, Event::RecvAck) => Some(State::Established),
+        (State::Established, Event::RecvFin) => Some(State::CloseWait),
+        (State::CloseWait, Event::AppClose) => Some(State::LastAck),
+        (State::LastAck, Event::RecvAck) => Some(State::Closed),
+        _ => None,
+    }
+}
+'''
+
+[[solutions]]
+why = "Match the state first, then use if with the expected event. A new state now gives a compile error here, which the first way wouldn't."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Where a connection is, on the server's side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Closed,
+    Listen,
+    SynReceived,
+    Established,
+    CloseWait,
+    LastAck,
+}
+
+/// Something that happens to a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    AppListen,
+    AppClose,
+    RecvSyn,
+    RecvAck,
+    RecvFin,
+}
+
+/// The new state after an event, or None if this event isn't valid in this state.
+pub fn next(state: State, event: Event) -> Option<State> {
+    let (wanted, after) = match state {
+        State::Closed => (Event::AppListen, State::Listen),
+        State::Listen => (Event::RecvSyn, State::SynReceived),
+        State::SynReceived => (Event::RecvAck, State::Established),
+        State::Established => (Event::RecvFin, State::CloseWait),
+        State::CloseWait => (Event::AppClose, State::LastAck),
+        State::LastAck => (Event::RecvAck, State::Closed),
+    };
+    (event == wanted).then_some(after)
+}
+'''
+
+[[not_solutions]]
+why = "This compiles, and quietly stays in the same state on a bad event. A real stack would then act on a packet it should have refused."
+expect_says = "isn't valid"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Where a connection is, on the server's side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Closed,
+    Listen,
+    SynReceived,
+    Established,
+    CloseWait,
+    LastAck,
+}
+
+/// Something that happens to a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    AppListen,
+    AppClose,
+    RecvSyn,
+    RecvAck,
+    RecvFin,
+}
+
+/// The new state after an event, or None if this event isn't valid in this state.
+pub fn next(state: State, event: Event) -> Option<State> {
+    match (state, event) {
+        (State::Closed, Event::AppListen) => Some(State::Listen),
+        (State::Listen, Event::RecvSyn) => Some(State::SynReceived),
+        (State::SynReceived, Event::RecvAck) => Some(State::Established),
+        (State::Established, Event::RecvFin) => Some(State::CloseWait),
+        (State::CloseWait, Event::AppClose) => Some(State::LastAck),
+        (State::LastAck, Event::RecvAck) => Some(State::Closed),
+        (other, _) => Some(other),
+    }
+}
+'''
+
+[[not_solutions]]
+why = "Putting the catch-all first means no later arm is ever reached. The compiler warns about this, and it still compiles."
+expect_says = "is valid in Closed"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Where a connection is, on the server's side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Closed,
+    Listen,
+    SynReceived,
+    Established,
+    CloseWait,
+    LastAck,
+}
+
+/// Something that happens to a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    AppListen,
+    AppClose,
+    RecvSyn,
+    RecvAck,
+    RecvFin,
+}
+
+/// The new state after an event, or None if this event isn't valid in this state.
+#[allow(unreachable_patterns)]
+pub fn next(state: State, event: Event) -> Option<State> {
+    match (state, event) {
+        _ => None,
+        (State::Closed, Event::AppListen) => Some(State::Listen),
+    }
+}
+'''
+
+[explain]
+what_changed = "Your function now covers every pair of state and event. The enum makes an impossible state unrepresentable: a connection can't be both Listen and Established, as it could be with two booleans."
+bites = "A _ arm is convenient, and it turns off the check that helps most. If someone adds a new state later, the compiler won't remind you to handle it here. Matching on each variant keeps that reminder."
+real_world = "Network stacks, parsers and protocol code are mostly state machines. Written in C with an int and a switch, a forgotten case is a bug at run time. Here, it's a compile error."
+simplified = "This is only a server's normal path. Real TCP has 11 states, including ones for the side that opens or closes first, plus timers, retransmission and resets. See RFC 9293, section 3.3.2."
+links = ["https://www.rfc-editor.org/rfc/rfc9293.html#section-3.3.2", "https://doc.rust-lang.org/error_codes/E0004.html"]
+
+[[visuals]]
+title = "A server's side of one TCP connection"
+kind = "art"
+[[visuals.steps]]
+note = "Each box is one variant of the enum. The connection starts here, and the server hasn't asked for anything yet."
+art = '''
+  ▶[ Closed ]    Listen     SynReceived
+
+   LastAck     CloseWait    Established
+'''
+[[visuals.steps]]
+note = "The program calls listen(). You can see sockets in this state with: ss -ltn"
+art = '''
+   [ Closed ]──▶[ Listen ]    SynReceived
+     AppListen      ▲ you are here
+
+    LastAck     CloseWait    Established
+'''
+[[visuals.steps]]
+note = "A client's SYN arrives. The server answers SYN+ACK, and waits for the last part of the three-way handshake."
+art = '''
+    Closed ───▶ Listen ───▶[ SynReceived ]
+                   RecvSyn        ▲ you are here
+
+    LastAck     CloseWait    Established
+'''
+[[visuals.steps]]
+note = "The ACK arrives, and the connection is open. Data flows in this state, and most connections spend nearly all their time here."
+art = '''
+    Closed ───▶ Listen ───▶ SynReceived
+                                  │ RecvAck
+                                  ▼
+    LastAck     CloseWait   [ Established ]
+'''
+[[visuals.steps]]
+note = "The client sends FIN, meaning it's finished. The server acknowledges, and can still send until it's done too. You can see these with ss. Many stuck in CloseWait mean a program isn't closing its sockets."
+art = '''
+    Closed ───▶ Listen ───▶ SynReceived
+                                  │
+                                  ▼
+    LastAck    [ CloseWait ]◀── Established
+                         RecvFin
+'''
+[[visuals.steps]]
+note = "The program closes its side. The server sends its own FIN, and waits for the client's final ACK. Then the connection is Closed, and every other pair of state and event gives None."
+art = '''
+  ▶ Closed ───▶ Listen ───▶ SynReceived
+    ▲ RecvAck                     │
+    │                             ▼
+    LastAck ◀── CloseWait ◀── Established
+         AppClose
+'''

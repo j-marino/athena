@@ -1,0 +1,206 @@
+format = 1
+id = "rust/header-slices"
+revision = 1
+title = "Parse an HTTP header without copying it"
+chapter = "ch04"
+order = 40
+book = "https://doc.rust-lang.org/book/ch04-03-slices.html"
+teaches = ["slices", "&str", "zero copy parsing", "byte offsets"]
+goal = "Make parse_header split \"Name: value\" into two slices of the input, with no copying."
+brief = """
+Web servers read thousands of headers a second, so good ones don't copy each one into new memory.
+A slice is just a pointer and a length, so it can point into the original request.
+
+Write parse_header so a line like "Host: example.com" gives Some(("Host", "example.com")).
+
+These rules are from the HTTP standard, RFC 9112:
+- The name ends at the first colon, and can't be empty or contain a space.
+- Spaces and tabs around the value aren't part of it. An empty value is allowed.
+- A line with no colon, or a bad name, gives None.
+
+The tests check the addresses of what you return, to prove they're inside the input.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// Splits a line like "Host: example.com" into its name and value.
+/// Both are slices of `line`, so nothing is copied.
+pub fn parse_header(line: &str) -> Option<(&str, &str)> {
+    todo!("find the colon, and slice either side of it: {line}")
+}
+'''
+
+[[hidden]]
+path = "tests/athena_header.rs"
+text = '''
+use level::parse_header;
+
+fn inside(part: &str, whole: &str) -> bool {
+    let range = whole.as_bytes().as_ptr_range();
+    let start = part.as_ptr();
+    range.start <= start && start as usize + part.len() <= range.end as usize
+}
+
+#[test]
+fn a_normal_header() {
+    assert_eq!(parse_header("Host: example.com"), Some(("Host", "example.com")));
+}
+
+#[test]
+fn the_value_may_contain_colons() {
+    let line = "Location: http://example.com:8080/";
+    assert_eq!(parse_header(line), Some(("Location", "http://example.com:8080/")));
+}
+
+#[test]
+fn spaces_and_tabs_around_the_value_are_not_part_of_it() {
+    assert_eq!(parse_header("Accept: \t text/html  "), Some(("Accept", "text/html")));
+    assert_eq!(parse_header("X-Custom:value"), Some(("X-Custom", "value")));
+}
+
+#[test]
+fn an_empty_value_is_allowed() {
+    assert_eq!(parse_header("X-Empty:"), Some(("X-Empty", "")));
+    assert_eq!(parse_header("X-Empty:   "), Some(("X-Empty", "")));
+}
+
+#[test]
+fn bad_lines_give_none() {
+    assert_eq!(parse_header("no colon here"), None);
+    assert_eq!(parse_header(": no name"), None);
+    assert_eq!(parse_header("Bad Name: value"), None, "a space in the name isn't allowed");
+    assert_eq!(parse_header("Host : example.com"), None, "nor is a space before the colon");
+    assert_eq!(parse_header(""), None);
+}
+
+#[test]
+fn what_it_returns_points_into_the_input() {
+    let line = String::from("Host: example.com");
+    let (name, value) = parse_header(&line).unwrap();
+    assert!(inside(name, &line), "the name should be a slice of the input, not a copy");
+    assert!(inside(value, &line), "the value should be a slice of the input, not a copy");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[hints]
+steps = [
+  "Find the first colon, and everything else follows from that. Remember that str has methods for this.",
+  "split_once(':') gives you both sides as slices of the original. trim_matches can take a closure, or a list of chars such as &[' ', '\\t'][..].",
+  "let (name, value) = line.split_once(':')?; if name.is_empty() || name.contains(' ') { return None; } Some((name, value.trim_matches(&[' ', '\\t'][..])))",
+]
+
+[[solutions]]
+why = "split_once does the slicing for you, and ? turns 'no colon' into None."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Splits a line like "Host: example.com" into its name and value.
+/// Both are slices of `line`, so nothing is copied.
+pub fn parse_header(line: &str) -> Option<(&str, &str)> {
+    let (name, value) = line.split_once(':')?;
+    if name.is_empty() || name.contains(' ') {
+        return None;
+    }
+    Some((name, value.trim_matches(&[' ', '\t'][..])))
+}
+'''
+
+[[solutions]]
+why = "The same by hand, with byte offsets, the way a parser in C would do it. A colon is one byte in UTF-8, so slicing at it is safe."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Splits a line like "Host: example.com" into its name and value.
+/// Both are slices of `line`, so nothing is copied.
+pub fn parse_header(line: &str) -> Option<(&str, &str)> {
+    let colon = line.find(':')?;
+    let name = &line[..colon];
+    if name.is_empty() || name.bytes().any(|byte| byte == b' ') {
+        return None;
+    }
+    let value = line[colon + 1..].trim_matches(|c| c == ' ' || c == '\t');
+    Some((name, value))
+}
+'''
+
+[[not_solutions]]
+why = "Splitting on every colon cuts a URL in half."
+expect_says = "the value may contain colons"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Splits a line like "Host: example.com" into its name and value.
+/// Both are slices of `line`, so nothing is copied.
+pub fn parse_header(line: &str) -> Option<(&str, &str)> {
+    let mut parts = line.split(':');
+    let name = parts.next()?;
+    let value = parts.next()?;
+    if name.is_empty() || name.contains(' ') {
+        return None;
+    }
+    Some((name, value.trim_matches(&[' ', '\t'][..])))
+}
+'''
+
+[[not_solutions]]
+why = "Leaking copies gives the right text, and the addresses prove it isn't the input any more."
+expect_says = "should be a slice of the input"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Splits a line like "Host: example.com" into its name and value.
+/// Both are slices of `line`, so nothing is copied.
+pub fn parse_header(line: &str) -> Option<(&str, &str)> {
+    let (name, value) = line.split_once(':')?;
+    if name.is_empty() || name.contains(' ') {
+        return None;
+    }
+    let name: &'static str = Box::leak(name.to_string().into_boxed_str());
+    let value = value.trim_matches(&[' ', '\t'][..]);
+    let value: &'static str = Box::leak(value.to_string().into_boxed_str());
+    Some((name, value))
+}
+'''
+
+[explain]
+what_changed = "Your function returns two views of the input and makes no copies. The compiler ties them to the input's lifetime, so the input can't be freed while they're in use."
+bites = "Slicing a &str at a byte offset panics if the offset is in the middle of a character. It's safe here because the colon is a single byte, and find returned where it starts."
+real_world = "This is how fast parsers work, such as those in web servers. In C, it's done with pointers and lengths, and nothing stops the buffer being freed while they're still in use. In Rust, the compiler checks that."
+simplified = "Real HTTP parsing has more rules: which characters a name may contain, how bytes outside ASCII are handled, and limits on length. Skipping those has caused real security bugs, so production code uses a tested library."
+links = ["https://www.rfc-editor.org/rfc/rfc9112.html#name-field-syntax", "https://doc.rust-lang.org/std/primitive.str.html#method.split_once"]
+
+[[visuals]]
+title = "A slice is a pointer and a length"
+kind = "memory"
+source = '''
+let line = String::from("Host: example.com");
+let (name, value) = parse_header(&line).unwrap();
+'''
+[[visuals.steps]]
+line = 1
+note = "line owns 17 bytes on the heap."
+stack = [{ name = "line", value = "ptr len=17 cap=17", to = "text" }]
+heap = [{ id = "text", label = "String buffer", text = "Host: example.com" }]
+[[visuals.steps]]
+line = 2
+note = "name and value don't own anything. Each is two words: where it starts, and how long it is. No new heap memory was asked for. name starts at byte 0, and value starts at byte 6."
+stack = [
+  { name = "line", value = "ptr len=17 cap=17", to = "text" },
+  { name = "name", value = "ptr+0 len=4", to = "text" },
+  { name = "value", value = "ptr+6 len=11", to = "text" },
+]
+heap = [{ id = "text", label = "String buffer", text = "Host: example.com\n^^^^  ^^^^^^^^^^^\nname  value" }]
+[[visuals.steps]]
+line = 2
+note = "Because they're borrowed from line, the compiler won't let line be dropped or changed while name or value are still in use. In C, nothing would stop you."
+stack = [
+  { name = "line", value = "borrowed: frozen", to = "text" },
+  { name = "name", value = "&str", to = "text" },
+  { name = "value", value = "&str", to = "text" },
+]
+heap = [{ id = "text", label = "String buffer", text = "Host: example.com" }]
