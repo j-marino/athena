@@ -23,7 +23,7 @@ Recon only listens. It reads what this machine already knows, and never scans a 
 Wi-Fi or starts Bluetooth discovery. Other people's network names and addresses are never kept.
 Only `athena recon public` contacts anything, and only when you run it.
 
-Not built yet: usb found and usb image. They say so, and claim nothing they didn't check."""
+Every section says what it could not check, and never reports that as fine."""
 app = typer.Typer(invoke_without_command=True, epilog=EXAMPLES)
 
 

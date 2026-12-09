@@ -2,7 +2,6 @@
 
 import json
 
-import pytest
 from rich.text import Text
 from typer.testing import CliRunner
 
@@ -14,8 +13,7 @@ from athena.domains.recon.sections import DEFAULT, SECTIONS
 from athena.safety import probe
 
 runner = CliRunner()
-# Every section of athena recon is built, and tested in its own file. Only the found-stick
-# commands are still stubs, until R2.
+# Every section of athena recon is built, and tested in its own file.
 BUILT = {"hardware", "connections", "radio", "public"}
 
 
@@ -27,15 +25,6 @@ def test_no_built_section_still_says_it_is_not_built():
     assert set(DEFAULT) <= BUILT
     # A stub's check is named recon.<section>, with nothing after it.
     assert not [check for check in data["checks"] if check["id"].count(".") == 1]
-
-
-@pytest.mark.parametrize("arguments", [["usb", "found"], ["usb", "image", "found.img"]])
-def test_the_found_stick_commands_are_stubs(arguments):
-    result = runner.invoke(build_app(discover()), ["recon", *arguments, "--json"])
-    data = json.loads(result.stdout)
-    assert data["status"] == "partial" and data["checks"][0]["status"] == "skipped"
-    text = runner.invoke(build_app(discover()), ["recon", *arguments]).stdout
-    assert "isn't built yet" in text
 
 
 def test_the_text_output_has_no_stub_left():
@@ -168,19 +157,18 @@ def _host():
     return Host()
 
 
-async def test_the_guide_and_lookup_keys_say_they_are_not_built():
+async def test_declining_the_lookup_sends_nothing():
+    # The u key opens the found-USB guide now: tests/recon/test_found.py.
     from athena.tools.recon.pane import ReconPane
 
     app = _host()
     async with app.run_test(size=(100, 40)) as pilot:
         app.query_one(ReconPane).focus()
-        await pilot.press("u")
         await pilot.press("p")
         await pilot.pause()
         await pilot.press("n")
         await pilot.pause()
         messages = [note.message for note in app._notifications]
-        assert any("guide isn't built" in text for text in messages)
         assert any("Nothing was sent" in text for text in messages)
 
 

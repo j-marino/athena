@@ -102,6 +102,29 @@
     "what does the internet see"
    ],
    "says": "Run 'athena recon public', or press p on the Recon page. It asks stat.ripe.net which address your connection comes from and who owns it, and asks your DNS server for the address's name. It asks you first every time, because it contacts a service, and it keeps nothing. If a VPN is up but the address belongs to your normal provider, it warns that the VPN may not be carrying your traffic."
+  },
+  {
+   "id": "recon.usb_found",
+   "question": "I found a USB stick. How do I look at it safely?",
+   "ask": [
+    "i found a usb stick",
+    "is it safe to plug in a usb i found",
+    "found a flash drive",
+    "what do i do with a usb stick i found",
+    "can i plug in a random usb stick"
+   ],
+   "says": "Run 'athena recon usb found', or press u on the Recon page. It walks you through copying the stick to a file with new USB devices blocked, only its storage part allowed and the stick read-only. You copy each command, and Athena checks the result by reading /sys. If the stick says it can type or add a network card, the guide ends: unplug it. The steps can't stop the kernel reading the stick when it's plugged in, so a spare computer is safer."
+  },
+  {
+   "id": "recon.usb_image",
+   "question": "What's on this image of a USB stick?",
+   "ask": [
+    "what is on this usb image",
+    "open a usb stick image safely",
+    "is this usb image safe",
+    "check a disk image without mounting it"
+   ],
+   "says": "Run 'athena recon usb image FILE'. It reads the copy in the sandbox, never mounted, and warns about autorun files, programs disguised as photos, hidden and deleted files, and data after the last partition. Add --extract to copy the files out as plain data for 'athena ctf analyze'."
   }
  ]
 }
