@@ -13,6 +13,8 @@ This is the working plan, kept in the repo so it changes with the code. Measurem
 - Starting at login is optional and off by default (decision 17).
 - Tips read a terminal's commands when it closes, and only speak up for serious time saves or missed commands and flags. All of it can be turned off (4.10.7, which replaces the hourly learning in 4.9 and the tip thresholds in 4.10.3).
 - Athena gives a general overview of the machine (4.12), and answers plain-English questions (4.13), without AI.
+- Athena never runs as root in general. A person can run `athena collect` with sudo to gather read-only data (4.14).
+- Games for learning tech skills, and installing only the parts you want, are planned in section 7. Its proposed phase order is awaiting the owner's decision.
 
 ---
 
@@ -533,7 +535,7 @@ This example uses the real boot figures from this machine: 6.1 s firmware, 3.5 s
 3. **Reversibility stated honestly:** `yes` with the exact inverse; `partial`, for example `dnf history undo`, which depends on older versions and may not restore config; `no`; `not_applicable`.
 4. **Templates, not strings.** Fixed templates, with parameters validated by regex then `shlex.quote`d. A process named `$(rm -rf ~)` must never reach a command.
 5. **Never "safe to remove".** Orphans get `possible` confidence and show what depends on them.
-6. **No root and no resident process.** No setuid, polkit rule, system unit, or cached credentials. If a read needs root, the check reports `skipped: needs_root` and offers a command to run yourself. Optionally pipe it in: `sudo smartctl -j -H /dev/nvme0n1 | athena system ingest smart -`.
+6. **No root held by Athena, and no resident process.** The one exception is `athena collect`, which a person runs with sudo (4.14). No setuid, polkit rule, system unit, or cached credentials. If a read needs root, the check reports `skipped: needs_root` and offers a command to run yourself. Optionally pipe it in: `sudo smartctl -j -H /dev/nvme0n1 | athena system ingest smart -`.
 7. **Metadata refreshes are explicit.** Package checks use cached data (`-C` or equivalent) and report its age. `--refresh` is a choice.
 8. **Evidence before advice.** Every suggestion names the observed symptom.
 
@@ -1157,6 +1159,59 @@ It never changes anything. A question like "turn off bluetooth" is answered with
 
 **Risk:** this can feel dumb next to a chatbot, and that risk can't be designed away. It's useful if its answers are always true and show their evidence, and the docs promise only that. If the golden corpus can't reach about 85% on realistic phrasings, narrow what's promised rather than adding a model.
 
+### 4.14 Root: collect with sudo, judge as yourself
+
+Some answers need root. On the owner's machine, `/etc/ssh/sshd_config` is root-only, so "who can SSH in" can't be fully answered without it. Athena as a whole still shouldn't run as root, because it parses files from strangers, and could leave files owned by root in your folders.
+
+```sh
+athena overview                     # as you: checks what it can, and lists what needs root
+sudo "$(which athena)" collect      # as root: only saves read-only data
+athena overview                     # as you: now includes that data
+```
+
+**How it works**
+
+- **Root only collects.** `athena collect` runs a second fixed list of read-only commands in `safety/probe.py`, kept apart from the normal list, and writes one snapshot. It takes no paths, and none of its commands are built from text it read, apart from validated names like users and disks.
+- **Judging runs as you.** Rules read the snapshot without root, so the rules and most parsing run unprivileged. The snapshot is treated as untrusted input, like `--from-snapshot`.
+- **You can read it first.** It's plain JSON, and `athena collect --print` shows what would be saved, without saving.
+- **Ownership.** It's written to `~/.local/share/athena/collected/` of the user in `SUDO_UID`, owned by them, mode 0600. Without `SUDO_UID`, as in a real root login, it prints to stdout and writes nothing. It opens the file without following links, because the folder belongs to an unprivileged user.
+- **It goes stale.** The snapshot records when it was collected. Findings say so, like "from a snapshot 3 days old". After 30 days, or a new boot for anything that depends on the boot, it's ignored, and the section reports `needs_root` again.
+- **Deleting it.** `athena collect --forget`.
+
+**Everything else refuses root.** When the effective user ID is 0, any command other than `collect`, `--help` and `explain` stops and explains why. `--allow-root` overrides it. For CTF, Steg and recipes, it also requires bubblewrap, since without the sandbox a crafted file would have full root. This is the check that can ship first (Phase 3b).
+
+**What it collects**
+
+| Area | Command or file | What's kept |
+|---|---|---|
+| SSH settings | `sshd -T` | The effective settings, like root login, password login and `AllowUsers` |
+| Other users' SSH keys | Each login user's `authorized_keys`, through `ssh-keygen -lf` | Fingerprint, type, comment and options. Files are opened without following links |
+| Sudo rules | `sudo -l -U USER` for each login user, or `/etc/sudoers` and its `.d` folder | Who can do what, and which rules need no password |
+| Empty passwords | `/etc/shadow`, read inside the collector | **Only the names of accounts with an empty password.** No hashes are kept, printed or logged |
+| Open ports | `ss -tulnp` | Port, address and program name |
+| Disks | `smartctl -j -H` for each disk `lsblk` lists | Health result and key counters |
+| Logs | `journalctl -p err -b -o json`, capped | Only what the rules need, marked `trust: external` |
+
+**What it never does**
+
+- Read private keys, whether under `~/.ssh` or `/etc/ssh/ssh_host_*_key`.
+- Keep password hashes or file contents beyond the table above.
+- Change anything, or apply a fix. Root here never means `athena fix`.
+- Install anything setuid, a polkit rule, a service or a sudoers entry. Athena never asks for your password, and it doesn't keep root between runs.
+
+**Replaces:** the `ingest` routes in 4.1 and 4.12 as the main way to get this data, since they needed one command per fact. A person who won't run Athena as root can still use `ingest` with output they made themselves, so it stays as the fallback.
+
+**Tests**
+
+- Every section works with no snapshot, and reports `needs_root` rather than guessing.
+- `collect` never writes anything but the snapshot: run with a fake root and fake commands, then compare folders.
+- **Secrets:** a fixture `/etc/shadow` with planted hashes, and planted private key files. None of those bytes may appear in the snapshot or in output.
+- A symlink placed at the snapshot's path, or as a user's `authorized_keys`, isn't followed.
+- Root refusal: every command in `tests/cli_tree.json` is either refused or on the short allowed list, so a new command can't skip the check.
+- A stale snapshot is ignored and reported.
+
+**Risks.** Running as root is the riskiest thing in this plan. A bug in the collector matters more than anywhere else, so keep it small, stdlib only, and without importing Rich, Textual or any tool. Reading other users' `authorized_keys` as root is where symlink tricks matter most.
+
 ---
 
 ## 5. Phased migration
@@ -1194,6 +1249,10 @@ Add CI (tests, ruff, Python 3.13-3.15), the CLI compatibility test, a benchmark 
 - Update README and CLAUDE.md.
 - **Risks:** binds for `uv tool`, editable and managed Python; the 2 GiB memory limit against 128 MiB media (the 400 MiB peak suggests fine, but test it); nested recipes beyond `true`.
 
+### Phase 3b: Refuse root (under 100 lines)
+The refusal in 4.14, on its own, because it closes a gap that exists today: without bubblewrap, `sudo athena ctf analyze` would parse hostile files as full root. `collect` doesn't exist yet, so only `--help`, `explain` and `--allow-root` get through.
+- **Risk:** low. Check that `athena update` and `athena assist install` still say something sensible.
+
 ### Phase 4: Contract across all tools (about 1,500-2,500 lines)
 Add `Finding` fields with defaults. `--json` and `--format ndjson` everywhere; exit codes; stable output; `schema` and `catalog`. Replace title-text matching with `rule` at the 12 sites. Contract becomes `1`.
 - **Risk:** many small test updates. `tests/test_no_empty_findings.py` and `tests/core/test_report.py` need care.
@@ -1207,7 +1266,7 @@ All rules from 4.2 and the services part of 4.3, `athena doctor`, TUI pages. `An
 - **Risks:** false alarms: ship conservative values, and collect snapshots from real machines. Sampling window against "the UI must never freeze": run in a worker.
 
 ### Phase 6b: Machine overview (about 1,500-2,500 lines)
-All of 4.12: `athena overview` and its sections, the trusted-network list, `ingest` for root-only data, rules that combine sections, redaction, and a TUI page. Depends on Phase 2's probes and Phase 6's findings pane, and on Phase 7 for "Staying current", which can arrive later.
+All of 4.12 and 4.14: `athena overview` and its sections, the trusted-network list, `athena collect` and its snapshot, `ingest` as the fallback for root-only data, rules that combine sections, redaction, and a TUI page. Depends on Phase 2's probes and Phase 6's findings pane, and on Phase 7 for "Staying current", which can arrive later.
 - **Risk:** a false "you're safe" is the worst outcome here, so every section must report what it couldn't check, and tests must cover every `needs_root` path. Multi-distro differences (`ufw`, AppArmor, iwd or wpa_supplicant without NetworkManager) report `unsupported`, never a guess.
 
 ### Phase 6c: Plain-English questions (about 800-1,200 lines plus catalogue)
@@ -1282,3 +1341,1032 @@ External plugin protocol (about 500-800 lines); `athena fix`; a Rust `athena-pro
 | 26 | **New:** does Athena remember networks you've been on? | **No, only your trusted list.** A location history is too sensitive for the value |
 | 27 | **New:** does a high-severity overview finding ever interrupt you? | **No.** It appears when you ask, in `doctor` and `overview`. A later option could add it to the passive line |
 | 28 | **New:** how strict is "serious" for tips? | **As in 4.10.7, and strict.** Tune with real use. Fewer is safer than more |
+| 28a | **Decided:** can Athena use root? | **Only through `athena collect`, run by a person with sudo (4.14).** It reads a fixed list, saves a snapshot and exits. Everything else refuses root unless overridden. No setuid, service or saved password |
+
+---
+
+## 7. Athena games and selective install
+
+**The calls**
+
+- **Games format:** real commands in a real, throwaway environment. Athena checks the resulting state, never the typed text.
+- **Selective install:** one git repository as a uv workspace, with one distribution per part, chosen through extras on `athena`. Parts are found by scanning shared folders, not through entry points.
+- **Order:** a small git game ships first, written so it can be lifted out later. It doesn't wait for the modularity work.
+- **Plan change:** `docs/plan.md` Phase 5 splits in two, and its first half moves ahead of Phase 4.
+
+**How to read the numbers.** Everything was measured on one Fedora 45 machine that was also doing other work, so treat timings as rough.
+
+- **Stayed on the host:** every experiment that created files ran inside bubblewrap on in-memory folders, and nothing was written to the host.
+- **Network use:** size-only requests and doc pages. No Kubernetes binaries were downloaded or run.
+
+---
+
+### 7.1 What was measured, and what wasn't
+
+**On this machine**
+
+| Thing | Result |
+|---|---|
+| Present | git 2.56.1, bwrap 0.13.1, podman 6.2.1, Docker 29.10.1, tmux 3.8, sshd, nmap, nft, jq, gpg, openssl, psql, nano, vim |
+| Missing | kubectl, kind, k3d, k3s, minikube, helm, kubeconform, shellcheck, sqlite3, docker-compose, `script`, busybox, slirp4netns |
+| Rootless basics | subuid range present, and pasta, newuidmap and fuse-overlayfs installed. Controllers delegated to the user service: cpu, io, memory, pids. SELinux enforcing. `dev.tty.legacy_tiocsti = 0` |
+| User's Docker | User is in the `docker` group and the socket is reachable. Four real images, including two Postgres ones |
+| `~/.kube` | Absent |
+
+**Sandbox behaviour, using `core/sandbox.py`'s `_bwrap_arguments`**
+
+| Test | Result |
+|---|---|
+| git: init, branch, merge, bare remote, push, clone, bisect, stash, reflog, worktree | All work. `rebase -i` starts when driven by `GIT_SEQUENCE_EDITOR`, but my test edit hit a conflict, so a clean run is unproven |
+| Build a 13-commit repo | 168 ms median |
+| Second, read-only sandbox over the same files, 3 git calls | 17 ms average (9 ms for bare bwrap). Tested nested inside an outer sandbox, on memory |
+| `git status` in a repo with `core.fsmonitor` set | **It ran the configured command.** A check must never run git on the host |
+| `HOME`, `/home`, `~/.ssh`, docker socket, `/run` | `HOME` is `/work`, `/home` is empty, and the socket is unreachable. `git config --global` wrote to `/work` |
+| `chmod`, `chown`, `sudo` | chmod works. `chown` fails with "Invalid argument". sudo is blocked by no-new-privileges. A setuid bit can be set but grants nothing |
+| Interactive shell in a private pty **with** `--new-session` | **Broken.** "no job control", and Ctrl-C did not stop `sleep` |
+| Same shell **without** `--new-session`, using `pty.fork` | **Works.** Job control, Ctrl-C and `jobs` all behave |
+| `--new-session` plus an inner `TIOCSCTTY` or `setsid --ctty` | Operation not permitted |
+| `lo` | Up by default. Local HTTP server and `curl` return 200. Connecting to 1.1.1.1 is refused |
+| `bwrap --cap-add CAP_NET_ADMIN` | Did not allow `ip link add` or `nft` |
+| `unshare -Urn` inside the sandbox | **Works.** veth pair, second network namespace as "host B", ping, HTTP 200, and an nft rule that blocks it. No privileges needed |
+| sshd on 127.0.0.1:2222, key login | Works with `UsePAM no`. `--ro-bind-data` over `/etc/passwd` gives a `lab` user with home `/work`. `/etc/group` must also be replaced, because the real group name still showed |
+| `systemctl --root=DIR enable`, `is-enabled` | Work |
+| `systemd-analyze verify` | Needs `--tmpfs /run`, then correctly reports a bad `Restart=` value |
+| `systemctl status`, `journalctl` | Fail: no init, no bus, no journal. `systemd-journal-remote` isn't installed |
+| `docker` in the sandbox | Clear connection error, no socket |
+| `podman` in the sandbox | Fails on `newuidmap: write to uid_map failed` even with `/sys` and `/run` added. **Rootless podman can't run inside bubblewrap** |
+| DNS | `/etc/resolv.conf` is a dangling link in the sandbox, so `dig` and bare `ncat -l` fail. A lab must supply its own |
+| Podman and Docker `--version` under `ulimit -v` 2 GiB | Work. This says nothing about long-running Go servers |
+
+**Dependency sizes, from installed files and `uv.lock`**
+
+| Set | Packages | MB |
+|---|---|---|
+| Today, no extras | 28 | 46.0 |
+| Today, with `snip` | 30 | 297.9 (the installed tool folder here is 306 MiB) |
+| typer, rich, textual (core) | 16 | 18.1 |
+| Core + pyyaml + pillow + httpx (CTF part) | not counted | about 43.3 |
+| Core + screen's dependencies | 21 | 41.2 |
+
+- PySide6-essentials alone is 251 MB. Pillow is 20.4 MB.
+- typer pulls in pydantic and pydantic-core, about 7.4 MB. Athena can't drop that.
+
+**Athena's own code**
+
+Total 749 KiB: CTF about 320 KiB, OSINT 103, Screen 36, Linux 17, the rest about 273 KiB.
+
+**So the code size barely matters.**
+
+- A games-only install is 18.1 MB against 46.0 MB, because it skips Pillow and httpx, not because it skips Athena's code.
+- A CTF-free install that keeps everything else saves only about 320 KiB, since OSINT and Screen still need those dependencies.
+- The real gains are that nothing unwanted is on the machine, help is clearer, and an update has a smaller blast radius.
+
+**Import costs**
+
+| Import | ms |
+|---|---|
+| `python -c pass` | 21 |
+| `typer` | 113 |
+| `textual.app` | 287 |
+| `importlib.metadata` | 49 (about 28 over bare Python) |
+| `entry_points(group=...)` | 13 more, with 74 distributions present |
+
+Neither typer nor textual imports `importlib.metadata` on their own. Entry-point discovery therefore adds about 40 ms to every command, against Phase 3's 130 ms target.
+
+**What breaks a games-only install today.** I blocked ten modules at import time: `flags`, `layers`, `wordlists`, `context_words`, `media`, `next_steps`, `recipe_scan`, `writeup`, `progress`, `cli_assist`. This ran against Phase 3 as it stood mid-work.
+
+- **Failed:** `core.sandbox`, `core.recipes`, `core.report`, `tui.analysis`, `tui.recipes_ui`, `tui.app`, `assist_cli`, and `build_app` with every tool.
+- **Survived:** `core.tool`, `core.registry`, `tui.pane`, `core.learning`, `manual`, `import athena.cli`, and `build_app(only="system")`.
+- **Tools that still loaded with the set blocked:** osint, indicators, screen and system.
+
+**Packaging trial (real uv and hatchling, offline, in memory)**
+
+- A root package `athena` with extras pointing at workspace members locks and builds, including the cycle where `athena-games` depends on `athena`.
+- `uv tool install '.[games]'` puts in only core and games.
+- `uv tool install --force 'athena[games]'` cleanly removes a part that was installed before (tested with hand-built wheels).
+- The receipt keeps the shape `core/update.py` already reads: `{ name = "athena", extras = ["games"], directory = "..." }`.
+- Running that command from a live process replaced its environment, and the process kept running.
+- `uv sync --package athena-games` gives an environment with just core and games.
+- Split source roots: `import athena.tools.ctf` fails with plain `__init__.py` files and works when core's `athena` and `athena.tools` use `pkgutil.extend_path`.
+
+**Not tested**
+
+- A member whose `src/athena/...` has no `__init__.py`, under hatchling.
+- A real editable install across split roots. I used `PYTHONPATH`.
+- Dev dependency groups per member.
+- Install times with real dependencies.
+- Podman with a private store, because it writes files.
+- `kube-apiserver` or KWOK inside bubblewrap, including their memory use. Nothing was downloaded.
+- `kind`.
+- `systemd-run` limits.
+- `tcpdump` capture.
+- Any distro other than Fedora, including Ubuntu's AppArmor restriction. CI status is also unknown: `gh run list` returned nothing.
+- The full test suite.
+
+---
+
+### 7.2 What makes these good for learning
+
+**The format: a real shell, a throwaway world, a stated outcome.** Each level drops the learner into a bash shell in a prepared environment and states what should be true at the end, like "the login commit belongs on `feature/login`, and `main` shouldn't contain it." The learner uses the real program, reads its real errors, and Athena tells them when the state is right.
+
+**Why it beats a tutorial**
+
+- A tutorial feels fine because the reader recognises each step. A level makes them recall it and act, and that is what they need at work.
+- Mistakes are real and cheap. Seeing git's actual conflict output teaches more than a description of it, and `game reset` makes any mistake free.
+- Skills transfer directly: same program, same flags, same `man` page.
+
+**Real against simulated**
+
+| | Real tools in a throwaway environment | Simulated shell |
+|---|---|---|
+| Fidelity | Exact, including error text and version differences | Only what someone wrote, and it drifts from the real tool |
+| Any correct solution | Passes naturally | Must be anticipated command by command |
+| `man`, pipes, tab completion, aliases | All work | Rebuilt badly, or missing |
+| Cost per subject | Build a world and write checks | Rewrite the tool |
+| Setup needed | The program itself | None |
+| Safety | Needs a sandbox | Inherently safe |
+
+Real wins. Bubblewrap removes the safety gap for most subjects, and level setup took 168 ms here. Simulation is used only where honesty requires saying so: a Kubernetes cluster with simulated pods (7.3.4).
+
+**How success is checked.** A level lists checks on resulting state. Each check type maps to a fixed command run in a separate read-only sandbox, and Athena compares the output (7.4).
+
+- `git.branch_top_subject` compares commit messages, not hashes, so any path to the same state passes.
+- Checks never see typed commands.
+- Where a skill changes nothing, like finding which port a program listens on, the setup generates a random answer. The learner runs `game answer VALUE`, so the answer must be discovered, not guessed from a walkthrough.
+
+**After each command.** The prompt hook triggers a check, at about 20 ms. When the state is right, the message appears before the next prompt, with no need to type "check". `game check` also works and explains which conditions still fail.
+
+**Hints.** Three steps, each requested by `game hint`:
+
+1. The idea.
+2. The tool or concept to look at.
+3. The exact command.
+
+The solution is separate, with `game solution`. Hints cost nothing. Athena only records how many were used, shows that nowhere by default, and never types a command for the learner.
+
+**Near misses.** A level can recognise a specific wrong state and say what's off: "You made the branch, but `main` still has the commit." This does most of the teaching, and it's driven by state, not by matching commands.
+
+**After solving, four short blocks. All can be skipped with Enter.**
+
+1. **What changed:** a before and after, like branch tops.
+2. **What you ran, and what each flag did.** `core/flag_notes.notes_for` runs on the learner's own commands, captured only while inside the lab. It keeps its rule: a flag with no note gets no text, and nothing is guessed. Today `data/flag_notes.json` holds only `git` and `git log` for git, so the slice adds entries for what it teaches.
+3. **Other ways:** a different valid solution, so someone who solved it one way sees another.
+4. **Where this bites:** one honest risk note, like what `reset --hard` destroys, plus free links, under the existing "check they load" rule.
+
+**Progress.** Subjects have chapters in a recommended order. **Nothing is locked.** Each chapter ends in a checkpoint level, a realistic mess that needs the chapter's skills.
+
+**Not patronising experienced users**
+
+- Every level opens with a one-line goal. The longer brief comes only with `game brief`. A setting, `games_detail = "goal"`, makes that permanent.
+- Any level can be played at any time.
+- Starting a chapter's checkpoint first is allowed, and solving it marks the chapter "skipped by you".
+- No points, streaks, badges or praise. Progress is plain counts: `git 14 of 30`.
+- Levels don't dictate a method. Using `reflog` where the brief expected `reset` is fine, because only state counts.
+- Hard variants are additional levels with a stated constraint, like "without moving your working files". Timing and golf scoring are out.
+
+---
+
+### 7.3 Subjects
+
+#### Backends
+
+A level declares one backend. New subjects need only data, unless they need a new backend.
+
+| Backend | What it is | Needs | Verified here |
+|---|---|---|---|
+| `workspace` | Files and tools in a sandbox | bubblewrap | Yes |
+| `netlab` | `workspace` plus `unshare -Urn`, with extra network namespaces as hosts | bubblewrap, `ip`, nested user namespaces | Yes |
+| `container` | Rootless podman with a private store | podman, subuid | Partly: only its limits |
+| `cluster` | Real Kubernetes API with simulated nodes, in the sandbox | About 403 MB download | No: spike first |
+| `read` | Read something, answer a question. Runs nothing | Nothing | n/a |
+
+When a program is missing, the level stays listed and says so. Each subject file gives per-distro install commands, copy-only, and the subject's `read` levels remain open. With no bubblewrap at all, levels can be read but not played, the same rule recipes follow.
+
+#### 7.3.1 Git: the first subject
+
+- **Environment:** `workspace`. Setup builds repos with fixed dates and a lab-only git config. Remotes are bare repos in the same world, which measured fine.
+- **Needs:** `git`. For editor levels, `nano` by default, or the learner's `$EDITOR` if it's found.
+- **First levels:**
+  1. Your first commit: stage only one of two changed files.
+  2. Fix the last commit's message.
+  3. Unstage a file, and restore a deleted one.
+  4. Move a commit to the right branch.
+  5. Resolve a merge conflict.
+  6. Find a "lost" commit with reflog.
+  7. Remove a commit from history with `rebase -i`.
+  8. Find the commit that broke things with `bisect`.
+- **Feasible:** 30 to 40 levels. Includes stash, cherry-pick, tags, push and pull against a local remote, a rejected push, and a secret committed by mistake.
+- **Hard parts:** real pull-request flows don't exist without a server, and SSH or HTTP auth is out of scope. Git version differences are handled by checking state, and by a minimum version per level.
+
+#### 7.3.2 General Linux
+
+- **Environment:** `workspace`.
+- **Needs:** coreutils and friends. Measured: `grep`, `sed`, `awk`, `tar`, `jq`, `find`.
+- **First levels:**
+  1. Find the file that's filling the disk.
+  2. Fix permissions so a script runs.
+  3. Symlink against hard link.
+  4. Pack and unpack with `tar`, keeping paths.
+  5. Stop the process eating CPU, using a process the setup started.
+  6. Use `find -exec` to rename by pattern.
+  7. Pipes: top ten IPs in a log.
+- **Feasible:** 30 to 40.
+- **Honest limits:** `chown` fails, there's one real user, and sudo is blocked (all measured). So users, groups and ownership can't be real in `workspace`. They go in `container`, or wait. Real disks and mounts are out. `/sys` is absent. Lab tools behave like GNU, and levels say so. A plus: the learner's aliases aren't loaded. This machine's shell has `grep` and `rg` as functions, which plan 4.10.6 flagged.
+
+#### 7.3.3 Docker
+
+**The options**
+
+| Option | Real? | Protects the learner? | Needs | Call |
+|---|---|---|---|---|
+| Learner's Docker daemon | Yes | **No.** Group membership equals root (plan 4.12), and `system prune` would hit this machine's real Postgres images | Docker | **Never by default** |
+| Docker socket into the sandbox | Yes | No: full escape | Docker | **Rejected** |
+| Rootless podman inside bubblewrap | n/a | n/a | n/a | **Measured impossible** |
+| Rootless podman outside bubblewrap, private store, learner's shell in the sandbox talking to it over a private socket | Yes | Store and home yes, with the gap below | podman, subuid | **Chosen** |
+| Learner's shell inside an outer container with nested podman | Yes | Strongest | Large image, nested setup | Later, if the gap matters |
+| Simulated `docker` command | No | Yes | Nothing | **Rejected:** only ever partial, and it teaches the imitation |
+| Dockerfile reasoning only | Partly | Yes | Nothing | **Included** as `read` levels |
+
+**How it would work**
+
+- Athena starts `podman system service` outside the sandbox with its own `--root`, `--runroot`, `--tmpdir` and a private `containers.conf`, under `~/.cache/athena/games/containers/`.
+- The socket is bound into the sandbox.
+- `podman` and a `docker` wrapper call `podman --remote` there.
+- The learner's run folder is bound at its real host path, so `-v ./data:/data` means the same to both sides. `worker_prefix` already uses the same trick.
+- SELinux labelling is disabled in the private config, to avoid `:Z` confusion on Fedora.
+
+**The honest gap.** Anyone with that socket can ask podman to mount any host path the user can read, like `-v /home/you:/x`. That's accepted for first-party levels, where the threat is a learner's mistake and the wrapper refuses paths outside the run folder. The wrapper can be bypassed, for example with `curl --unix-socket`. So **`container` is first-party only, never for community levels.**
+
+**Other details**
+
+- Images are pulled once, after the person agrees, pinned by digest. Alpine is 3.87 MB on Docker Hub. Containers run with `--network=none` unless a level needs a network, then pasta.
+- If only Docker is installed, the level says why Athena won't use it and shows the podman install command.
+- **First levels:** run and read a container's output; find and stop a running container; write a three-line Dockerfile and build it; fix a build where a bad layer order breaks caching (checked through image history); use a volume so data survives removal; give two containers a network.
+- **Feasible:** about 15 to 20 real, plus about 6 `read`. Compose only if a provider is present. It's missing here.
+- **Unknown until the spike:** all of the private-store path.
+
+#### 7.3.4 Kubernetes
+
+**The options.** Sizes are from download headers, November 2026 versions.
+
+| Option | Teaches | Weight | Fits the sandbox? | Call |
+|---|---|---|---|---|
+| Fake `kubectl` | The imitation | Small | Yes | **Rejected** |
+| Manifest checks only | YAML and fields, not behaviour | Small, `kubeconform` is absent here | Yes | Only as `read` levels |
+| kind | Everything, with real pods | kind 10.5 MB, kubectl 61.9 MB, plus a node image and a container engine | No | Optional later. Rootless needs iptables modules this machine doesn't have loaded (only `nf_tables` showed), so a root setup step first. Writes to `~/.kube/config` unless told otherwise |
+| k3d | Same | Needs an engine, and uses the learner's Docker by default | No | **Rejected** |
+| k3s rootless | Same | One large binary, systemd user setup | Not tried | **Not chosen** |
+| **API server + etcd + controller manager + scheduler + KWOK, plus real `kubectl`** | The real API, validation, controllers, RBAC, scheduling. **No real containers** | kubectl 61.9, apiserver 95.9, controller-manager 79.4, scheduler 51.1, kwok 90.9, etcd 23.9: **403 MB** | Should: loopback only. **Untested** | **Chosen, gated on a spike** |
+
+**Why.** Most beginner Kubernetes errors live in the API layer: selectors that don't match, bad YAML, rollouts, RBAC, resource limits, namespaces. KWOK updates node and pod status the way a kubelet would, and `kwokctl` has a binary runtime on Linux. The upstream docs also describe simulating logs and exec through `ClusterLogs` and `ClusterExec`, with exec running where KWOK runs, not in a container.
+
+**What this means honestly**
+
+- Pods show `Running`, but nothing runs.
+- `kubectl logs` and `exec` are authored stand-ins.
+- No traffic flows through Services. EndpointSlices still fill in, so selector-matching checks are real.
+- CrashLoop is scripted through KWOK stages.
+- **Every level says at the start: "This cluster has no real containers."** If a level can't be honest under that limit, it doesn't ship.
+
+**Protection.** `KUBECONFIG` points inside the run folder, `~/.kube` isn't there, and the private network can't reach a real cluster.
+
+**Other details**
+
+- **First levels:** list things and describe a pod; create a Deployment from a manifest; scale it; fix a Service whose selector matches nothing; roll out, then roll back; grant a Role so `auth can-i` says yes; fix a pod stuck Pending because of a taint.
+- **Feasible:** 15 to 20 with the spike passing. If it fails, 6 to 10 `read` levels on manifests only.
+- **Program downloads:** this would be the first time Athena downloads programs. Pinned URL, SHA-256, explicit consent, stored by hash, only ever run in the sandbox. See decisions 34 and 35.
+- **Memory:** unknown. The spike must measure it. `ulimit -v` may break Go servers, so this backend uses a cgroup limit where available.
+
+#### 7.3.5 Recommended additions
+
+Ordered by how often the skill matters and how well it fits.
+
+| Subject | Why | Environment and needs | First levels | Feasible |
+|---|---|---|---|---|
+| **Regex and text tools** | Used everywhere. Cheap, and no setup | `workspace`; GNU `grep`, `sed`, `awk` | Match dates in a log; fix a greedy match; rewrite with capture groups; extract a column | 15-25 |
+| **Bash scripting** | The glue of all ops work | `workspace`; `bash` | Make a script handle spaces in names; fail correctly on errors; loop over files; parse arguments. Checked by running the learner's script on hidden inputs | 15-25 |
+| **SSH** | Daily tool, and easy to get wrong | `netlab`; `ssh`, `sshd`, `ssh-keygen`. Measured working | Make a key and log in; fix permissions on `.ssh`; write a config entry; jump through a host; forward a port | 10-15 |
+| **Networking and HTTP** | Most "it's broken" problems | `netlab`; `ip`, `ss`, `curl`, `nft`, `jq` | Find what's listening on a port; fix a missing route; find the firewall rule blocking a request; read status codes and headers with `curl`; pull a field from a JSON API with `jq` | 15-25. DNS only if a lab server works: `resolv.conf` is broken in the sandbox, so it needs its own small server |
+| **Security basics** | Defensive habits. Exploits stay in the CTF part | `workspace` or `netlab`; `openssl`, `gpg`, git | Find a secret committed to history; verify a checksum; read a certificate; fix a world-readable key; sign and verify a file | 10-15 |
+| **SQL** | Very widespread, and an easy format to verify | `workspace`; `sqlite3` CLI. Missing here, so the install hint matters. `python3 -m sqlite3` is a possible fallback, untested | Select with a filter; join two tables; fix a bad update; add an index and read the plan | 15-20 |
+| **systemd** | Real, but limited | `workspace`; `systemctl --root`, `systemd-analyze` | Write a valid unit; fix what `verify` reports; enable it under `--root`; write a timer's calendar expression; set restart behaviour | 8-12 |
+
+**systemd, honestly.** Starting services, `status` on a real unit and `journalctl` don't work in the sandbox (measured). Touching the learner's real user units would break the safety model, so that's out. These levels teach unit files, not live operations. A later option is a systemd container, under `container`.
+
+**Rejected for now**
+
+- **Cloud and Terraform:** need accounts or heavy fakes.
+- **CI/CD:** nothing real to run offline.
+- **vim and tmux drills:** real, but they test keystrokes, not state.
+- **Language tutorials:** plenty exist, and they're not Athena's job.
+
+---
+
+### 7.4 Safety model
+
+**Where things run**
+
+```
+Athena (host)              never runs a learner's or a level's command itself
+  |- private pty           one per play, so nothing reaches the real terminal directly
+  |    `- Lab sandbox      bwrap: setup scripts, then the learner's bash. Run folder writable
+  |- Check sandbox         bwrap: run folder read-only. Fixed commands, output captured
+  |- Control channel       two FIFOs in a run-only folder: fixed verbs in, plain text out
+  `- (container only) podman service with a private store, on the host
+```
+
+**Why two sandboxes.** Checks must never run on the host, because a repo's `.git/config` can run programs on `git status` (measured with `core.fsmonitor`). Checks also pass `-c core.fsmonitor=false -c core.hooksPath=/dev/null` with `GIT_CONFIG_NOSYSTEM=1`. A second read-only sandbox also still works after the learner has killed everything, and can run from the CLI after they've left.
+
+**Live state is the exception.** Listening sockets and processes aren't visible from a new sandbox, so `netlab` and `cluster` use a small helper started inside the lab. Its results are treated as untrusted, and it only affects the game. If a learner kills it, `game check` says to reset.
+
+**What `core/sandbox.py` can and can't do today**
+
+| Need | Today | Change |
+|---|---|---|
+| Interactive shell | `run` uses `stdin=DEVNULL`, and `--new-session` breaks a tty (measured) | New `lab_arguments()`. No `--new-session`, because each play gets its own pty, so `TIOCSTI` can only reach the lab's own shell |
+| State that survives | `/work` is a tmpfs | `--bind` a run folder |
+| Long session | `MAX_TIMEOUT = 300` and `ulimit -t` | No wall-clock limit, ends with the player |
+| Real terminal | `TERM=dumb`, `NO_COLOR` | Real `TERM`, colour allowed |
+| Identity | Host user and hostname visible | Generated `/etc/passwd` and `/etc/group`, hostname `athena-lab` |
+| Unrelated binds | `/wordlists` from `wordlists.root()` (`sandbox.py:291`) | Absent in labs. The import goes in M2 |
+| Fork bombs, memory | `ulimit` only | `systemd-run --user --scope -p TasksMax -p MemoryMax` where available, else `ulimit`. `ulimit -u` isn't used because it counts all the user's processes. Untested |
+| Disk fill | Per-file limit | Same, plus the existing `_too_big` style watch |
+
+`lab_arguments()` shares a base with `_bwrap_arguments`, and doesn't weaken `run`. An architecture test asserts that `run` and `worker_prefix` still pass `--new-session` and still have no writable bind other than `/work/out`.
+
+**What protects what**
+
+| Asset | Protection |
+|---|---|
+| Learner's files | `/home` is empty in the sandbox. `HOME` is the run folder |
+| Git config and credentials | Lab-only `.gitconfig`, no helpers, `SSH_AUTH_SOCK` cleared by `--clearenv`, `/run` absent |
+| Docker daemon | Socket absent, Docker never used |
+| Podman store | Private `--root` |
+| Kubeconfig | Private `KUBECONFIG`, `~/.kube` absent, no route to anything |
+| Network | Off by default. Only loopback and lab namespaces (measured) |
+| System | Read-only, no capabilities, no-new-privileges. `sudo` fails (measured) |
+
+**Host handling of the run folder**
+
+- Athena never reads learner-written paths on the host.
+- It writes `[[setup.files]]` only into a brand-new folder before any script runs. Paths must be relative with no `..`, files are created with `x` mode, and links are not followed.
+- Reset and clean run inside a sandbox that does `chmod -R u+rwX` and `rm -rf`, because learners will make `chmod 000` folders, and a symlink must never lead a host-side delete elsewhere.
+- Everything crossing back to Athena goes through `sanitize` and display rules: `markup=False`, `Text(...)`.
+
+**Terminal escapes.** Bytes from the lab pass through the proxy to the learner's terminal, including from `cat`. For community packs the proxy drops clipboard writes (OSC 52) and DCS, APC and terminal-reply queries. Colours pass. This ships with community packs, not with the slice.
+
+**The FIFOs.** Athena holds both ends open, so opening one can't block, unlike the hook case in plan 4.9. Only a short list of verbs is accepted, and anything else is ignored. `--die-with-parent` still applies.
+
+**Community levels**
+
+| Allowed | Not allowed |
+|---|---|
+| TOML level data, as text and files, with size limits | Python, or any code run outside the sandbox |
+| Bash setup and check scripts, run only in the lab or check sandbox | `container` and `cluster` backends |
+| `workspace`, `netlab` and `read` backends | Downloads, network, host paths, extra binds |
+| Their own hints and explanations, treated as untrusted | Escape sequences in text, new check types |
+
+Packs reach a machine only by a person putting them in `~/.config/athena/games/`. There's no `athena games add URL` in this version. The first time a pack is played, Athena says once: "This wasn't written by Athena. It runs in the sandbox, with no network and no access to your files." The remaining risk is a sandbox or kernel bug, the same risk as recipes today.
+
+**`CLAUDE.md` rules: what changes**
+
+| Rule | Status |
+|---|---|
+| "Anything that runs a tool on a challenge file goes through `core/sandbox.py`" | Unchanged. **New sibling rule:** "Everything a level runs goes through the lab sandbox: setup, the learner's shell, and checks. A level's files are never read or run on the host." |
+| The sandbox description: "read-only system and file, time, memory and output limits" | **Changes for labs only, and must say so:** a writable run folder, no wall-clock limit, and no `--new-session` because each lab has a private pty |
+| "Nothing runs a suggested command by itself" | **Letter unchanged, one addition:** pressing Play is a person starting a level, and that runs its setup in the sandbox. Hints and solutions are never run or typed. Only `athena games verify` runs solutions, on explicit request |
+| "Anything needing network, root or the user's files stays copy-only" | Unchanged. Install commands are copy-only |
+| "Without bubblewrap, recipes are only shown" | **Extended:** levels are only shown too |
+| "Never overwrite a user's files" | Unchanged and enforced: `athena games new` uses exclusive create, resets only touch run folders, user levels are never edited, and a part's removal leaves their data alone |
+| "Text from challenges... is untrusted" | **Extended** to level text from user packs |
+| Terminal hook rule | Unchanged. Commands inside a lab don't use the hook. They reach Athena only through the lab's prompt hook, are kept for that play's explanation, and are never written to progress. The README must say so |
+
+**One new rule, the only real exception:** "The `container` backend runs podman outside bubblewrap with a private store, for first-party levels only."
+
+**README privacy additions**
+
+- Games make no network requests, except an image or program download the person agreed to.
+- What's stored in progress.
+- Where run folders are.
+
+---
+
+### 7.5 Level format and authoring
+
+**Format: TOML.** It's in the standard library, Athena already uses it for themes, it handles multi-line text, and it avoids a dependency. PyYAML (3 MB) stays out of games.
+
+**Layout**
+
+```
+levels/git/subject.toml                    title, order, needs, install hints, chapters
+levels/git/01-basics/040-wrong-branch.toml
+```
+
+Adding a subject means adding a folder. Adding a level means adding a file.
+
+**A complete level**
+
+```toml
+format = 1
+id = "git/wrong-branch"
+revision = 1
+title = "Move a commit to the right branch"
+chapter = "basics"
+order = 40
+backend = "workspace"
+needs = ["git>=2.30"]
+teaches = ["branch", "reset", "reflog"]
+
+goal = "The login commit should be on feature/login. main should end at 'Add shop name'."
+brief = """
+You added the login page, then noticed you were on main. Nobody has pulled yet,
+so this is easy to fix. Your work is in the folder called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+git init -q shop
+cd shop
+git add name.txt
+git commit -qm 'Add shop name'
+git add login.txt
+git commit -qm 'Add login page'
+"""
+
+[[setup.files]]
+path = "shop/name.txt"
+text = "The Corner Shop\n"
+
+[[setup.files]]
+path = "shop/login.txt"
+text = "Log in here\n"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Add shop name"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "feature/login"
+subject = "Add login page"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "main"
+path = "login.txt"
+exists = false
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "git.branch_exists", repo = "shop", branch = "feature/login" }
+unless = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Add shop name" }
+says = "feature/login exists now, but main still has the login commit. Move main back one."
+
+[[feedback]]
+when = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Add shop name" }
+unless = { type = "git.branch_exists", repo = "shop", branch = "feature/login" }
+says = "main looks right, but no branch has the login commit now. It isn't gone: try git reflog."
+
+[hints]
+steps = [
+  "A branch is just a name pointing at a commit. You need one new name here, and main needs to point somewhere else.",
+  "Make the new branch first, so the commit keeps a name. Then look at git reset.",
+  "git branch feature/login, then git reset --hard HEAD~1",
+]
+
+[[solutions]]
+why = "Name the commit, then move main back."
+run = ["git branch feature/login", "git reset --hard HEAD~1"]
+
+[[solutions]]
+why = "Do it from the new branch, without moving your files more than needed."
+run = ["git switch -c feature/login", "git branch -f main HEAD~1"]
+
+[[not_solutions]]
+why = "The branch alone leaves main wrong."
+run = ["git branch feature/login"]
+expect_says = "main still has the login commit"
+
+[[not_solutions]]
+why = "Resetting first loses the name, though the commit can be recovered."
+run = ["git reset --hard HEAD~1"]
+expect_says = "try git reflog"
+
+[explain]
+what_changed = "main moved back one commit. The login commit didn't change: it now has the name feature/login."
+bites = "reset --hard throws away uncommitted changes in tracked files. Check git status first."
+links = ["git-branching-basics"]
+```
+
+**Rules of the format**
+
+- **Setup:** `[[setup.files]]` first, then an optional script in the sandbox. The engine fixes `GIT_AUTHOR_DATE`, `GIT_COMMITTER_DATE`, `TZ`, `LC_ALL` and the git identity during setup, so hashes and output stay repeatable.
+- **Checks:** all must pass. `any`, `not` and `when`/`unless` exist for logic.
+- **Check types:** small modules in the games engine, each mapping to a fixed argv template. Parameters are validated by type or pattern, never pasted into a shell string, and run through the check sandbox.
+  - `git.*`: branch_exists, branch_top_subject, current_branch, commit_count, file_at, clean, is_ancestor, stash_count, no_conflict
+  - `file.*`: exists, absent, contains, equals, mode, is_symlink
+  - `answer`
+  - `cmd`: argv plus expected output or exit code
+  - `script`: a bash script that exits 0
+  - `net.*`: for `netlab`
+  - `container.*`, `kube.*`
+- **New check type:** a small code change, and the only game addition that isn't data.
+- **`answer` levels:** a `[setup]` script writes the answer to a file only checks can read.
+
+**Validation and tests**
+
+`tests/games/test_levels.py` is parametrised over every level found in any installed part:
+
+1. **Schema:** loads, has a unique `id`, the folder matches, chapter exists, check types known, text limits, no escape sequences.
+2. **Doing nothing fails:** setup, then checks, must not pass.
+3. **Every `[[solutions]]` solves it:** at least one required, two recommended.
+4. **Every `[[not_solutions]]` fails**, and shows its `expect_says` text.
+5. **Reset works:** solve, reset, and it fails again.
+6. **Repeatable:** a second run gives the same result.
+7. **Flag coverage:** every flag in every solution has a note in flag data or sits on an explicit list, following plan 4.11.
+8. **Text:** at least three hint steps, no hype words, links load via the same check as existing links.
+
+Solutions run as plain non-interactive scripts in the lab sandbox, with no pty. One pty end-to-end test runs per backend: send keys, see the solved message, Ctrl-C works.
+
+- **CI must not skip these silently.** Set `ATHENA_REQUIRE_SANDBOX=1`, so a missing sandbox fails the run rather than skipping it. There are already 21 lines mentioning `sandbox.available` or `skipif` in the tests, so this has to be explicit. Ubuntu runners may also need the AppArmor restriction lifted. I couldn't verify that.
+- `workspace` and `netlab` levels run on every push, in parallel. Estimate about 170 ms each, so roughly a minute for 300 levels.
+- `container` and `cluster` run on a schedule and on change, with a marker.
+
+**Authors' tools**
+
+- `athena games verify PATH` runs all of the above on a level or pack. It's the same code as the test.
+- `athena games new SUBJECT/NAME` writes a starter file, refusing to overwrite.
+
+**User levels.** These live in `~/.config/athena/games/<subject>/`, like recipes. A new folder is a new subject, and a level with the same `id` as a shipped one replaces it, the way a recipe copy does. They're listed as "yours". Progress uses the `id`, so update conflicts don't arise. If a shipped level's `revision` changes, a saved run offers a reset rather than guessing.
+
+---
+
+### 7.6 User experience
+
+**CLI**
+
+```
+athena games                     subjects with plain counts, and what to do next
+athena games list [SUBJECT]      levels, marked done, available, or needs a program
+athena games play [ID|SUBJECT]   start or resume. With a subject, the next unsolved
+athena games show ID             the goal and brief, without starting
+athena games check ID            check a saved run from outside it
+athena games hint ID [--step N]  a hint from outside the lab
+athena games solution ID         the solution, on request
+athena games reset ID            throw away a run and start fresh
+athena games forget [SUBJECT|--all]   clear progress, after asking
+athena games clean               delete every saved run folder
+athena games needs [SUBJECT]     what's missing, and the command to install it
+athena games get SUBJECT         download images or programs, after showing size and asking
+athena games verify PATH         for authors
+athena games new SUBJECT/NAME    for authors
+```
+
+**Inside a lab**
+
+Everything is under one word, because `reset`, `check` and `hint` could clash with commands being taught, and `reset` is a real program.
+
+```
+[git 4/30 wrong-branch] shop (main) $ game hint
+```
+
+Verbs: `game goal`, `game brief`, `game hint`, `game check`, `game answer VALUE`, `game solution`, `game reset`, `game next`, `game quit`. Plain `exit` also leaves and keeps the run.
+
+**Where a level runs: the learner's own terminal, always**
+
+| Option | Verdict |
+|---|---|
+| Embedded terminal in a TUI split pane | **Rejected.** Needs a terminal emulator dependency, a large widget, and fiddly key handling. `vim`, `less` and `git rebase -i` would suffer |
+| A new terminal window | **Rejected.** No portable way to open one |
+| Hand the whole terminal over from the TUI | **Chosen.** `App.suspend()` exists in the installed Textual 8.2.8. Athena leaves the screen, runs the lab, and comes back when it ends |
+| tmux split | Later and optional, as `athena games watch` in a spare pane, like `athena assist`. tmux can't be assumed |
+
+The learner gets a real terminal, and full-screen programs work. If the terminal can't suspend, Athena prints the command to run instead.
+
+**TUI page.** The `Games` page appears in the sidebar automatically, through a normal `Tool` with a pane.
+
+- Left: subjects and levels.
+- Right: the goal and brief, what it needs, and an explanation for solved levels.
+- Setup runs in a worker thread, so the UI doesn't freeze. Suspending happens on the main thread.
+
+**Footer.** The page's visible keys are `Enter Play`, `r Reset`, `e Explain`. `q Quit` must stay visible at 100 columns, with `A Assistant` already there. Everything else is `show=False` and mentioned on the page: `s` solution, `h` hint, `n` next. Add a case in the style of `tests/test_shell.py`.
+
+**Progress**
+
+- **File:** `~/.local/share/athena/games/progress.json`, mode 0600, atomic writes, with a format version.
+- **Stored per level:** date solved (day only), hints used, revision. **Never commands.**
+- **Runs:** in `~/.cache/athena/games/run/<id>/`, mode 0700. Cache means a person can delete it and only lose a current attempt.
+- **Resuming:** files stay on exit and `play` continues. Processes don't survive, so `netlab` and `cluster` restart services through a level's `[setup].boot` script. A run is removed once solved, unless `--keep` is passed. Unsolved runs older than 30 days are removed the next time games start.
+- **Reset:** `reset` clears a run, `forget` clears progress and asks first, `clean` clears all runs. None touch user levels.
+
+**`--json`, following plan section 3**
+
+Uses the existing `contract.Report`, with `tool="games"`.
+
+| Command | What it reports |
+|---|---|
+| `list`, `show` | One finding per level. `rule` is `games.git.wrong-branch`, severity `info`. `checks` shows `skipped` with `reason: missing_program` when a program is absent |
+| `check` | One `Check` per level condition, `ran` with the outcome. `status` is `ok` when solved, `partial` otherwise, with feedback text in `detail` |
+| `hint` | Only the steps asked for. Solutions appear only with `solution --json` |
+
+- Stdout is valid JSON even on failure.
+- Exit code 5 (`EXIT_MISSING_CAPABILITY`) when bubblewrap or a backend is missing.
+- Text from user packs sets `contains_external_text`.
+- The Report's `capabilities` gain `podman` and `cluster`.
+
+An AI reading this can tutor a learner, because the goal, feedback and state are all there. It doesn't play: `play` needs a tty and a person.
+
+---
+
+### 7.7 Modularity and selective install
+
+#### 7.7.1 The recommendation
+
+**One git repository, set up as a uv workspace. One distribution per part. The core keeps the name `athena` at the repo root, and each part is an extra on it. Parts ship their code into shared `athena.*` folders and are found by scanning those folders.**
+
+```sh
+uv tool install '.[games]'          # just games
+uv tool install '.[ctf]'            # just CTF
+uv tool install '.[linux,games]'    # Linux and games
+uv tool install '.[all]'            # everything
+uv tool install '.[all,snip]'       # everything, with screen snipping
+```
+
+So users get the extras syntax, developers get real separation, and `core/update.py` barely changes.
+
+**Options compared**
+
+| | A. Extras on one package | B. Core + separate distributions via entry points | C. uv workspace (B's layout) | D. Downloaded at runtime | **Recommended: C with extras and folder discovery** |
+|---|---|---|---|---|---|
+| Code absent from a games-only install | **No.** Extras gate dependencies, not files | Yes | Yes | Yes | **Yes** |
+| Dependencies skipped | Yes, 18.1 MB vs 46 MB | Yes | Yes | **No clean way** | **Yes** |
+| Startup cost | None | **About 40 ms per command** | Depends | Path handling | **None:** directory scan |
+| `update.py` | Same | Env name or receipt changes | Same | Rewrite | **Receipt shape unchanged (measured)** |
+| Test each part alone | No | Hard | `uv sync --package X` | No | **Yes, measured** |
+| Import paths kept | Yes | Usually renamed | Depends | Custom | **Yes:** `athena.tools.ctf` stays, 193 reference lines untouched (105 in tests, 88 in src) |
+| Fits decision 10, no in-process plugins | Yes | **Advertises a plugin door** | Depends | **No** | **Yes** |
+| Release work | One thing | Many | Many, but one lock and one command | A whole package manager | Several `pyproject.toml` files, one lock, one version |
+| Trust | Normal | Normal | Normal | **Bad:** running downloaded Python with full rights | Normal |
+
+**Why not each**
+
+- **A alone** fails the owner's stated need: `flags.py` would still ship in a games install. It's tempting, because disk use is mostly dependencies. A setting that hides pages plus extras would give most of the visible benefit for little work. I'd take that if the owner cares only about clutter, but the request is specifically that the code doesn't ship.
+- **B alone** works, and is the conventional answer. It costs 40 ms per command against a 130 ms target, and invites third-party in-process code, which decision 10 says no to before 1.0. Keep it as the route if that decision changes.
+- **D** reinvents pip, and can't install Pillow properly.
+- **Data packs** can still be fetched later, as data.
+
+**What this costs.** About six `pyproject.toml` files, moving folders, a workspace-aware CI, and `extend_path` in `athena/__init__.py`, `athena/tools/__init__.py`, `athena/domains/__init__.py` and `athena/parts/__init__.py`. That stdlib helper is unusual today, though it worked in the test. For one developer that's real work. uv also can't stop one member importing another's undeclared dependency, per its docs, so the alone-environment tests matter (7.7.8).
+
+#### 7.7.2 The parts
+
+| Part | Distribution | Tools | Domains and data | Third-party dependencies | Code |
+|---|---|---|---|---|---|
+| **core** | `athena` | none, or `recipes` | shell, TUI, contract, safety, sandbox, settings, sanitize, update, parts, assist and recipe engines, flag-note and lesson engines | typer, rich, textual | About 270 KiB |
+| **ctf** | `athena-ctf` | `ctf`, `steg`, `decode`, `web`, `wordlists` | `flags`, `layers`, `media`, `context_words`, `wordlists`, ranking, `writeup`, `progress`, recipes, lessons, `brief_hints`, wordlist catalogue | pyyaml, pillow, httpx | About 320 KiB |
+| **osint** | `athena-osint` | `osint`, `indicators` | Its settings and data | httpx, pyyaml | About 100 KiB |
+| **screen** | `athena-screen` | `screen` | | pillow, pytesseract, zxing-cpp, jeepney; extra `snip` adds pyside6 | About 36 KiB |
+| **linux** | `athena-linux` | `system`, later `packages`, `services`, `cmd`, `tips`, `overview`, `background` | `domains/system`, later `packages`, `cli` | none | About 17 KiB today |
+| **games** | `athena-games` | `games` | Engine, levels, its flag notes | none | New |
+
+**`web` and `decode` stay in `ctf`.** Both import `core.flags`, `decode` through `core.layers`, and `web` also uses `core.wordlists`. Splitting them now would mean a second shared layer for no user demand. Revisit if someone wants Decode alone.
+
+**`recipes` stays in core**, because users' recipe folders become sections with no part installed. Its CTF bits (`{wordlist:}`, `{context}`) are supplied by the `ctf` part.
+
+**Install sizes (dependencies)**
+
+| Install | Dependencies | Note |
+|---|---|---|
+| Games only | 18.1 MB | Same for Linux only |
+| CTF only | About 43.3 MB | |
+| No CTF, no Screen | About 22.9 MB | |
+| No CTF, keep Screen and OSINT | About 46 MB | Saves only about 320 KiB of code |
+| Everything | 46.0 MB | Plus 251 MB with `snip` |
+
+#### 7.7.3 Discovery and what a part declares
+
+**Folders**
+
+```
+pyproject.toml                  # name "athena": core, extras, workspace root
+src/athena/{__init__,cli,manual,assist_cli}.py
+src/athena/{contract,safety,core,tui}/
+src/athena/{tools,domains,parts}/__init__.py     # all using extend_path
+src/athena/data/parts.json                       # catalogue of first-party parts
+tests/                                           # core's own tests
+packages/games/pyproject.toml
+packages/games/src/athena/tools/games/...
+packages/games/src/athena/parts/games/__init__.py     # PART
+packages/games/src/athena/parts/games/levels/git/...
+packages/games/src/athena/parts/games/flag_notes.json
+packages/games/tests/
+packages/ctf/...
+```
+
+A part must not ship `athena/__init__.py` or `athena/tools/__init__.py`. If it does, two wheels own the same file, and an architecture test stops it.
+
+**`core/registry.py`.** `discover()` keeps working as it does today. It already walks `package.__path__`, and with `extend_path` that includes every part. All of `tests/test_registry.py` should pass unchanged, including the `discover("fake_tools_...")` tests. It gains a sibling:
+
+```python
+@dataclass(frozen=True)
+class Part:
+    name: str                 # Must match its folder. Also the extra's name.
+    title: str
+    summary: str
+    api: int                  # Must equal core's PART_API.
+    root: Path                # Folder with lessons.json, recipes/, levels/ and so on.
+    requires: tuple[str, ...] = ()   # Other parts. Data links only, never imports.
+    tools: tuple[str, ...] = ()      # Tool folders it owns.
+    domains: tuple[Domain, ...] = () # Plan 2.2's hooks.
+    commands: Callable[[typer.Typer], None] | None = None  # Top-level ones, like writeup.
+    placeholders: Mapping[str, Callable] = {}    # {wordlist:x}, {context}
+    sandbox_binds: Callable[[], list[tuple[str, str]]] | None = None  # /wordlists
+    on_command: Callable | None = None           # Assist handlers.
+
+def discover_parts() -> PartDiscovery: ...   # Same shape as Discovery, with failures.
+```
+
+**Data is by convention.** If the file exists under `root`, the engine merges it:
+
+- `lessons.json`, `learning.json`
+- `flag_notes.json`
+- `questions.json`, for `athena ask`
+- `recipes/<section>/*.sh`
+- `levels/<subject>/`
+
+So `recipes.BUILTIN_DIR` becomes a list, and `flag_notes.DATA_FILE`, `learning.DATA_FILE` and `lessons` load from all parts. This replaces `data_dir`, `recipes_dir` and `flag_notes` in plan 2.2's `Domain`, which keeps its code hooks.
+
+**Merge rules.** Same flag with different meanings is a failing test in the full environment. At runtime the first part alphabetically wins, and `doctor --self` lists it. Lesson IDs are unique across parts.
+
+**Adding a part:** one folder under `packages/`, one `pyproject.toml`, one extra in the root, and one catalogue entry. **No shell code changes.** The catalogue entry is optional for the part to work, and only needed to advertise it when it's absent.
+
+**Adding a game:** one `.toml` in a subject folder. Nothing else.
+
+**A part that fails** to load, or whose `api` differs, joins `Discovery.failures`, and the rest still run. That's the existing promise.
+
+#### 7.7.4 When a part isn't installed
+
+`src/athena/data/parts.json` lists each first-party part's title, summary, tools, the extra's name, and a few plain-English topics. Core carries about 30 phrases per part. It adds no code.
+
+| Where | What the user sees |
+|---|---|
+| `athena ctf analyze x` | `CTF isn't installed. To add it: athena install ctf`. Exit 5, or the JSON envelope with `reason: part_not_installed`. Handled in `_App.__call__` before building, so no Typer error and no cost |
+| `athena --help` | Installed tools in full, then one line: "Also available: CTF, OSINT, Screen (athena parts)". `ROOT_HELP`, `ROOT_EPILOG`, `TUI_KEYS` and `FILES` are built from what's there, per plan 2.5 |
+| `athena` with nothing installed | The welcome page, saying what parts exist and the command. No crash |
+| TUI sidebar | Only what's installed, with no greyed-out rows. A small Parts entry lists the rest with the command to copy |
+| `athena ask "what is a buffer overflow"` | "That's covered by the CTF part, which isn't installed. To add it: athena install ctf." Matched on catalogue phrases only, without pretending to answer |
+| Lessons linking across parts | Links are written `ctf:git-exposure`. If absent: "(in the CTF part)". Never a dead link |
+| `athena explain` | Lists what's there and gains `--json` per plan 4.6. Unknown topics also check the catalogue |
+| Assist ideas | Come from each part's `on_command`, so absent parts add nothing. CTF advice stops appearing for ordinary `curl` or `git clone`, as plan 4.4 wanted |
+| Suggestions | Filtered if `tool` is absent. `_send_to_tool` at `tui/app.py:302-305` already handles the fallback |
+| User recipes using `{wordlist:x}` with no CTF part | Skipped, with a line naming the part |
+| A folder like `~/.config/athena/recipes/ctf/` after `remove ctf` | Still there, and becomes a plain recipe section (`RecipePane`), which already handles this case. Never deleted |
+
+No part ever pushes itself: no "try CTF!" lines. Absent parts are mentioned only when someone asks for something a part does, or looks at help.
+
+#### 7.7.5 `athena install`, `remove`, `parts`
+
+```
+athena parts [--json]         installed and available, version, what each one contains
+athena install games [ctf]    add parts
+athena remove ctf             remove a part. Your files stay
+```
+
+**How it works.** It reads the same receipt as `find_source`, shows the exact command, asks (`--yes` skips), and runs it:
+
+```
+uv tool install --force '/home/you/athena[snip,games]'
+```
+
+This is `updater.reinstall` with a changed extras tuple, so `core/update.py` gains only about 30 lines: `with_parts`, `without_parts`, and dependency checks. The trial confirmed adding, removing and replacing from a live process.
+
+**Is it better than documented commands?** Yes, but by a small margin. Documented commands alone mean people must remember their whole extras list, because leaving one out removes that part. That's the real value: `install` adds to what's there.
+
+- **Keep both.** Every command shows the `uv` line, and the README documents the plain commands.
+- **CLI only.** The TUI shows the command to copy. While a running TUI might survive its environment being replaced (measured for a plain process), later lazy imports would fail. The CLI prints "Installed" and exits at once.
+- **`remove ctf`** refuses if another part `requires` it, and refuses `core`. It lists what stays: recipes, wordlists, history, and progress under `~/.config/athena` and `~/.local/share/athena`. It prints the folders so a person can delete them. It offers no `--purge`, to keep the "never touch a user's files" rule simple.
+- **Not installed with `uv tool` from a checkout:** it prints the right command, as `update` does now. A `uv run` checkout gets `uv sync --extra games`.
+
+**Migration trap.** The old `update` code runs with the old receipt: `extras = ["snip"]`, or none.
+
+- **Receipts with `snip`:** after the split, `.[snip]` must keep meaning everything, or the CTF tool silently vanishes on update. So `snip` remains defined as all parts plus snipping. `all,snip` is the new documented form.
+- **Bare receipts** (`uv tool install .`) become core only. On next start Athena sees no parts, explains why, and says `athena install all`. Their data is untouched.
+- **New default:** `uv tool install .` gives only the shell. The README's install line changes to `.[all]`. That's decision 30.
+
+**PyPI.** The name `athena` is taken by an unrelated Hadoop tool, version 0.8.0, checked on PyPI. It doesn't block a checkout-based install, but publishing would need another distribution name, while the `athena` command and import can stay. Today's `find_source` also requires a checkout. See decision 33.
+
+#### 7.7.6 What `core/` must lose
+
+Measured blockers, in the order to fix them.
+
+| # | Blocker | Fix |
+|---|---|---|
+| 1 | `sandbox.py:28` imports `wordlists`. `:291` binds it | `Part.sandbox_binds`. `sandbox` keeps a list of extra binds |
+| 2 | `recipes.py:115,128,137,142,156` uses `wordlists` and `context_words` | `Part.placeholders`. Plan 2.5 already has this |
+| 3 | `recipe_scan.py` uses `flags`, `next_steps`, `context_words`, `wordlists` (`:127,:265,:268,:425`) | `Domain.inspect_output`, plan 2.5. Guide-building by hook |
+| 4 | `tui/app.py:15` imports `cli_assist` at module level (`:70`, `:239`), and so `recipe_scan`, `flags` and more | Split per plan 4.4. Engine in core, CTF handlers in the part |
+| 5 | `cli.py` builds `assist_cli`, which imports `cli_assist`, `report` | Same split. `report` gets a hook for flag-specific printing |
+| 6 | `report.py:79-80,97,110-123,162,202,207` calls `next_steps` | `engine` render keeps summary logic. `_print_flags` and titles move out, per plan 2.5 |
+| 7 | `tui/analysis.py` uses `progress`, `writeup`, `next_steps`, `recipe_scan`. Also `tui/recipes_ui.py` | Stays in core as a generic page, with hooks for flag-specific parts. Save and write-up keys appear only when a part offers them |
+| 8 | `cli.py`'s `writeup` command, and `explain`'s CTF wording | `Part.commands` adds `writeup`. `explain` becomes general |
+| 9 | `cli_assist.py:35,165,207,391,400,642` hardcodes `ctf` and `steg` | Parts declare sections |
+| 10 | `learning.py` `_TOPICS`, `_CATEGORIES` | Regex table moves to CTF, loaded by hook |
+| 11 | Data: `lessons.json`, `learning.json`, `brief_hints.json`, `wordlists.json`, `flag_notes.json`, `recipes/` | Split per part |
+| 12 | Text: `ROOT_HELP`, `ROOT_EPILOG`, `TAGLINE`, `manual.py`, `pyproject` description | Built from parts |
+| 13 | `tests/conftest.py` patches `recipes.BUILTIN_DIR` | Stays, but as a list. Fixture shared through `athena/testing.py` |
+
+**Modules that move to `athena-ctf`:** `flags`, `layers`, `media`, `context_words`, `wordlists`, `next_steps` (CTF half), `writeup`, `progress` (see below), plus the CTF half of `cli_assist` and `report`.
+
+**`progress.py` is the one to think about.** Plan 2.4 sends it to `engine`, and `tui/analysis.py` uses it. Today it requires PyYAML, which would put PyYAML in core. Keep the YAML side with the CTF part, behind a hook on the analysis page.
+
+**How this lines up with `docs/plan.md`**
+
+| Plan section | Change |
+|---|---|
+| 2.1 Layers | **Rules kept, folders simplified.** `contract`, `safety`, `domains` and `tools` stand. **The `host` and `engine` renames are dropped.** `core/` keeps that name. They would churn 68 test import lines for no install benefit. If renames are ever wanted, Phase 12 can do them. `tools/` keeps its import path, and its folder moves |
+| 2.2 Domain | Kept for hooks. Data fields move to `Part`, by convention |
+| 2.3 Import rules | Kept, with `core` standing in for `host` and `engine`. Adds: parts import only core, and never each other |
+| 2.4 Table | Its CTF rows stand, as `athena.domains.ctf` in the part. **Its neutral rows stop being moves** |
+| 2.4 Shims | **Dropped for CTF modules.** A shim in core would be CTF in core. Rewrite imports in one commit per module. Only Athena's own code imports them |
+| 2.5 Leaks | Done as listed. Fixes for title matching can stay at Phase 4 |
+
+**Phase 5 must split, and the first half moves earlier.**
+
+- **M2 (the first half of Phase 5, about 1,500-2,500 lines):** blockers 1 to 13, using the current titles and regexes as they are, only moved. Goes before Phase 4.
+- **Phase 5b (the second half, about 500-1,000 lines):** `rule`-keyed ranking, finishing `Domain` and `Tool.domain`, grouped sidebar, once Phase 4 gives `rule` everywhere.
+
+The reasons to go early:
+
+- Every later phase (6, 6b, 6c, 7, 8) adds code. Written before the split, it lands in the wrong place and must move later.
+- Phase 4 rewrites the same 167 finding sites, and it's easier when the CTF code has already moved.
+- It no longer depends on Phase 4. Moving matching code isn't blocked by the fact that it still matches titles.
+
+The cost is that CTF title regexes stay a bit longer, in their new home.
+
+#### 7.7.7 Versioning
+
+- **One version for everything,** in lockstep, set in one place. Every member pins `athena == X.Y.Z`, and the root extras pin the parts the same way. A test checks all `pyproject.toml` files and `athena.__version__` agree, since `__version__` was just added separately.
+- **Why not independent versions:** one author, one checkout, one `git pull`. Independent versions add a compatibility matrix nobody needs.
+- **`PART_API`:** an integer in core, raised when `Part` or `Domain` change incompatibly. It guards a part left over from another install, and any later third-party part. A mismatch gives a load failure with a plain message.
+- **Stored files:** existing `FORMAT_VERSION` loading stays with whichever part owns the file.
+- **Workspace limit:** one lock and one `requires-python`, per uv's docs. Both are fine, since all parts share Python 3.13 to 3.15.
+
+#### 7.7.8 Proving each part works alone
+
+**The matrix idea, tested against today's tests.** 60 test files.
+
+- **Fit cleanly (29):** `tests/tools/*` and `tests/domains/*` are already organised by tool. They move with their part.
+- **Core-clean, no CTF or tool imports (about 12):** `test_browser`, `test_clipboard_watch`, `test_paths`, `test_sanitize`, `test_terminal`, `test_shell`, `test_widgets`, `test_assistant`, `test_registry`, `test_architecture`, and others. `test_shell` and `test_registry` already use fake tools, which is the model to copy.
+- **Mixed (about 19), and the real work.** Tests under `tests/core/` often test CTF behaviour.
+
+| File | Goes to |
+|---|---|
+| `test_challenges`, `test_helpfulness`, `test_scan_speed`, `test_no_empty_findings`, `core/test_report`, `core/test_layers`, `core/test_flags_equivalence`, `core/test_wordlists`, `core/test_progress`, `scripts/trial.py` | `packages/ctf/tests` |
+| `core/test_recipe_scan`, `core/test_recipes`, `test_recipes_cli`, `test_recipes_ui`, `core/test_cli_assist`, `test_assist_cli`, `test_assist_ui`, `core/test_flag_notes` | Split: engine parts stay with fakes, CTF parts move |
+| `core/test_isolated`, `test_themes`, `test_manual` | Stay, with their `ctf` or `web` import replaced by a fake target. For example, `test_manual` checks `ctf analyze --help` |
+| `test_cli_compat` | See below |
+
+So a pure matrix would have failed immediately today. It only works after this sorting. Budget it in M2 and M3.
+
+**`test_cli_compat`** walks the whole CLI against `tests/cli_tree.json`, and would fail on any partial install. Split its entries by root command. The current counts are osint 13, recipes 11, web 7, wordlists 7, assist 5, screen 4, ctf 3, decode 2, indicators 2, steg 2, plus `explain`, `update`, `writeup`. Each part checks its own slice, and the "everything" job checks the union, so `athena ctf ...` still can't quietly lose a flag.
+
+**The CI jobs**
+
+| Job | What it does | Runs |
+|---|---|---|
+| **Everything** | `uv sync --all-extras`, full suite, `trial.py`. On Python 3.13, 3.14, 3.15 | Every push |
+| **Core alone** | `uv sync` with no extras. Core tests, `athena --help`, TUI starts, and asserts no part modules load | Every push, one Python |
+| **Each part alone** | `uv sync --package athena-X`, that part's tests plus the contract tests | Every push, one Python, matrix of 5 |
+| **Built wheels** | `uv build --all-packages`, fresh venv, install one wheel plus core, run `athena parts --json` and smoke commands | Every push, one Python, matrix of 5 |
+| **Slow levels** | `container` and `cluster` | Scheduled and on change |
+
+The wheel job matters, because editable environments hide missing data files. Member-level dev groups need checking in the first spike.
+
+**A shared part test kit**
+
+`src/athena/testing.py` holds checks each part runs on itself:
+
+- the manifest is valid
+- the tools it owns exist
+- data files parse
+- learning links meet the rules
+- every finding explains itself
+- no AI libraries
+- the footer shows `q Quit` on its pages
+
+#### 7.7.9 Architecture tests that keep it true
+
+Added to `tests/test_architecture.py`, using the existing `imported_modules` helper:
+
+1. **Core has no CTF.** With `flags`, `layers`, `wordlists` and others blocked at import, `tui.app`, `cli`, `build_app(discover())` and `AthenaApp` still work. This is my experiment as a test. **It works before any file moves**, so M2 can use it from its first commit.
+2. `core`, `tui` and `cli.py` import no `athena.tools.*` (exists) and no `athena.domains.*`, `athena.parts.*`.
+3. **Parts never import each other.** Each file's imports stay in its own folders plus core.
+4. Every tool and domain folder belongs to exactly one part. `Part.tools` matches, and `TOOL.name` matches its folder, as today.
+5. **No part ships `athena/__init__.py` or a shared `__init__.py`.** Checked by reading each part's folder and built wheel.
+6. **Declared dependencies match imports.** Third-party imports in a part must be in that part's `pyproject.toml`. Core's list is exactly typer, rich, textual. A part can't lean on another's dependency.
+7. All versions agree, and `api` matches.
+8. Every first-party part is in `parts.json`, and each extra in the root matches a member, and vice versa.
+9. **Importing `athena.cli` must not import any tool's CLI module**, keeping Phase 3's gain. And no `importlib.metadata` at import time.
+10. **Games engine:** imports only `core.tool`, `core.sandbox`, `core.sanitize`, `core.settings`, `core.flag_notes`, `contract`, `tui.pane`, and `tui.widgets`. This starts in G1, long before games becomes a part.
+11. Sandbox: `run` and `worker_prefix` keep `--new-session` and no extra writable binds.
+12. No level check type uses `subprocess` directly. All go through the lab runner.
+13. Existing AI-library and domain rules carry on unchanged.
+
+---
+
+### 7.8 Phases
+
+Sizes are lines changed, a rough judgement. Each phase ends with `uv run pytest -q`, ruff and `scripts/trial.py` passing.
+
+**Should the thin slice wait for modularity? No.** Games is a leaf: a normal tool using a few core modules. Shipping it first delivers value, proves the format on real levels, and gives the extraction a low-risk pilot. It's written to stay separable from day one through test 10.
+
+**New order against `docs/plan.md`**
+
+```
+0, 1, 2, 3 (done)
+-> G1 git slice -> G2 TUI and more levels
+-> M1 part seam -> M2 CTF out of core (first half of Phase 5)
+-> M3 workspace and install commands
+-> 4 contract -> 5b rest of domains
+-> G3 more subjects and packs (can overlap)
+-> 6, 6b, 6c, 7, 8, 9, 10, 11 as planned, now writing into parts
+-> G4 containers, G5 cluster, each only after its spike
+-> 12 release -> 13
+```
+
+| Phase | What | Size | Risks | Done when |
+|---|---|---|---|---|
+| **G1: Git slice** | `core/sandbox.py` gains `lab_arguments()`. Lab runner: pty proxy, FIFOs, prompt hook, check sandbox. TOML loader and validator. `git.*` and `file.*` checks. `athena games list/play/check/hint/solution/reset/verify`. 8 git levels. New flag notes. Progress file. CLAUDE.md and README rule changes in the same commit | 1,500-2,200 plus data | Pty details on other terminals; resize handling; Konsole's keyboard protocol (`tui/app.py:117` shows it can surprise). Nested sandbox only measured on memory, not a disk folder. Only playable with bubblewrap | Every level passes 7.5's tests; a real person finishes the 8 levels without help |
+| **G2: Page and levels** | TUI page, `suspend()`, `--json`, near-miss display, 30 git and 15 Linux levels, `games_detail` setting | 800-1,200 plus data | Footer at 100 columns; level writing takes longer than the code | Footer test; JSON test; level tests |
+| **M1: Part seam** | `core/parts.py`, `Part`, `discover_parts`, data merging, `parts.json`, `athena parts`, not-installed messages. All in one package, no moves. `extend_path` in the shared `__init__.py` files. First: spike hatchling members without `__init__.py`, editable mode and dev groups | 500-800 | Merging changes lesson or recipe order | Existing tests unchanged; test 9 |
+| **M2: CTF out of core (first half of Phase 5)** | Blockers 1-13 from 7.7.6, in small commits, with the import-blocking test from the first commit and growing. Sort the mixed tests | 1,500-2,500, mostly moves | Largest risk here. The tuned `cli_assist` split (keep `Session` and limits), monkeypatches in tests, old progress files, recipe behaviour. Must finish other assist work first | Test 1 passes; `tests/test_cli_compat.py` and `test_challenges` unchanged; `trial.py` not lower |
+| **M3: Workspace and install** | Move parts to `packages/*`: **games first as the pilot**, then linux, screen, osint, ctf last. Root extras. `athena install/remove`. CI jobs. README install section. Migration messages | 800-1,200, mostly moves | Wheels missing data; `snip` and bare receipts; `uv` behaviour with real dependencies; CI time | All five alone jobs and wheel jobs green; a real upgrade from an old receipt tried by hand |
+| **4: Contract** | As planned, per part | 1,500-2,500 | As planned | As planned |
+| **5b: Rest of domains** | Plan's Phase 5 minus M2: `rule`-keyed ranking, `Tool.domain`, sidebar groups | 500-1,000 | Sidebar and footer room | As planned |
+| **G3: More subjects** | `netlab` backend, regex, bash, SSH, networking, security, SQL, systemd. Community packs: user folder, trust notice, escape filter | 800-1,200 plus data | Nested namespaces on Ubuntu; DNS lab; checks inside the lab being weak | Level tests; `netlab` on CI, or an honest skip marker in CI docs |
+| **G4: Containers** | **Spike first:** private store, service, socket, paths, pull, build, teardown, `:Z` handling, on Fedora and one other distro. Then backend and 15-20 levels | 800-1,200 plus data | Socket gap; podman versions; first-run download; leftover containers and storage | Spike notes in this plan; learner's own `podman images` and Docker unchanged after a test run |
+| **G5: Cluster** | **Spike first:** binaries in bubblewrap, startup time, memory, teardown, `ulimit`, without network. Then backend and 15-20 levels, or fall back to `read` levels | 800-1,200 plus data | Download size; memory; KWOK version drift; a level misleading people because nothing truly runs | Pass or fail recorded. If memory is over about 2 GB or startup over about 30 s (my thresholds, to be argued with), reconsider |
+
+**Fit with later phases**
+
+- **Phase 6c (`athena ask`)** and **Phase 8 (flag notes):** read `questions.json` and `flag_notes.json` from parts, rather than a split in Phase 8.
+- **Phase 9 and 10** go in `linux`.
+- **Phase 12:** repositioning text is mostly generated by then. No shim removal is needed for CTF modules.
+- **Plan's line that "`tools/` doesn't move":** the import path doesn't, and the commands don't. The folders do, in M3.
+
+**The biggest risks overall**
+
+1. M2's split of `cli_assist`, because it's tuned and central.
+2. Writing good levels is real teaching work, and takes more time than the engine. 150 to 200 levels is a lot for one person, so ship fewer good ones.
+3. The two spikes could fail. Containers and Kubernetes are the most requested subjects, and they're the least proven. Both fall back honestly to `read` levels.
+
+**If time runs short:** do G1, G2, M1, M2 and M3. Then later subjects, one at a time. Those can ship any time, since they're data.
+
+---
+
+### 7.9 Open decisions
+
+| # | Decision | My recommendation |
+|---|---|---|
+| 29 | Selective install mechanism | **uv workspace, one distribution per part, chosen through extras on `athena`, found by folder scan.** Entry points stay in reserve for third parties after 1.0 |
+| 30 | What does a bare `uv tool install .` give? | **Core only**, with a clear welcome page, and the README saying `.[all]`. Matches how `.[games]` works. If first-run friction turns out bad, reconsider with `athena` as a meta package, at the cost of a receipt change |
+| 31 | Decision 13 ("Install extras? Not yet") | **Replace it.** Boundaries are built for this now, in M1 to M3 |
+| 32 | Decision 10 ("no in-process plugins before 1.0") | **Keep.** A third party could still add a folder to their own environment, since nothing can stop it. `athena parts` marks anything not in the catalogue as "not from Athena", and the API isn't promised stable |
+| 33 | Publish to PyPI? | **Not yet.** Stay checkout-based. When it's time, pick a free name, since `athena` is taken, and teach `core/update.py` a second source |
+| 34 | May Athena download programs, not just data? | **Yes, narrowly:** only in `games get`, pinned by SHA-256 from upstream releases, after showing size and asking, stored under cache, and only ever run in the sandbox. README must say so |
+| 35 | Which Kubernetes approach? | **Real API server with KWOK, if the spike passes.** Tell learners nothing truly runs. kind later, optional, and never touching `~/.kube/config` |
+| 36 | Which Docker approach? | **Rootless podman, private store, first-party levels only.** Never the learner's Docker daemon, even with a confirmation |
+| 37 | Accept the podman socket gap for now? | **Yes, for first-party levels.** Say it in the docs. If it bothers you, the stronger nested-container design costs a large image |
+| 38 | Level format | **TOML**, with no new dependency. Bash setup scripts in the sandbox, because declaring all of git in data isn't realistic |
+| 39 | Simulators, ever? | **No simulated commands.** `read` levels and clearly labelled simulated pods are the only stand-ins |
+| 40 | Should levels be locked until earlier ones are done? | **Never.** Recommended order only |
+| 41 | Points, streaks, badges? | **None.** Plain counts. If it ever feels flat, add better levels, not rewards |
+| 42 | Which shell in a lab? | **Always bash, without the user's rc files.** Predictable, and matches most docs. Learners using fish or zsh get a one-line note. Revisit only if asked |
+| 43 | Check after every command, or only on request? | **After every command,** at about 20 ms. `game check` stays for detail, and a `games_autocheck` setting turns it off for people who want to keep going after the goal is met |
+| 44 | Community packs in this version? | **Local folder only**, with a once-only notice. No `add URL`, no index and no sharing site. Revisit with real demand |
+| 45 | Are lab commands kept? | **Only for the play's explanation, in the run folder.** Never in progress, never kept after the run ends. The README says so |
+| 46 | Drop plan 2.1's `host` and `engine` folder renames? | **Yes.** They add churn with no install benefit. Keep the layer rules |
+| 47 | Should Phase 5 split, with M1 to M3 before Phase 4? | **Yes.** It avoids writing Phases 6 to 8 into the wrong place. Cost: title-matching stays a little longer |
+| 48 | Where do `decode` and `web` live? | **In `ctf`**, because both use its flag code. Split later only if someone asks for Decode alone |
+| 49 | First additions beyond the four named subjects | **Regex, bash, SSH, networking and HTTP, security basics, SQL, then systemd with its limits stated.** Reject cloud, CI/CD and editor drills for now |
+| 50 | Should users get a `games` part without a TUI dependency? | **No.** Textual is small compared with what's dropped, and keeping one core simplifies everything |
+
+---
+
+### Sources
+
+- [KWOK: binary runtime](https://kwok.sigs.k8s.io/docs/user/kwokctl-platform-specific-binaries/)
+- [KWOK: managing nodes and pods](https://kwok.sigs.k8s.io/docs/user/kwok-manage-nodes-and-pods/)
+- [KWOK: logs](https://kwok.sigs.k8s.io/docs/user/logs-configuration/)
+- [KWOK: exec](https://kwok.sigs.k8s.io/docs/user/exec-configuration/)
+- [Introducing KWOK](https://kubernetes.io/blog/2023/03/01/introducing-kwok/)
+- [kind: rootless](https://kind.sigs.k8s.io/docs/user/rootless/)
+- [uv: workspaces](https://docs.astral.sh/uv/concepts/projects/workspaces/)
+- [PyPI: athena](https://pypi.org/pypi/athena/json)
