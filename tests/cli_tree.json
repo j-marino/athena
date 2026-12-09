@@ -381,7 +381,9 @@
  ],
  "recon public": [
   "--json",
-  "--stable"
+  "--stable",
+  "--yes",
+  "-y"
  ],
  "recon radio": [
   "--from-snapshot",

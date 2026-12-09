@@ -212,10 +212,14 @@ version = "0.1.0"
 source = { editable = "packages/recon" }
 dependencies = [
     { name = "athena" },
+    { name = "httpx" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "athena", editable = "." }]
+requires-dist = [
+    { name = "athena", editable = "." },
+    { name = "httpx", specifier = ">=0.28" },
+]
 
 [[package]]
 name = "athena-screen"
