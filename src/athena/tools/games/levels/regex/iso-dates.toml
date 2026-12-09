@@ -1,0 +1,101 @@
+format = 1
+id = "regex/iso-dates"
+revision = 1
+title = "Pull real dates out of a messy log"
+order = 30
+chapter = "grep"
+needs = ["grep"]
+teaches = ["grep -oE", "repeats", "alternatives"]
+goal = "dates.txt lists every real date in events.log written as YYYY-MM-DD, one per line, in order, with nothing else."
+brief = """
+You're working out which days a fault happened on. events.log is full of things that look like dates and
+aren't: serial numbers, order numbers and other formats. A real date here has a month from 01 to 12 and a
+day from 01 to 31. Some lines have two dates, and each date goes on its own line.
+"""
+
+[[setup.files]]
+path = "events.log"
+text = """
+2026-03-14 fault on node 4
+restored backup from 2025-12-31 on node 2
+order 12026-07-199 shipped
+serial 4821-77-93 replaced
+month 2026-13-02 was a typo in the form
+between 2024-02-29 and 2024-03-01 nothing ran
+phone 555-123-4567 on call
+written the other way 14-03-2026
+short form 2026-3-4 from the old tool
+compact 20260314 from a camera
+tag v2026-05-05b released
+2026-10-31 fault on node 4 again
+"""
+
+[[checks]]
+type = "file.equals"
+path = "dates.txt"
+text = """
+2026-03-14
+2025-12-31
+2024-02-29
+2024-03-01
+2026-10-31
+"""
+
+[[feedback]]
+when = { type = "file.contains", path = "dates.txt", text = "node" }
+says = "dates.txt has whole lines in it. grep prints the whole line unless you use -o, which prints only the part that matched."
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "file.contains", path = "dates.txt", text = "555-123" }, { type = "file.contains", path = "dates.txt", text = "14-03-2026" }, { type = "file.contains", path = "dates.txt", text = "2026-3-4" }] }
+says = "Your pattern lets in numbers of any length. Ask for exactly four digits, then two, then two, with {4} and {2}."
+
+[[feedback]]
+when = { type = "file.contains", path = "dates.txt", text = "2026-07-19" }
+says = "2026-07-19 was cut out of the order number 12026-07-199. Your pattern needs to insist on a word edge at each end, with \\b."
+
+[[feedback]]
+when = { type = "file.contains", path = "dates.txt", text = "2026-05-05" }
+says = "2026-05-05 was cut out of a tag, v2026-05-05b. Your pattern needs to insist on a word edge at each end, with \\b."
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "file.contains", path = "dates.txt", text = "4821-77-93" }, { type = "file.contains", path = "dates.txt", text = "2026-13-02" }] }
+says = "A number with the right shape got through, such as month 13 or month 77. Spell out what a month can be: 0 then 1-9, or 1 then 0-2. Days need the same care."
+
+[hints]
+steps = [
+  "Build the pattern a part at a time: a four-digit year, then a month, then a day, with hyphens between them. Then make sure it can't match in the middle of something longer.",
+  "grep -oE prints only the matches, and -E allows {4} for a repeat and (a|b) for either-or. A month is (0[1-9]|1[0-2]), and \\b marks a word edge.",
+  "grep -oE '\\b[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\\b' events.log > dates.txt",
+]
+
+[[solutions]]
+why = "Spell out each part, with word edges around the whole date."
+run = ["grep -oE '\\b[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\\b' events.log > dates.txt"]
+
+[[solutions]]
+why = "-w asks for whole words, rather than \\b in the pattern."
+run = ["grep -owE '[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])' events.log > dates.txt"]
+
+[[not_solutions]]
+why = "Without -o, the whole line gets saved."
+run = ["grep -E '\\b[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\\b' events.log > dates.txt"]
+expect_says = "whole lines"
+
+[[not_solutions]]
+why = "Without word edges, it finds a date inside a longer number."
+run = ["grep -oE '[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])' events.log > dates.txt"]
+expect_says = "12026-07-199"
+
+[[not_solutions]]
+why = "The right shape alone also lets in month 13 and month 77."
+run = ["grep -oE '\\b[0-9]{4}-[0-9]{2}-[0-9]{2}\\b' events.log > dates.txt"]
+expect_says = "month 13"
+
+[[not_solutions]]
+why = "+ allows any length, so other formats get through."
+run = ["grep -oE '\\b[0-9]+-[0-9]+-[0-9]+\\b' events.log > dates.txt"]
+expect_says = "any length"
+
+[explain]
+what_changed = "dates.txt has the five real dates. The pattern checks each part's shape and range, and that nothing is stuck to either end."
+bites = "A pattern checks shape, not the calendar. This one accepts 2026-02-31, which never happens. If that matters, check with date -d or a real date library."

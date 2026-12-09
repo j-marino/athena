@@ -1,0 +1,111 @@
+format = 1
+id = "ssh/config-entry"
+revision = 1
+title = "Give a server a short name"
+order = 30
+chapter = "config"
+backend = "netlab"
+needs = ["ssh", "sshd", "ssh-keygen", "ip", "ss"]
+teaches = ["~/.ssh/config", "Host", "HostName", "Port", "IdentityFile"]
+goal = "ssh web hostname logs in and prints web, with nothing else on the command line."
+brief = """
+You keep typing this: ssh -i ~/.ssh/deploy_key -p 2222 learner@10.22.0.2
+ssh reads ~/.ssh/config for settings per server, so all of that can live under one short name.
+There's no name service here, so the name web only means something once your config says so.
+"""
+
+[setup]
+script = """
+chmod 700 servers servers/web
+ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
+mkdir -m 700 .ssh
+ssh-keygen -q -t ed25519 -N '' -f .ssh/deploy_key
+cp .ssh/deploy_key.pub servers/web/authorized_keys
+chmod 600 servers/web/authorized_keys
+printf '[10.22.0.2]:2222 %s\\n' "$(cut -d' ' -f1,2 servers/web/host_key.pub)" > .ssh/known_hosts
+# Newer sshd locks out an address after a few failed logins, and failing is the point here.
+if /usr/sbin/sshd -t -f /lab/servers/web/sshd_config -o PerSourcePenalties=no 2>/dev/null; then
+  echo 'PerSourcePenalties no' >> /lab/servers/web/sshd_config
+fi
+"""
+boot = """
+lab_host web
+lab_wire laptop 10.22.0.1/24 web 10.22.0.2/24
+lab_service web web /usr/sbin/sshd -D -e -f /lab/servers/web/sshd_config
+lab_wait_port web 2222
+"""
+
+[[setup.files]]
+path = "servers/web/sshd_config"
+text = """
+Port 2222
+HostKey /lab/servers/web/host_key
+AuthorizedKeysFile /lab/servers/web/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+[[checks]]
+type = "live.script"
+script = "ssh -o BatchMode=yes -o ConnectTimeout=2 web hostname 2>/dev/null"
+output = "web"
+
+[[feedback]]
+when = { type = "live.script", script = "[ -f ~/.ssh/config ] && ! ssh -G web >/dev/null 2>&1" }
+says = "ssh can't read your config file. Run ssh -G web to see the error it gives."
+
+[[feedback]]
+when = { type = "live.script", script = "[ -f ~/.ssh/config ] && ssh -G web | grep -qx 'hostname web'" }
+says = "ssh still thinks web is the machine's real name. It needs a HostName line, under a Host web line, to know the address."
+
+[[feedback]]
+when = { type = "live.script", script = "[ -f ~/.ssh/config ] && ! ssh -G web | grep -qx 'port 2222'" }
+says = "The address is right. This server doesn't use the usual port, so your entry needs to say which one."
+
+[[feedback]]
+when = { type = "live.script", script = "[ -f ~/.ssh/config ] && ! ssh -G web | grep -q 'identityfile.*deploy_key'" }
+says = "The address and port are right. ssh only tries the usual key names by itself, and this key has its own name. Say which file to use."
+
+[hints]
+steps = [
+  "Each part of that long command becomes one line in a file, under a line that names the server.",
+  "man ssh_config lists the settings. You want Host, HostName, User, Port and IdentityFile. ssh -G web shows what ssh makes of them, without connecting.",
+  "Put this in ~/.ssh/config, one setting per line: Host web, HostName 10.22.0.2, User learner, Port 2222, IdentityFile ~/.ssh/deploy_key",
+]
+
+[[solutions]]
+why = "One entry holds everything the long command said."
+run = [
+  """
+cat > ~/.ssh/config <<'EOF'
+Host web
+    HostName 10.22.0.2
+    User learner
+    Port 2222
+    IdentityFile ~/.ssh/deploy_key
+EOF
+""",
+  "ssh web hostname",
+]
+
+[[not_solutions]]
+why = "The address alone isn't enough for this server."
+run = ["printf 'Host web\\n  HostName 10.22.0.2\\n' > ~/.ssh/config"]
+expect_says = "your entry needs to say which one"
+
+[[not_solutions]]
+why = "The address and port get you to the door, but with the wrong key."
+run = ["printf 'Host web\\n  HostName 10.22.0.2\\n  Port 2222\\n' > ~/.ssh/config"]
+expect_says = "this key has its own name"
+
+[[not_solutions]]
+why = "A Host line alone doesn't give the name an address."
+run = ["printf 'Host web\\n  Port 2222\\n' > ~/.ssh/config"]
+expect_says = "It needs a HostName line"
+
+[explain]
+what_changed = "~/.ssh/config holds the address, user, port and key for web. Anything that uses ssh picks it up too, including scp, rsync and git."
+bites = "ssh uses the first value it finds for each setting, so a broad Host * at the top beats the entries below it. Put Host * last."

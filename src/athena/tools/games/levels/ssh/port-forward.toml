@@ -1,0 +1,108 @@
+format = 1
+id = "ssh/port-forward"
+revision = 1
+title = "Open a tunnel to a service on the far machine"
+order = 50
+chapter = "tunnels"
+backend = "netlab"
+needs = ["ssh", "sshd", "ssh-keygen", "ip", "ss", "curl", "python3"]
+teaches = ["ssh -L", "-f -N", "loopback addresses"]
+goal = "curl http://127.0.0.1:8080/ on your laptop shows web's dashboard."
+brief = """
+The server web at 10.25.0.2 runs a dashboard on port 9000, but it only listens on web's own 127.0.0.1. Nothing on the network can reach it, on purpose.
+You can log in to web with ssh, and that's enough: ssh can carry the connection for you.
+The tunnel should stay open in the background, so you still have your shell.
+"""
+
+[setup]
+script = """
+chmod 700 servers servers/web
+ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
+mkdir -m 700 .ssh
+ssh-keygen -q -t ed25519 -N '' -f .ssh/id_ed25519
+cp .ssh/id_ed25519.pub servers/web/authorized_keys
+chmod 600 servers/web/authorized_keys
+printf '10.25.0.2 %s\\n' "$(cut -d' ' -f1,2 servers/web/host_key.pub)" > .ssh/known_hosts
+# Newer sshd locks out an address after a few failed logins, and failing is the point here.
+if /usr/sbin/sshd -t -f /lab/servers/web/sshd_config -o PerSourcePenalties=no 2>/dev/null; then
+  echo 'PerSourcePenalties no' >> /lab/servers/web/sshd_config
+fi
+"""
+boot = """
+lab_host web
+lab_wire laptop 10.25.0.1/24 web 10.25.0.2/24
+lab_service web sshd /usr/sbin/sshd -D -e -f /lab/servers/web/sshd_config
+lab_service web dashboard python3 -m http.server 9000 --bind 127.0.0.1 --directory /lab/servers/web/dashboard
+lab_wait_port web 22
+lab_wait_port web 9000
+"""
+
+[[setup.files]]
+path = "servers/web/sshd_config"
+text = """
+Port 22
+HostKey /lab/servers/web/host_key
+AuthorizedKeysFile /lab/servers/web/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+[[setup.files]]
+path = "servers/web/dashboard/index.html"
+text = "<h1>Dashboard for web</h1>\n<p>Queue length: 3</p>\n"
+
+[[checks]]
+type = "net.http"
+url = "http://127.0.0.1:8080/"
+status = 200
+contains = "Dashboard for web"
+
+[[feedback]]
+when = { type = "live.script", script = '''ss -ltnpH | grep -q '"ssh"' ''' }
+unless = { type = "net.listening", port = 8080 }
+says = "Your tunnel is open, but on the wrong port of your laptop. The first number after -L is the port on your side. It should be 8080."
+
+[[feedback]]
+when = { type = "net.listening", port = 8080 }
+says = "Something is listening on 8080, but the dashboard isn't coming back. Check the far end of your tunnel: which address and port should web connect to?"
+
+[hints]
+steps = [
+  "You want a port on your laptop whose traffic comes out on web. web then connects to itself, so the dashboard sees a local visitor.",
+  "Look at -L in man ssh. -N means don't run a command, and -f means go to the background. In the far end of -L, 127.0.0.1 means web itself, not your laptop.",
+  "ssh -f -N -L 8080:127.0.0.1:9000 10.25.0.2",
+]
+
+[[solutions]]
+why = "A tunnel from the command line, running in the background."
+run = ["ssh -o BatchMode=yes -f -N -L 8080:127.0.0.1:9000 10.25.0.2", "curl -sS http://127.0.0.1:8080/"]
+
+[[solutions]]
+why = "The same tunnel saved in your config, so ssh -f -N dash opens it."
+run = [
+  """
+cat > ~/.ssh/config <<'EOF'
+Host dash
+    HostName 10.25.0.2
+    LocalForward 8080 127.0.0.1:9000
+EOF
+""",
+  "ssh -o BatchMode=yes -f -N dash",
+]
+
+[[not_solutions]]
+why = "The far end has to be the port the dashboard really uses."
+run = ["ssh -o BatchMode=yes -f -N -L 8080:127.0.0.1:9999 10.25.0.2"]
+expect_says = "Check the far end of your tunnel"
+
+[[not_solutions]]
+why = "The numbers are the wrong way round."
+run = ["ssh -o BatchMode=yes -f -N -L 9000:127.0.0.1:8080 10.25.0.2"]
+expect_says = "on the wrong port of your laptop"
+
+[explain]
+what_changed = "ssh is listening on your laptop's port 8080. Whatever connects there travels inside the ssh connection and comes out on web, which connects to its own 127.0.0.1:9000."
+bites = "A tunnel made with -f keeps running after you've forgotten it, and the next one then fails because the port is taken. Find it with ss -ltnp and stop it with kill. Also, it dies quietly if the connection drops."

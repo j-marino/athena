@@ -1,0 +1,89 @@
+format = 1
+id = "networking/firewall-rule"
+revision = 1
+title = "Find the firewall rule that blocks a request"
+order = 60
+chapter = "ports"
+backend = "netlab"
+needs = ["nft", "curl", "python3", "ip", "ss"]
+teaches = ["nft list ruleset", "rule handles", "nft delete rule"]
+goal = "curl http://10.44.0.2:8000/ works from your laptop, and the other firewall rules are still in place."
+brief = """
+curl can't connect to the reports server from your laptop, and yet your colleague says the server is fine.
+This firewall was changed during last week's incident. It also has rules your security team wants kept.
+You have the power to change the firewall here, with no sudo. On a real machine it'd be sudo nft.
+"""
+
+[setup]
+boot = """
+lab_host reports
+lab_wire laptop 10.44.0.1/24 reports 10.44.0.2/24
+lab_service reports reports python3 -m http.server 8000 --directory /lab/reports
+lab_wait_port reports 8000
+nft -f /lab/firewall.nft
+"""
+
+[[setup.files]]
+path = "firewall.nft"
+text = """
+table inet office {
+	chain outbound {
+		type filter hook output priority filter; policy accept;
+		tcp dport 23 counter reject comment "no telnet"
+		tcp dport 25 counter reject comment "no direct mail"
+		ip daddr 10.44.0.2 tcp dport 8000 counter reject with tcp reset comment "incident"
+		tcp dport 445 counter reject comment "no file shares"
+	}
+}
+"""
+
+[[setup.files]]
+path = "reports/index.html"
+text = "<h1>Monthly reports</h1>\n"
+
+[[checks]]
+type = "net.http"
+url = "http://10.44.0.2:8000/"
+status = 200
+contains = "Monthly reports"
+
+[[checks]]
+type = "live.script"
+script = '''rules=$(nft list ruleset); for port in 23 25 445; do grep -q "dport $port .*reject" <<<"$rules" || exit 1; done'''
+
+[[feedback]]
+when = { type = "live.script", script = '''rules=$(nft list ruleset); for port in 23 25 445; do grep -q "dport $port .*reject" <<<"$rules" || exit 0; done; exit 1''' }
+says = "Your security team's rules for telnet, mail or file shares are gone. Run game reset to bring them back, and remove only the rule that's in the way."
+
+[hints]
+steps = [
+  "Find out what the firewall is doing before changing it. One rule mentions this server's address.",
+  "nft list ruleset shows every rule. Adding -a shows each rule's handle, a number you can use to delete just that rule.",
+  "nft -a list ruleset, then nft delete rule inet office outbound handle N, using the number from the end of the incident rule.",
+]
+
+[[solutions]]
+why = "Find the rule's handle, and delete only that rule."
+run = [
+  "nft -a list ruleset",
+  '''handle=$(nft -a list chain inet office outbound | awk '/incident/ { print $NF }')''',
+  '''nft delete rule inet office outbound handle "$handle"''',
+]
+
+[[solutions]]
+why = "Add an earlier rule that lets this traffic through. It works, but it leaves the old rule there to puzzle the next person."
+run = ["nft insert rule inet office outbound ip daddr 10.44.0.2 tcp dport 8000 accept"]
+
+[[not_solutions]]
+why = "This throws away every rule on the machine."
+run = ["nft flush ruleset"]
+expect_says = "rules for telnet, mail or file shares are gone"
+
+[[not_solutions]]
+why = "Deleting the whole table takes the other rules with it."
+run = ["nft delete table inet office"]
+expect_says = "rules for telnet, mail or file shares are gone"
+
+[explain]
+what_changed = "One rule is gone from the outbound chain, and traffic to the reports server gets through. The rules for telnet, mail and file shares are still there."
+bites = "This change only lasts until the next reboot, or until the firewall is reloaded from its saved file, often /etc/sysconfig/nftables.conf or /etc/nftables.conf. Fix the file too, or the block comes back."

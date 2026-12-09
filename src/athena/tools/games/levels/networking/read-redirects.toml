@@ -1,0 +1,111 @@
+format = 1
+id = "networking/read-redirects"
+revision = 1
+title = "Follow a link to where it really ends"
+order = 10
+chapter = "http"
+backend = "netlab"
+needs = ["curl", "python3", "ip", "ss"]
+teaches = ["status codes", "curl -I", "curl -L", "redirects"]
+goal = "Say the path of the page that http://10.40.0.2:8000/pricing finally ends at, with game answer."
+brief = """
+Marketing is updating an old email, and it links to http://10.40.0.2:8000/pricing. They want the real address of the page, not one that sends you somewhere else.
+A plain curl shows almost nothing here, because the answer is in the response's headers.
+Give the path only, starting with a slash, like this: game answer /some/path
+"""
+
+[setup]
+script = '''
+final="/store/prices-$RANDOM.txt"
+{
+  echo "/pricing 301 /store/pricing"
+  echo "/store/pricing 302 $final"
+  echo "$final 200 -"
+} > site/routes.txt
+echo "$final" > "$ATHENA_SECRET/answer"
+'''
+boot = """
+lab_host shop
+lab_wire laptop 10.40.0.1/24 shop 10.40.0.2/24
+lab_service shop shop python3 /lab/site/server.py
+lab_wait_port shop 8000
+"""
+
+[[setup.files]]
+path = "site/server.py"
+text = '''
+"""A small web server that answers each path the way routes.txt says."""
+import http.server
+
+ROUTES = {}
+for line in open("/lab/site/routes.txt"):
+    path, status, target = line.split()
+    ROUTES[path] = (int(status), target)
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        self.answer(send_body=False)
+
+    def do_GET(self):
+        self.answer(send_body=True)
+
+    def answer(self, send_body):
+        status, target = ROUTES.get(self.path, (404, "-"))
+        body = b"Prices for this year.\n" if status == 200 else b""
+        self.send_response(status)
+        if target != "-":
+            self.send_header("Location", target)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if send_body:
+            self.wfile.write(body)
+
+
+http.server.ThreadingHTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
+'''
+
+[[checks]]
+type = "answer"
+
+[[feedback]]
+when = { type = "live.script", answer = true, script = '''[ "$1" = /store/pricing ]''' }
+says = "That's only the first hop, and its status says it moves you on again. Keep going until a response says 200."
+
+[[feedback]]
+when = { type = "live.script", answer = true, script = '''[ "$1" = /pricing ]''' }
+says = "That's where you started. Its status says the page is somewhere else. Look at the Location header."
+
+[[feedback]]
+when = { type = "live.script", answer = true, script = '''case "$1" in http*) exit 0;; esac; exit 1''' }
+says = "Give the path only, starting with a slash, without http:// and the address."
+
+[hints]
+steps = [
+  "A response starts with a status code. 2xx means here it is, and 3xx means look somewhere else. A 3xx response names the new place in its Location header.",
+  "curl -I asks for just the headers. curl -L follows each redirect for you. Together, they show every hop.",
+  "curl -IL http://10.40.0.2:8000/pricing, then game answer with the Location from the last hop.",
+]
+
+[[solutions]]
+why = "Let curl follow every hop and show each one, then say where it ended."
+run = [
+  "curl -sIL http://10.40.0.2:8000/pricing",
+  '''game answer "$(curl -sIL -o /dev/null -w '%{url_effective}' http://10.40.0.2:8000/pricing | sed 's#^http://[^/]*##')"''',
+]
+
+[[solutions]]
+why = "Walk it by hand, one request at a time, reading each Location."
+run = [
+  '''hop=$(curl -sI http://10.40.0.2:8000/pricing | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }')''',
+  '''game answer "$(curl -sI "http://10.40.0.2:8000$hop" | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }')"''',
+]
+
+[[not_solutions]]
+why = "The first Location is only the first hop."
+run = ["game answer /store/pricing"]
+expect_says = "only the first hop"
+
+[explain]
+what_changed = "Nothing changed on the server. You read each hop: a 301, which says the move is permanent, then a 302, which says it's temporary, then a 200."
+bites = "curl -I sends a HEAD request, and some servers answer those differently from a normal GET, or not at all. If the headers look wrong, try curl -sL -D - -o /dev/null URL, which sends a GET."

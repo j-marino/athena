@@ -1,0 +1,135 @@
+format = 1
+id = "linux/tidy-logs"
+revision = 1
+title = "Checkpoint: tidy up a messy log folder"
+order = 90
+chapter = "finding"
+needs = ["find", "gzip", "zcat"]
+teaches = ["find -mtime", "find -exec", "gzip"]
+goal = "Logs older than a week are gzipped, all .tmp files are gone, and recent logs and everything else are as they were."
+brief = """
+This log folder has been left to grow. A log gets a gzip file in place of the original once it's more
+than a week old, and is still needed. Files ending in .tmp can all go, whatever their age. Recent logs
+may still be in use, so leave them alone. Everything else stays, too. You're in the logs folder.
+"""
+
+[setup]
+cwd = "logs"
+script = '''
+mkdir -p logs/app logs/nginx
+cd logs
+make() { echo "this is $1" > "$1"; touch -d "$2 days ago" "$1"; }
+make app/app-march.log 20
+make app/app-february.log 35
+make nginx/access-march.log 12
+make 'nginx/error march.log' 10
+make app/app-today.log 0
+make nginx/access-today.log 0
+make app/app-monday.log 3
+make app/sort-41.tmp 0
+make app/upload.tmp 40
+make nginx/cache.tmp 2
+make nginx/page.tmpl 50
+make app/settings.conf 90
+echo 'this is an old log' | gzip > app/app-january.log.gz
+touch -d '60 days ago' app/app-january.log.gz
+'''
+
+[[checks]]
+type = "script"
+script = '''
+cd /lab/logs || exit 1
+for name in app/app-march.log app/app-february.log nginx/access-march.log 'nginx/error march.log'; do
+  [ ! -e "$name" ] || exit 1
+  [ "$(zcat -- "$name.gz")" = "this is $name" ] || exit 1
+done
+'''
+
+[[checks]]
+type = "script"
+script = '''
+cd /lab/logs || exit 1
+for name in app/app-today.log nginx/access-today.log app/app-monday.log; do
+  [ "$(cat -- "$name")" = "this is $name" ] || exit 1
+done
+'''
+
+[[checks]]
+type = "script"
+script = '''[ -z "$(find /lab/logs -name '*.tmp')" ]'''
+
+[[checks]]
+type = "script"
+script = '''
+cd /lab/logs || exit 1
+[ "$(cat nginx/page.tmpl)" = 'this is nginx/page.tmpl' ] || exit 1
+[ "$(cat app/settings.conf)" = 'this is app/settings.conf' ] || exit 1
+[ "$(zcat app/app-january.log.gz)" = 'this is an old log' ]
+'''
+
+[[feedback]]
+when = { type = "file.exists", path = "logs/app/app-today.log.gz" }
+says = "Today's log got compressed too. A program may still be writing to it. Use game reset, and add an age test to your find."
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "file.absent", path = "logs/nginx/page.tmpl" }, { type = "file.absent", path = "logs/app/settings.conf" }] }
+says = "A file that should stay is gone or was compressed. page.tmpl and settings.conf aren't logs or .tmp files. Use game reset, and make your name patterns stricter."
+
+[[feedback]]
+when = { type = "file.absent", path = "logs/app/app-march.log" }
+unless = { type = "file.exists", path = "logs/app/app-march.log.gz" }
+says = "The old logs were deleted, and you need them compressed. Use game reset, and run gzip on them this time."
+
+[[feedback]]
+when = { type = "file.exists", path = "logs/app/app-march.log" }
+unless = { type = "file.exists", path = "logs/nginx/access-march.log" }
+says = "Only one folder is finished. find works through all the folders below where you start."
+
+[[feedback]]
+when = { type = "file.exists", path = "logs/app/app-march.log.gz" }
+unless = { type = "script", script = '''[ ! -e '/lab/logs/nginx/error march.log' ]''' }
+says = "One old log is still not compressed. Its name has a space in it. find -exec handles that with no extra quoting."
+
+[[feedback]]
+when = { type = "script", script = '''[ -n "$(find /lab/logs -mindepth 2 -name '*.tmp')" ]''' }
+unless = { type = "file.exists", path = "logs/app/sort-41.tmp" }
+says = "Some .tmp files are left, in another folder. Search with find, so that every folder is covered."
+
+[hints]
+steps = [
+  "There are two separate jobs: compress the old logs, then delete the .tmp files. Look before you act: run each find with no action first, and read its list.",
+  "find -mtime +7 means more than seven whole days old. -name '*.log' matches only the logs. -exec runs a program on what it finds, and -delete removes it.",
+  "find . -type f -name '*.log' -mtime +7 -exec gzip {} +, then find . -type f -name '*.tmp' -delete",
+]
+
+[[solutions]]
+why = "One find for each job. gzip replaces each file with a compressed one."
+run = ["find . -type f -name '*.log' -mtime +7", "find . -type f -name '*.log' -mtime +7 -exec gzip {} +", "find . -type f -name '*.tmp' -delete"]
+
+[[solutions]]
+why = "The same, passing names to gzip and rm through xargs with zero bytes between them."
+run = ["find . -type f -name '*.log' -mtime +7 -print0 | xargs -0 gzip", "find . -type f -name '*.tmp' -print0 | xargs -0 rm"]
+
+[[not_solutions]]
+why = "No age test, so recent logs get compressed as well."
+run = ["find . -type f -name '*.log' -exec gzip {} +", "find . -type f -name '*.tmp' -delete"]
+expect_says = "Today's log"
+
+[[not_solutions]]
+why = "Deleting old logs loses what had to be kept."
+run = ["find . -type f -name '*.log' -mtime +7 -delete", "find . -type f -name '*.tmp' -delete"]
+expect_says = "you need them compressed"
+
+[[not_solutions]]
+why = "This pattern catches page.tmpl as well."
+run = ["find . -type f -name '*.log' -mtime +7 -exec gzip {} +", "find . -type f -name '*.tmp*' -delete"]
+expect_says = "should stay"
+
+[[not_solutions]]
+why = "An age test alone also compresses a settings file."
+run = ["find . -type f -mtime +7 -exec gzip {} +", "find . -type f -name '*.tmp' -delete"]
+expect_says = "should stay"
+
+[explain]
+what_changed = "Old logs are now .gz files, and zcat can still read them. Temp files are gone. Recent logs, the template and the settings file weren't touched."
+bites = "-mtime +7 counts whole days and drops the part-day, so a file has to be at least 8 days old to match. Real systems often leave this job to logrotate, which also knows how to tell a program to reopen its log."

@@ -1,0 +1,73 @@
+format = 1
+id = "sql/add-index"
+revision = 1
+title = "Speed up a query with an index"
+order = 90
+chapter = "upkeep"
+needs = ["python3"]
+teaches = ["CREATE INDEX", "EXPLAIN QUERY PLAN"]
+goal = "Add an index so that SELECT * FROM orders WHERE customer_id = 42 no longer reads the whole table."
+brief = """
+The order history page slows down as the shop grows. Its query reads every row to find one customer's orders. To see
+how the database plans to run it, put EXPLAIN QUERY PLAN in front of the query. SCAN means reading it all. orders has the
+columns id, customer_id, status and total. Use python3 -m sqlite3 shop.db "SQL", or sqlite3 shop.db. The folder is shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import random, sqlite3
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, status TEXT, total INTEGER)")
+rows = [(random.randint(1, 500), random.choice(["paid", "sent", "new"]), random.randint(5, 400)) for _ in range(5000)]
+db.executemany("INSERT INTO orders (customer_id, status, total) VALUES (?, ?, ?)", rows)
+db.commit()
+'
+'''
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "EXPLAIN QUERY PLAN SELECT * FROM orders WHERE customer_id = 42"
+contains = "USING"
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT COUNT(*) FROM orders"
+output = "5000"
+
+[[feedback]]
+says = "There's an index now, but this query doesn't use it. An index helps when it starts with the column you're searching on, and that's customer_id."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'has' FROM sqlite_master WHERE type = 'index' AND tbl_name = 'orders' LIMIT 1", contains = "has" }
+
+[hints]
+steps = [
+  "Without help the database reads all 5,000 rows. An index is a sorted list of one column's values, so it can jump straight to the ones it wants.",
+  "Run EXPLAIN QUERY PLAN SELECT * FROM orders WHERE customer_id = 42 before and after. Look at CREATE INDEX, and index the column in the WHERE.",
+  "CREATE INDEX orders_customer ON orders (customer_id)",
+]
+
+[[solutions]]
+why = "Index the column the query searches on."
+run = ['''python3 -m sqlite3 shop.db "CREATE INDEX orders_customer ON orders (customer_id)"''']
+
+[[solutions]]
+why = "An index on two columns also works, as long as customer_id comes first."
+run = ['''python3 -m sqlite3 shop.db "CREATE INDEX orders_customer_status ON orders (customer_id, status)"''']
+
+[[not_solutions]]
+why = "An index on another column doesn't help this query."
+run = ['''python3 -m sqlite3 shop.db "CREATE INDEX orders_status ON orders (status)"''']
+expect_says = "doesn't use it"
+
+[[not_solutions]]
+why = "The columns are in the wrong order, so the index can't be searched by customer_id."
+run = ['''python3 -m sqlite3 shop.db "CREATE INDEX orders_status_customer ON orders (status, customer_id)"''']
+expect_says = "doesn't use it"
+
+[explain]
+what_changed = "orders has an index on customer_id, so the plan now says SEARCH ... USING INDEX. The rows themselves didn't change."
+bites = "Every index has to be updated on every write, and takes up disk space. Add them for queries you really run, and check the plan afterwards, as the database can choose not to use one."

@@ -1,0 +1,136 @@
+format = 1
+id = "bash/stop-on-failure"
+revision = 1
+title = "Stop when a step fails"
+order = 40
+chapter = "failure"
+needs = ["bash"]
+teaches = ["set -e", "&&", "exit status"]
+goal = "If the backup fails, nightly.sh must leave the orders alone and exit with a non-zero status."
+brief = """
+Last night the backup folder was missing. The copy failed, the script carried on, and it emptied the orders
+file anyway. Then it exited 0, so the scheduler reported success. The script is in the folder job.
+It takes the orders file, then the backup folder: ./nightly.sh orders.txt backups. Reset the level if you lose orders.txt.
+"""
+
+[setup]
+cwd = "job"
+script = '''
+chmod +x job/nightly.sh
+'''
+
+[[setup.files]]
+path = "job/nightly.sh"
+text = '''
+#!/bin/bash
+# Nightly job: save the day's orders, then empty the file for tomorrow.
+# Usage: ./nightly.sh ORDERS_FILE BACKUP_FOLDER
+cp "$1" "$2/orders.bak"
+echo "backup done"
+: > "$1"
+echo "orders cleared"
+'''
+
+[[setup.files]]
+path = "job/orders.txt"
+text = "order 1\norder 2\n"
+
+[[checks]]
+type = "script"
+script = '''
+mkdir -p /tmp/ok/backups
+echo data > /tmp/ok/orders.txt
+bash /lab/job/nightly.sh /tmp/ok/orders.txt /tmp/ok/backups > /dev/null 2>&1 || exit 1
+[ "$(cat /tmp/ok/backups/orders.bak)" = data ] || exit 1
+[ ! -s /tmp/ok/orders.txt ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+mkdir -p /tmp/bad
+echo data > /tmp/bad/orders.txt
+if bash /lab/job/nightly.sh /tmp/bad/orders.txt /tmp/bad/missing > /dev/null 2>&1; then exit 1; fi
+[ "$(cat /tmp/bad/orders.txt)" = data ]
+'''
+
+[[feedback]]
+says = "The orders are safe now, but the script still exits 0 when the backup fails. The scheduler would report success. Exit with a non-zero status."
+when = { type = "script", script = '''
+mkdir -p /tmp/bad
+echo data > /tmp/bad/orders.txt
+bash /lab/job/nightly.sh /tmp/bad/orders.txt /tmp/bad/missing > /dev/null 2>&1 || exit 1
+[ "$(cat /tmp/bad/orders.txt)" = data ]
+''' }
+
+[[feedback]]
+says = "It reports the failure now, but it still empties the orders first. Nothing after a failed backup should run."
+when = { type = "script", script = '''
+mkdir -p /tmp/bad
+echo data > /tmp/bad/orders.txt
+bash /lab/job/nightly.sh /tmp/bad/orders.txt /tmp/bad/missing > /dev/null 2>&1 && exit 1
+[ ! -s /tmp/bad/orders.txt ]
+''' }
+
+[hints]
+steps = [
+  "By default bash carries on after a failed command, and a script's exit status is that of its last command. Here that's the last echo, which always works.",
+  "Look at set -e, which stops a script at the first failing command. Or join the steps with &&, so each runs only if the one before worked.",
+  "Add the line set -e straight after #!/bin/bash.",
+]
+
+[[solutions]]
+why = "set -e stops the script at the first command that fails, with that command's status."
+run = ['''
+cat > nightly.sh <<'EOF'
+#!/bin/bash
+set -e
+cp "$1" "$2/orders.bak"
+echo "backup done"
+: > "$1"
+echo "orders cleared"
+EOF
+''']
+
+[[solutions]]
+why = "&& makes each step depend on the last, and the status of the failed step is what's left."
+run = ['''
+cat > nightly.sh <<'EOF'
+#!/bin/bash
+cp "$1" "$2/orders.bak" &&
+  echo "backup done" &&
+  : > "$1" &&
+  echo "orders cleared"
+EOF
+''']
+
+[[not_solutions]]
+why = "It protects the orders, but nothing outside the script can tell anything went wrong."
+run = ['''
+cat > nightly.sh <<'EOF'
+#!/bin/bash
+if cp "$1" "$2/orders.bak"; then
+  : > "$1"
+  echo "orders cleared"
+fi
+exit 0
+EOF
+''']
+expect_says = "still exits 0"
+
+[[not_solutions]]
+why = "It remembers the failure and reports it, after doing the damage."
+run = ['''
+cat > nightly.sh <<'EOF'
+#!/bin/bash
+cp "$1" "$2/orders.bak"
+status=$?
+: > "$1"
+exit "$status"
+EOF
+''']
+expect_says = "still empties the orders"
+
+[explain]
+what_changed = "A failed copy now stops the script before the orders are touched, and the non-zero status tells the scheduler."
+bites = "set -e has gaps. It doesn't stop for a failure inside an if test, or in a pipeline's earlier commands unless you also set -o pipefail. Don't treat it as complete error handling."

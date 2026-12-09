@@ -1,0 +1,89 @@
+format = 1
+id = "linux/add-to-path"
+revision = 1
+title = "Run your own tool by name"
+order = 120
+chapter = "everyday"
+needs = ["bash"]
+teaches = ["PATH", ".bashrc"]
+goal = "Every new bash shell can run shipit by name, from any folder, and can still run everything else."
+brief = """
+Your team's tool is in ~/tools/shipit, and you're tired of typing the whole path. Here ~ is the lab's
+own folder, so ~/.bashrc is the lab's and not yours. A new shell has to find the tool, not just this one.
+To try it, type bash to start a new shell, and exit to come back. Game commands only work here, not in there.
+"""
+
+[setup]
+script = '''
+mkdir tools
+printf '#!/bin/sh\necho "shipit 1.2 is ready"\n' > tools/shipit
+chmod +x tools/shipit
+echo '# Settings for new shells.' > .bashrc
+'''
+
+[[checks]]
+type = "script"
+script = '''cd /tmp && bash -ic 'type -P shipit' 2>/dev/null | grep -q shipit'''
+
+[[checks]]
+type = "script"
+script = '''cd /tmp && bash -ic 'shipit' 2>/dev/null | grep -q 'shipit 1.2 is ready' '''
+
+[[checks]]
+type = "script"
+script = '''cd /tmp && bash -ic 'type -P ls' 2>/dev/null | grep -q ls'''
+
+[[feedback]]
+when = { type = "script", script = '''cd /tmp && ! bash -ic 'type -P ls' 2>/dev/null | grep -q ls''' }
+says = "New shells can't find ls any more. Your PATH line replaced the whole list. Keep the old list by including $PATH in the new value, and edit ~/.bashrc to fix it."
+
+[[feedback]]
+when = { type = "script", script = '''cd /lab && bash -ic 'type -P shipit' 2>/dev/null | grep -q shipit && cd /tmp && ! bash -ic 'type -P shipit' 2>/dev/null | grep -q shipit''' }
+says = "That only works when the shell starts in the lab's own folder. A relative folder in PATH depends on where you are, so use the full path, or $HOME."
+
+[[feedback]]
+when = { type = "script", script = '''cd /tmp && bash -ic 'command -v shipit' 2>/dev/null | grep -q . && ! bash -ic 'type -P shipit' 2>/dev/null | grep -q shipit''' }
+says = "That's an alias or a function, so it works when you type it, but scripts and other programs can't find it. Add the tool's folder to PATH instead."
+
+[[feedback]]
+when = { type = "script", script = '''grep -qs tools /lab/.bash_profile /lab/.profile && ! grep -qs tools /lab/.bashrc''' }
+says = "Only login shells read .bash_profile and .profile, so typing bash doesn't use them. Your own login might, but the check here uses a plain new shell. Use ~/.bashrc."
+
+[hints]
+steps = [
+  "When you type a name, the shell looks through the folders listed in PATH, in order. Setting PATH with export only lasts for this shell and what it starts.",
+  "New bash shells run ~/.bashrc when they start. Add a line there that puts ~/tools in front of the existing PATH.",
+  "echo 'export PATH=\"$HOME/tools:$PATH\"' >> ~/.bashrc, then type bash, shipit, and exit.",
+]
+
+[[solutions]]
+why = "Add the tool's own folder to PATH, for every new shell."
+run = ["echo 'export PATH=\"$HOME/tools:$PATH\"' >> ~/.bashrc"]
+
+[[solutions]]
+why = "Link the tool into a folder for your own programs, and put that one on PATH. New tools then need only a link."
+run = ["mkdir -p ~/.local/bin", "ln -s ~/tools/shipit ~/.local/bin/shipit", "echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.bashrc"]
+
+[[not_solutions]]
+why = "This replaces PATH, rather than adding to it."
+run = ["echo 'export PATH=\"$HOME/tools\"' >> ~/.bashrc"]
+expect_says = "can't find ls"
+
+[[not_solutions]]
+why = "A relative folder only works from one place."
+run = ["echo 'export PATH=\"tools:$PATH\"' >> ~/.bashrc"]
+expect_says = "relative folder"
+
+[[not_solutions]]
+why = "An alias isn't seen by scripts."
+run = ["echo 'alias shipit=$HOME/tools/shipit' >> ~/.bashrc"]
+expect_says = "alias or a function"
+
+[[not_solutions]]
+why = "A plain new shell doesn't read this file."
+run = ["echo 'export PATH=\"$HOME/tools:$PATH\"' >> ~/.bash_profile"]
+expect_says = "Only login shells"
+
+[explain]
+what_changed = "~/.bashrc now adds the folder to PATH, so each new bash shell can find shipit by name. The shell you're in only sees it after source ~/.bashrc."
+bites = "Folders earlier in PATH win, so a program in yours can hide a system one with the same name. Never put . or a folder others can write to at the front."

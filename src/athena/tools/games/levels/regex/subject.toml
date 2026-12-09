@@ -1,0 +1,9 @@
+title = "Regex and text tools"
+order = 30
+about = "Pick out and rewrite text with patterns, using grep, sed and awk."
+note = "Levels use the GNU versions of these tools. Some flags differ on BSD and macOS."
+
+[install]
+Fedora = "sudo dnf install grep sed gawk"
+Debian-or-Ubuntu = "sudo apt install grep sed gawk"
+Arch = "sudo pacman -S grep sed gawk"

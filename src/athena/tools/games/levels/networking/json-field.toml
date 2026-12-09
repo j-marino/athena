@@ -1,0 +1,91 @@
+format = 1
+id = "networking/json-field"
+revision = 1
+title = "Pull one value out of a JSON API"
+order = 20
+chapter = "http"
+backend = "netlab"
+needs = ["curl", "jq", "python3", "ip", "ss"]
+teaches = ["curl -s", "jq", "select"]
+goal = "Say the id of the one unhealthy instance, with game answer."
+brief = """
+The checkout service is running slowly, and one of its 40 instances is failing. Its API is at http://10.41.0.2:8000/v1/instances.
+The response is one long line of JSON, which is too much to read by eye. jq can pick out what you need.
+Answer like this: game answer i-1234
+"""
+
+[setup]
+script = '''
+bad=$((RANDOM % 40))
+{
+  printf '{"service":"checkout","region":"eu-west","instances":['
+  for n in $(seq 0 39); do
+    id=$(printf 'i-%02d%04x' "$n" "$RANDOM")
+    healthy=true
+    if [ "$n" = "$bad" ]; then
+      healthy=false
+      echo "$id" > "$ATHENA_SECRET/answer"
+    fi
+    [ "$n" = 0 ] || printf ','
+    printf '{"id":"%s","zone":"%s","healthy":%s,"load":%s}' "$id" "z$((n % 3))" "$healthy" "$((RANDOM % 100))"
+  done
+  printf ']}\n'
+} > api/instances.json
+'''
+boot = """
+lab_host api
+lab_wire laptop 10.41.0.1/24 api 10.41.0.2/24
+lab_service api api python3 /lab/api/server.py
+lab_wait_port api 8000
+"""
+
+[[setup.files]]
+path = "api/server.py"
+text = '''
+"""A small API with one address, which answers with a file."""
+import http.server
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        found = self.path == "/v1/instances"
+        body = open("/lab/api/instances.json", "rb").read() if found else b'{"error":"not found"}\n'
+        self.send_response(200 if found else 404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+http.server.ThreadingHTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
+'''
+
+[[checks]]
+type = "answer"
+
+[[feedback]]
+when = { type = "live.script", answer = true, script = '''jq -e --arg id "$1" '.instances[] | select(.id == $id and .healthy)' /lab/api/instances.json''' }
+says = "That instance exists, but it says it's healthy. You're looking for the one where healthy is false."
+
+[hints]
+steps = [
+  "Get the response into jq, then narrow it down: first to the list, then to the entries you want, then to one field.",
+  "In jq, .instances[] goes through the list, and select(...) keeps only entries where something is true. curl -s hides the progress bar, which would otherwise get in the way.",
+  "curl -s http://10.41.0.2:8000/v1/instances | jq -r '.instances[] | select(.healthy == false) | .id'",
+]
+
+[[solutions]]
+why = "Filter the list down to the unhealthy entry, and print only its id."
+run = [
+  "curl -s http://10.41.0.2:8000/v1/instances | jq -r '.instances[] | select(.healthy == false) | .id'",
+  '''game answer "$(curl -s http://10.41.0.2:8000/v1/instances | jq -r '.instances[] | select(.healthy == false) | .id')"''',
+]
+
+[[not_solutions]]
+why = "An id from the list, but from a healthy instance."
+run = ['''game answer "$(curl -s http://10.41.0.2:8000/v1/instances | jq -r '[.instances[] | select(.healthy)][0].id')"''']
+expect_says = "it says it's healthy"
+
+[explain]
+what_changed = "Nothing changed on the server. You turned one long line into a single value, in a form a script could use."
+bites = "jq prints strings with their quotes unless you use -r, and that breaks scripts in a way that's hard to spot. Also, a missing field gives null, not an error, so a typo in a field name looks like an empty result."

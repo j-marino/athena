@@ -1,0 +1,79 @@
+format = 1
+id = "linux/awkward-names"
+revision = 1
+title = "Delete files with awkward names safely"
+order = 80
+chapter = "finding"
+needs = ["find", "xargs"]
+teaches = ["find -print0", "xargs -0"]
+goal = "Every file ending in .bak under shared is gone, and every other file is still there."
+brief = """
+People have saved all sorts of names into the shared folder. Clear out the .bak files. The ordinary file
+called budget has to stay, and so does the file called note. You're in the shared folder.
+"""
+
+[setup]
+cwd = "shared"
+script = '''
+mkdir -p 'shared/2024 q1'
+cd shared
+for name in budget note report.bak.txt '2024 q1/summary.txt'; do
+  echo keep > "$name"
+done
+for name in plain.bak 'budget copy.bak' 'old report.bak' '2024 q1/budget copy.bak'; do
+  echo old > "$name"
+done
+echo old > $'note\nold.bak'
+'''
+
+[[checks]]
+type = "script"
+output = '''
+./2024 q1/summary.txt
+./budget
+./note
+./report.bak.txt
+'''
+script = '''cd /lab/shared && find . -type f | LC_ALL=C sort'''
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "file.absent", path = "shared/budget" }, { type = "file.absent", path = "shared/note" }] }
+says = "A file that had to stay is gone. xargs splits what it reads at spaces and line breaks, so ./budget copy.bak turned into ./budget and copy.bak. Use game reset, and separate names some other way."
+
+[[feedback]]
+when = { type = "script", script = '''[ -e $'/lab/shared/note\nold.bak' ]''' }
+unless = { type = "file.exists", path = "shared/plain.bak" }
+says = "One .bak file is left. Its name has a line break in it, which is allowed. Anything that splits names at line breaks misses it. A zero byte is the only separator a name can't contain."
+
+[[feedback]]
+when = { type = "file.absent", path = "shared/report.bak.txt" }
+says = "report.bak.txt is gone, but it doesn't end in .bak. Use game reset. Your pattern should be *.bak, with nothing after it."
+
+[hints]
+steps = [
+  "A list of names on separate lines goes wrong as soon as a name has a space or a line break in it. Names need a separator that can't be part of a name.",
+  "find -print0 ends each name with a zero byte, and xargs -0 reads that. find can also delete by itself with -delete, so no names get passed anywhere.",
+  "find . -type f -name '*.bak' -print0 | xargs -0 rm",
+]
+
+[[solutions]]
+why = "Send names with zero bytes between them, which works with any name."
+run = ["find . -type f -name '*.bak' -print0 | xargs -0 rm"]
+
+[[solutions]]
+why = "Let find delete them itself, so that nothing has to split the names."
+run = ["find . -type f -name '*.bak' -delete"]
+
+[[not_solutions]]
+why = "xargs splits at spaces, and deletes budget by mistake."
+run = ["find . -type f -name '*.bak' | xargs rm"]
+expect_says = "xargs splits"
+
+[[not_solutions]]
+why = "Reading line by line handles spaces, but not a line break in a name."
+run = ["find . -type f -name '*.bak' | while IFS= read -r f; do rm -- \"$f\"; done"]
+expect_says = "line break"
+
+[explain]
+what_changed = "All the .bak files are gone, including the one with a line break in its name. budget and note were never touched."
+bites = "Try find without the delete step first and read the list. With -delete, put it last: it acts at the point it appears, so an earlier -delete removes everything below that point."

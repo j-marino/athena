@@ -1,0 +1,86 @@
+format = 1
+id = "networking/bring-up-interface"
+revision = 1
+title = "Bring up a network interface"
+order = 70
+chapter = "routes"
+backend = "netlab"
+needs = ["ip", "ss", "curl", "python3"]
+teaches = ["ip link", "ip addr", "network masks"]
+goal = "curl http://10.45.0.2:8000/ works, with your laptop on the 10.45.0.0/24 network."
+brief = """
+Your laptop is plugged into the printer's network, and nothing can reach the printer at 10.45.0.2. Its cable is fine.
+Your side of the connection is switched off and has no address. Use any free address on that network, from 10.45.0.3 to 10.45.0.254.
+You have the power to change the network here, with no sudo. On a real machine it'd be sudo ip.
+"""
+
+[setup]
+boot = """
+lab_host printer
+lab_wire laptop 10.45.0.1/24 printer 10.45.0.2/24
+ip addr del 10.45.0.1/24 dev to-printer
+ip link set to-printer down
+lab_service printer printer python3 -m http.server 8000 --directory /lab/printer
+lab_wait_port printer 8000
+"""
+
+[[setup.files]]
+path = "printer/index.html"
+text = "<h1>Printer status: ready</h1>\n"
+
+[[checks]]
+type = "net.http"
+url = "http://10.45.0.2:8000/"
+status = 200
+contains = "Printer status"
+
+[[feedback]]
+when = { type = "live.script", script = '''ip -4 -o addr show dev to-printer | grep -q 'inet 10.45.0.2/' ''' }
+says = "That's the printer's own address, so your laptop now thinks it's talking to itself. Remove it with ip addr del and choose a free one."
+
+[[feedback]]
+when = { type = "live.script", script = '''ip -4 -o addr show dev to-printer | grep -q inet && ! ip link show dev to-printer | grep -q 'state UP' ''' }
+says = "The interface has an address now, but it's still switched off. Look for the word DOWN in ip link."
+
+[[feedback]]
+when = { type = "live.script", script = '''ip link show dev to-printer | grep -q 'state UP' && ! ip -4 -o addr show dev to-printer | grep -q inet''' }
+says = "The interface is switched on, but it has no address, so nothing can reply to it yet."
+
+[[feedback]]
+when = { type = "live.script", script = '''ip -4 -o addr show dev to-printer | grep -q inet && ! ip -4 route show 10.45.0.0/24 | grep -q to-printer''' }
+says = "The interface has an address, but your laptop doesn't think the printer is on that network. Check the address and the number after the slash: /24 says the first three numbers are the network."
+
+[hints]
+steps = [
+  "An interface needs two things before it can talk: to be switched on, and to have an address.",
+  "ip link lists the interfaces and shows which are DOWN. ip addr shows their addresses. Both can change things too: look at ip link set and ip addr add.",
+  "ip link set to-printer up, then ip addr add 10.45.0.5/24 dev to-printer",
+]
+
+[[solutions]]
+why = "Switch it on, then give it an address on the right network."
+run = ["ip link set to-printer up", "ip addr add 10.45.0.5/24 dev to-printer"]
+
+[[not_solutions]]
+why = "An address isn't enough while the interface is down."
+run = ["ip addr add 10.45.0.5/24 dev to-printer"]
+expect_says = "it's still switched off"
+
+[[not_solutions]]
+why = "Switched on with no address, it can't talk to anything."
+run = ["ip link set to-printer up"]
+expect_says = "it has no address"
+
+[[not_solutions]]
+why = "Taking the printer's address means your laptop answers itself."
+run = ["ip link set to-printer up", "ip addr add 10.45.0.2/24 dev to-printer"]
+expect_says = "the printer's own address"
+
+[[not_solutions]]
+why = "/32 means a network of one, so the printer isn't on it."
+run = ["ip link set to-printer up", "ip addr add 10.45.0.5/32 dev to-printer"]
+expect_says = "the number after the slash"
+
+[explain]
+what_changed = "to-printer is up, with an address on the printer's network. Adding the address also made a route, so your laptop knows the whole of 10.45.0.0/24 is out that way."
+bites = "Changes made with ip are gone after a reboot. To keep them, use what manages the machine's network, like nmcli on Fedora or netplan on Ubuntu servers."

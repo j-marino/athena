@@ -1,0 +1,88 @@
+format = 1
+id = "linux/two-links"
+revision = 1
+title = "Repoint a symlink, and keep a file with a hard link"
+order = 40
+chapter = "files"
+needs = ["ln", "readlink"]
+teaches = ["ln -s", "ln -n", "hard links"]
+goal = "current is a symlink to releases/v1.5, and archive/audit.log is a hard link to logs/audit.log."
+brief = """
+You're in the app folder. Version 1.5 is ready, but current still points at v1.4. Tonight a cleanup job
+will delete logs/audit.log, and that data must stay on the disk under a second name, archive/audit.log.
+There's no space for a copy, and that second name must still work once the first one is gone.
+"""
+
+[setup]
+cwd = "app"
+script = '''
+mkdir -p app/releases/v1.4 app/releases/v1.5 app/logs app/archive
+echo 'version 1.4' > app/releases/v1.4/version.txt
+echo 'version 1.5' > app/releases/v1.5/version.txt
+echo 'user=sam action=login' > app/logs/audit.log
+ln -s releases/v1.4 app/current
+'''
+
+[[checks]]
+type = "script"
+script = '''[ -L /lab/app/current ] && [ "$(readlink -f /lab/app/current)" = /lab/app/releases/v1.5 ]'''
+
+[[checks]]
+type = "file.absent"
+path = "app/releases/v1.4/v1.5"
+
+[[checks]]
+type = "file.same"
+path = "app/logs/audit.log"
+other = "app/archive/audit.log"
+
+[[feedback]]
+when = { type = "file.is_symlink", path = "app/releases/v1.4/v1.5" }
+says = "The new link went inside v1.4, as releases/v1.4/v1.5. ln followed current, because it points at a folder. Remove that stray link, then look at what -n does in ln."
+
+[[feedback]]
+when = { type = "file.is_symlink", path = "app/archive/audit.log" }
+says = "archive/audit.log is a symlink, which only stores a path. Delete logs/audit.log and it would point at nothing. ln without -s makes a real second name for the same data."
+
+[[feedback]]
+when = { type = "file.absent", path = "app/logs/audit.log" }
+says = "logs/audit.log is gone already. The cleanup job does that tonight. Use game reset, and make the second name while both can exist."
+
+[[feedback]]
+when = { type = "file.exists", path = "app/archive/audit.log" }
+unless = { type = "file.same", path = "app/logs/audit.log", other = "app/archive/audit.log" }
+says = "archive/audit.log is a separate copy. ls -i shows a different inode number for each, and a hard link has the same number. Remove it and use ln."
+
+[hints]
+steps = [
+  "A symlink stores a path to something. A hard link is a second name for the same data, and the data stays until every name is gone.",
+  "Both use ln: -s for a symlink, nothing extra for a hard link. Replacing a link that points at a folder also needs -f and -n.",
+  "ln -sfn releases/v1.5 current, then ln logs/audit.log archive/audit.log",
+]
+
+[[solutions]]
+why = "Replace the symlink in one step, then add a second name for the data."
+run = ["ln -sfn releases/v1.5 current", "ln logs/audit.log archive/audit.log", "ls -li logs archive"]
+
+[[solutions]]
+why = "Remove the old symlink first. That only removes the link, and v1.4 stays."
+run = ["rm current", "ln -s releases/v1.5 current", "ln logs/audit.log archive/audit.log"]
+
+[[not_solutions]]
+why = "current points at a folder, so ln follows it and puts the new link inside."
+run = ["ln -sf releases/v1.5 current", "ln logs/audit.log archive/audit.log"]
+expect_says = "went inside v1.4"
+
+[[not_solutions]]
+why = "A symlink breaks as soon as the original name is deleted."
+run = ["ln -sfn releases/v1.5 current", "ln -s ../logs/audit.log archive/audit.log"]
+expect_says = "only stores a path"
+
+[[not_solutions]]
+why = "A copy uses up space, and it's no longer the same file."
+run = ["ln -sfn releases/v1.5 current", "cp logs/audit.log archive/audit.log"]
+expect_says = "separate copy"
+
+[explain]
+what_changed = "current now leads to v1.5. audit.log has two names for one lot of data, so deleting either name leaves the data in place under the other."
+bites = "Hard links can't cross to another filesystem or point at a folder. And sed -i writes a new file, so it splits a hard link in two."

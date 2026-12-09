@@ -1,0 +1,77 @@
+format = 1
+id = "linux/share-report"
+revision = 1
+title = "Share a report with your team only"
+order = 30
+chapter = "files"
+needs = ["chmod"]
+teaches = ["numeric permissions", "x on folders"]
+goal = "reports/q3-pay.csv has mode 640 and the reports folder has mode 750."
+brief = """
+The pay report is open to everyone on the machine. You should be able to change it, your group should
+be able to read it, and nobody else should get in at all. This lab has only one real user, so you can't
+try it as a teammate, but the modes are real ones and ls -l shows them.
+"""
+
+[setup]
+script = '''
+mkdir reports
+echo 'name,pay' > reports/q3-pay.csv
+chmod 666 reports/q3-pay.csv
+chmod 777 reports
+'''
+
+[[checks]]
+type = "file.mode"
+path = "reports/q3-pay.csv"
+mode = "640"
+
+[[checks]]
+type = "file.mode"
+path = "reports"
+mode = "750"
+
+[[feedback]]
+when = { type = "file.mode", path = "reports", mode = "640" }
+says = "The folder has no x now. On a folder, x means being allowed to go inside, so even you are locked out of what's in it. Folders that you read need x as well as r."
+
+[[feedback]]
+when = { type = "file.mode", path = "reports/q3-pay.csv", mode = "644" }
+says = "The last digit is what everyone else gets. A 4 there means they can still read the report."
+
+[[feedback]]
+when = { type = "file.mode", path = "reports", mode = "755" }
+says = "With 755, everyone else can still go into the folder and list it. The last digit should be 0."
+
+[[feedback]]
+when = { type = "file.mode", path = "reports/q3-pay.csv", mode = "750" }
+says = "That x means the report could be run as a program. A CSV file only needs read and write."
+
+[hints]
+steps = [
+  "Each digit covers one set of people: you, your group, then everyone else. Add up read = 4, write = 2 and execute = 1.",
+  "chmod takes the three digits and a name. A file and a folder need different digits here, so run it twice.",
+  "chmod 640 reports/q3-pay.csv, then chmod 750 reports",
+]
+
+[[solutions]]
+why = "Set each one with digits."
+run = ["chmod 640 reports/q3-pay.csv", "chmod 750 reports", "ls -ld reports reports/q3-pay.csv"]
+
+[[solutions]]
+why = "The same result with letters, saying what each set of people gets."
+run = ["chmod u=rw,g=r,o= reports/q3-pay.csv", "chmod u=rwx,g=rx,o= reports"]
+
+[[not_solutions]]
+why = "-R gives the folder the file's mode, so it loses x."
+run = ["chmod -R 640 reports"]
+expect_says = "The folder has no x"
+
+[[not_solutions]]
+why = "This still lets everyone read the report."
+run = ["chmod 644 reports/q3-pay.csv", "chmod 750 reports"]
+expect_says = "they can still read"
+
+[explain]
+what_changed = "You can read and change the report, your group can read it, and others have no access. The folder has the same limits, plus x so that you and your group can go inside."
+bites = "Permissions only help if the file's group is the right one. Here there's just one user, but on a real machine check the group shown by ls -l."

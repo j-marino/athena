@@ -1,0 +1,100 @@
+format = 1
+id = "linux/stop-cpu-hog"
+revision = 1
+title = "Stop the program eating the CPU"
+order = 50
+chapter = "processes"
+backend = "netlab"
+needs = ["ps", "pgrep", "pkill", "top"]
+teaches = ["ps", "top", "kill", "pkill"]
+goal = "The one program using up the CPU is stopped, and the other programs are still running."
+brief = """
+This machine has gone slow, and its fan won't stop. Three programs you know about are running here, and two of them do real work when asked.
+Find which one is using the CPU, and stop only that one. Don't guess by name.
+"""
+
+[setup]
+script = '''
+chmod +x bin/report-builder bin/queue-worker bin/log-shipper
+'''
+boot = """
+lab_service laptop hog bin/report-builder
+lab_service laptop worker bin/queue-worker
+lab_service laptop shipper bin/log-shipper
+until pgrep -x report-builder >/dev/null && pgrep -x queue-worker >/dev/null && pgrep -x log-shipper >/dev/null; do
+  sleep 0.05
+done
+"""
+
+[[setup.files]]
+path = "bin/report-builder"
+text = """#!/bin/bash
+# It lost track of what it was doing, a long time ago.
+while :; do :; done
+"""
+
+[[setup.files]]
+path = "bin/queue-worker"
+text = """#!/bin/bash
+# Waits for work.
+while :; do sleep 5; done
+"""
+
+[[setup.files]]
+path = "bin/log-shipper"
+text = """#!/bin/bash
+# Waits for logs to send.
+while :; do sleep 5; done
+"""
+
+[[checks]]
+type = "not"
+check = { type = "process.running", name = "report-builder" }
+
+[[checks]]
+type = "process.running"
+name = "queue-worker"
+
+[[checks]]
+type = "process.running"
+name = "log-shipper"
+
+[[feedback]]
+when = { type = "not", check = { type = "process.running", name = "queue-worker" } }
+says = "queue-worker is stopped, and it was hardly using any CPU. Run game reset to bring it back, and sort by CPU before you choose."
+
+[[feedback]]
+when = { type = "not", check = { type = "process.running", name = "log-shipper" } }
+says = "log-shipper is stopped, and it was hardly using any CPU. Run game reset to bring it back, and sort by CPU before you choose."
+
+[hints]
+steps = [
+  "Don't go by the name. Ask the system how much CPU each program is using.",
+  "top shows the busiest programs first, and q quits it. ps can do the same with --sort. Once you know the name or process number, kill or pkill stops it.",
+  "ps -eo pid,comm,%cpu --sort=-%cpu | head, then kill with the process number from the top line, or pkill -x with its name.",
+]
+
+[[solutions]]
+why = "See who's busy, then stop that program by its exact name."
+run = [
+  "ps -eo pid,comm,%cpu --sort=-%cpu | head",
+  "pkill -x report-builder",
+]
+
+[[solutions]]
+why = "Take the process number straight from the sorted list."
+run = ['''kill "$(ps -eo pid,comm,%cpu --sort=-%cpu | awk 'NR == 2 { print $1 }')"''']
+
+[[not_solutions]]
+why = "This one is idle. Its name sounds busy, but that's no evidence."
+run = ["pkill -x queue-worker"]
+expect_says = "queue-worker is stopped"
+
+[[not_solutions]]
+why = "This one is idle too."
+run = ["pkill -x log-shipper"]
+expect_says = "log-shipper is stopped"
+
+[explain]
+what_changed = "report-builder is gone, so the CPU is free again. The other two are still running and never noticed."
+bites = "kill asks a program to stop, and a stuck one can ignore that. Then kill -9 forces it, with no chance to save anything. And anything run by a service manager may simply start again, so use systemctl stop for those."

@@ -1,0 +1,126 @@
+format = 1
+id = "git/pick-one-fix"
+revision = 1
+title = "Take one fix from another branch"
+order = 120
+chapter = "branches"
+needs = ["git"]
+teaches = ["cherry-pick"]
+goal = "release should get the commit 'Fix rounding in totals' and nothing else from develop."
+brief = """
+Customers on the release branch are being charged a penny too much. The fix is already on develop, but
+it sits between two new features that aren't ready to ship. You're on release. The folder is called
+shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+echo 'round down' > totals.txt
+git add totals.txt
+git commit -qm 'Add totals'
+git branch release
+git switch -qc develop
+echo 'points' > points.txt
+git add points.txt
+git commit -qm 'Add loyalty points'
+echo 'round to nearest' > totals.txt
+git commit -qam 'Fix rounding in totals'
+echo 'cards' > cards.txt
+git add cards.txt
+git commit -qm 'Add gift cards'
+git switch -q release
+"""
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "release"
+subject = "Fix rounding in totals"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/release"
+count = 2
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/release"
+path = "totals.txt"
+contains = "round to nearest"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/release"
+path = "points.txt"
+exists = false
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/release"
+path = "cards.txt"
+exists = false
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "develop"
+subject = "Add gift cards"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/develop"
+count = 4
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "git.file_at", repo = "shop", ref = "refs/heads/release", path = "points.txt", exists = true }, { type = "git.file_at", repo = "shop", ref = "refs/heads/release", path = "cards.txt", exists = true }] }
+says = "release now has a feature that isn't ready. Only the one fix should come across. git reflog shows where release was before."
+
+[[feedback]]
+when = { type = "not", check = { type = "git.branch_top_subject", repo = "shop", branch = "develop", subject = "Add gift cards" } }
+says = "develop has changed, and it should be left as it was. You may have made the change while on develop: git branch shows which branch you're on."
+
+[hints]
+steps = [
+  "You don't want a whole branch, only the change made by one commit, copied to where you are now.",
+  "git log --oneline develop finds the commit. git cherry-pick copies a commit onto your current branch.",
+  "git cherry-pick develop~1",
+]
+
+[[solutions]]
+why = "Copy that one commit's change onto release."
+run = ["git cherry-pick develop~1"]
+
+[[solutions]]
+why = "The same thing by hand: turn the commit into a patch, apply it, and commit it."
+run = [
+  "git show develop~1 | git apply",
+  "git add totals.txt",
+  "git commit -m 'Fix rounding in totals'",
+]
+
+[[not_solutions]]
+why = "A merge brings in everything on develop."
+run = ["git merge --no-edit develop"]
+expect_says = "a feature that isn't ready"
+
+[[not_solutions]]
+why = "The tip of develop is the gift cards, not the fix."
+run = ["git cherry-pick develop"]
+expect_says = "a feature that isn't ready"
+
+[explain]
+what_changed = "release has a new commit with the same change and message as the fix. develop didn't change. The two commits have different hashes."
+bites = "Git now has the same change twice under different hashes. A later merge usually copes, but if that code has changed since, you can get a conflict."

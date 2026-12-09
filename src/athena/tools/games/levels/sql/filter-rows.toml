@@ -1,0 +1,63 @@
+format = 1
+id = "sql/filter-rows"
+revision = 1
+title = "Count the rows that matter"
+order = 10
+chapter = "reading"
+needs = ["python3"]
+teaches = ["SELECT", "WHERE", "COUNT"]
+goal = "Say how many orders are unpaid and for more than 100, with: game answer NUMBER"
+brief = """
+Accounts wants to chase large unpaid orders. shop.db has a table called orders, with the columns id, customer,
+status and amount. An order for exactly 100 doesn't count. Ask with: python3 -m sqlite3 shop.db "SELECT ..."
+That runs one statement, and a count of 12 shows as (12,). sqlite3 shop.db works the same if you have it.
+python3 -m sqlite3 shop.db with no statement opens a prompt. The database is in the folder shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import random, sqlite3, sys
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, status TEXT, amount INTEGER)")
+names = ["Ana", "Bram", "Chen", "Dita", "Emeka", "Farah", "Goran", "Hana"]
+rows = []
+for _ in range(random.randint(240, 320)):
+    rows.append((random.choice(names), random.choice(["paid", "unpaid", "refunded"]), random.randint(5, 400)))
+rows += [("Ana", "unpaid", 100), ("Bram", "unpaid", 100), ("Chen", "unpaid", 50), ("Dita", "paid", 300)]
+rows += [("Hana", "unpaid", 101)]
+random.shuffle(rows)
+db.executemany("INSERT INTO orders (customer, status, amount) VALUES (?, ?, ?)", rows)
+db.commit()
+answer = sum(1 for _, status, amount in rows if status == "unpaid" and amount > 100)
+open(sys.argv[1], "w").write(str(answer))
+' "$ATHENA_SECRET/answer"
+'''
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "SELECT COUNT(*) FROM orders gives the number of rows. WHERE keeps only the rows you want before they are counted.",
+  "Text goes in single quotes, and AND joins two conditions. Wrap the statement in double quotes so the shell leaves it alone.",
+  "python3 -m sqlite3 shop.db \"SELECT COUNT(*) FROM orders WHERE status = 'unpaid' AND amount > 100\", and then game answer with that number.",
+]
+
+[[solutions]]
+why = "Let the database count, and pass only the number on."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM orders WHERE status = 'unpaid' AND amount > 100" | tr -d '(),')"''']
+
+[[not_solutions]]
+why = "That counts every unpaid order, including the small ones."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM orders WHERE status = 'unpaid'" | tr -d '(),')"''']
+
+[[not_solutions]]
+why = ">= also counts the orders for exactly 100."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM orders WHERE status = 'unpaid' AND amount >= 100" | tr -d '(),')"''']
+
+[explain]
+what_changed = "Nothing in the database changed. A SELECT only reads."
+bites = "Comparing text is exact here, so 'Unpaid' with a capital isn't 'unpaid'. Look at the values first: SELECT DISTINCT status FROM orders."

@@ -1,0 +1,165 @@
+format = 1
+id = "git/second-folder"
+revision = 1
+title = "Fix something in a second folder"
+order = 130
+chapter = "branches"
+needs = ["git"]
+teaches = ["worktree"]
+goal = "main gets a commit 'Fix closing time' with 'Closes at 6' in hours.txt. The shop folder stays exactly as it is, and any extra folder is removed afterwards."
+brief = """
+The shop folder is on feature/redesign in the middle of a careful job: layout.txt is staged, style.txt
+is changed but not staged, and draft.txt is new. You've sorted those on purpose and you don't want to
+disturb them. But hours.txt on main needs fixing now. Git can check out a second branch in another folder.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+echo 'Closes at 5' > hours.txt
+echo 'one column' > layout.txt
+echo 'plain' > style.txt
+git add .
+git commit -qm 'Add first version'
+git switch -qc feature/redesign
+echo 'two columns' > layout.txt
+git commit -qam 'Start the redesign'
+echo 'three columns' > layout.txt
+git add layout.txt
+echo 'bold' > style.txt
+echo 'ideas' > draft.txt
+"""
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Fix closing time"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/main"
+path = "hours.txt"
+contains = "Closes at 6"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/main"
+path = "layout.txt"
+contains = "one column"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "feature/redesign"
+subject = "Start the redesign"
+
+[[checks]]
+type = "git.current_branch"
+repo = "shop"
+branch = "feature/redesign"
+
+[[checks]]
+type = "git.path_status"
+repo = "shop"
+path = "layout.txt"
+status = "M "
+
+[[checks]]
+type = "git.path_status"
+repo = "shop"
+path = "style.txt"
+status = " M"
+
+[[checks]]
+type = "git.path_status"
+repo = "shop"
+path = "draft.txt"
+status = "??"
+
+[[checks]]
+type = "git.stash_count"
+repo = "shop"
+count = 0
+
+[[checks]]
+type = "script"
+script = '[ "$(git -C /lab/shop worktree list --porcelain | grep -c ^worktree)" = 1 ]'
+
+[[feedback]]
+when = { type = "git.in_history", repo = "shop", ref = "refs/heads/feature/redesign", subject = "Fix closing time" }
+says = "The fix went onto feature/redesign. It needs to be on main, and the redesign branch should stay as it was."
+
+[[feedback]]
+when = { type = "not", check = { type = "script", script = '[ "$(git -C /lab/shop worktree list --porcelain | grep -c ^worktree)" = 1 ]' } }
+unless = { type = "not", check = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Fix closing time" } }
+says = "The fix is on main. Git still lists the second folder, though, so finish by removing it with git worktree remove."
+
+[[feedback]]
+when = { type = "git.path_status", repo = "shop", path = "layout.txt", status = " M" }
+says = "layout.txt isn't staged any more, and you had staged it on purpose. git add layout.txt puts that back. If you used the stash, plain pop forgets staging, and pop --index keeps it."
+
+[hints]
+steps = [
+  "One folder can only have one branch checked out. But one repository can have several folders.",
+  "git worktree add makes a second folder for a branch, sharing the same history. Commit there, and shop isn't touched.",
+  "git worktree add ../fix main, cd ../fix, change hours.txt, git commit -am 'Fix closing time', cd ../shop, git worktree remove ../fix",
+]
+
+[[solutions]]
+why = "Check out main in a second folder, fix it there, then remove the folder."
+run = [
+  "git worktree add ../fix main",
+  "cd ../fix",
+  "sed -i 's/Closes at 5/Closes at 6/' hours.txt",
+  "git commit -am 'Fix closing time'",
+  "cd ../shop",
+  "git worktree remove ../fix",
+]
+
+[[solutions]]
+why = "The stash can do it too, but only if it's told to keep what was staged, with --index and -u."
+run = [
+  "git stash push -u",
+  "git switch main",
+  "sed -i 's/Closes at 5/Closes at 6/' hours.txt",
+  "git commit -am 'Fix closing time'",
+  "git switch feature/redesign",
+  "git stash pop --index",
+]
+
+[[not_solutions]]
+why = "A commit here goes on the wrong branch, and takes your staged work with it."
+run = ["sed -i 's/Closes at 5/Closes at 6/' hours.txt", "git commit -am 'Fix closing time'"]
+expect_says = "went onto feature/redesign"
+
+[[not_solutions]]
+why = "The fix is right, but the extra folder is still there."
+run = [
+  "git worktree add ../fix main",
+  "cd ../fix",
+  "sed -i 's/Closes at 5/Closes at 6/' hours.txt",
+  "git commit -am 'Fix closing time'",
+]
+expect_says = "git worktree remove"
+
+[[not_solutions]]
+why = "Plain stash pop brings the work back but loses the staging."
+run = [
+  "git stash push -u",
+  "git switch main",
+  "sed -i 's/Closes at 5/Closes at 6/' hours.txt",
+  "git commit -am 'Fix closing time'",
+  "git switch feature/redesign",
+  "git stash pop",
+]
+expect_says = "plain pop forgets staging"
+
+[explain]
+what_changed = "main has the fix. The shop folder never changed branch, and what was staged is still staged. Both folders shared one set of history."
+bites = "A branch can only be checked out in one folder at a time. Deleting a second folder by hand leaves git's note of it behind until git worktree prune."

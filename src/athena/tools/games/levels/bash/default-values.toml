@@ -1,0 +1,130 @@
+format = 1
+id = "bash/default-values"
+revision = 1
+title = "Give settings a default value"
+order = 80
+chapter = "input"
+needs = ["bash"]
+teaches = ["parameter expansion", "environment variables"]
+goal = "show-settings.sh should use PORT and BACKUP_DIR if they have a value, or else 8080 and /var/backups/shop."
+brief = """
+Run by hand, this job works, because your shell sets PORT and BACKUP_DIR. Under the scheduler they aren't set,
+and set -u stops the script. Some servers set them to nothing at all, and that should count as not set too.
+Try: ./show-settings.sh, then PORT=9000 BACKUP_DIR=/srv ./show-settings.sh. The script is in the folder job.
+"""
+
+[setup]
+cwd = "job"
+script = '''
+chmod +x job/show-settings.sh
+'''
+
+[[setup.files]]
+path = "job/show-settings.sh"
+text = '''
+#!/bin/bash
+# Print the settings the backup job will use.
+set -u
+port=$PORT
+dir=$BACKUP_DIR
+echo "port=$port"
+echo "dir=$dir"
+'''
+
+[[checks]]
+type = "script"
+script = '''
+out=$(env -u PORT -u BACKUP_DIR bash /lab/job/show-settings.sh) || exit 1
+[ "$out" = "$(printf 'port=8080\ndir=/var/backups/shop')" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+out=$(PORT= BACKUP_DIR= bash /lab/job/show-settings.sh) || exit 1
+[ "$out" = "$(printf 'port=8080\ndir=/var/backups/shop')" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+out=$(PORT=9123 BACKUP_DIR=/mnt/other bash /lab/job/show-settings.sh) || exit 1
+[ "$out" = "$(printf 'port=9123\ndir=/mnt/other')" ]
+'''
+
+[[feedback]]
+says = "The defaults work when nothing is set, but your values are ignored. PORT=9123 should win over the default."
+when = { type = "script", script = '''
+out=$(env -u PORT -u BACKUP_DIR bash /lab/job/show-settings.sh) || exit 1
+[ "$out" = "$(printf 'port=8080\ndir=/var/backups/shop')" ] || exit 1
+[ "$(PORT=9123 BACKUP_DIR=/mnt/other bash /lab/job/show-settings.sh)" != "$(printf 'port=9123\ndir=/mnt/other')" ]
+''' }
+
+[[feedback]]
+says = "It works when a setting is missing, but a setting that's empty stays empty. There's a one-character difference between treating them alike and not."
+when = { type = "script", script = '''
+out=$(env -u PORT -u BACKUP_DIR bash /lab/job/show-settings.sh) || exit 1
+[ "$out" = "$(printf 'port=8080\ndir=/var/backups/shop')" ] || exit 1
+[ "$(PORT= BACKUP_DIR= bash /lab/job/show-settings.sh)" = "$(printf 'port=\ndir=')" ]
+''' }
+
+[hints]
+steps = [
+  "You don't need an if for this. The shell can fill in a default while it reads a variable.",
+  "${NAME:-other} gives the value of NAME, or other if NAME is unset or empty. It doesn't change NAME itself.",
+  "port=${PORT:-8080} and dir=${BACKUP_DIR:-/var/backups/shop}",
+]
+
+[[solutions]]
+why = "Fill in the default as the value is read."
+run = ['''
+cat > show-settings.sh <<'EOF'
+#!/bin/bash
+set -u
+port=${PORT:-8080}
+dir=${BACKUP_DIR:-/var/backups/shop}
+echo "port=$port"
+echo "dir=$dir"
+EOF
+''']
+
+[[solutions]]
+why = "${NAME:=value} sets the variable itself, so it has the default everywhere later on."
+run = ['''
+cat > show-settings.sh <<'EOF'
+#!/bin/bash
+set -u
+: "${PORT:=8080}" "${BACKUP_DIR:=/var/backups/shop}"
+echo "port=$PORT"
+echo "dir=$BACKUP_DIR"
+EOF
+''']
+
+[[not_solutions]]
+why = "Writing the values in stops people changing them."
+run = ['''
+cat > show-settings.sh <<'EOF'
+#!/bin/bash
+echo "port=8080"
+echo "dir=/var/backups/shop"
+EOF
+''']
+expect_says = "your values are ignored"
+
+[[not_solutions]]
+why = "Without the colon, the default is used only when the variable is unset."
+run = ['''
+cat > show-settings.sh <<'EOF'
+#!/bin/bash
+set -u
+port=${PORT-8080}
+dir=${BACKUP_DIR-/var/backups/shop}
+echo "port=$port"
+echo "dir=$dir"
+EOF
+''']
+expect_says = "a setting that's empty stays empty"
+
+[explain]
+what_changed = "The script uses a setting if it has a value, and a default if not, and set -u has nothing to stop for."
+bites = "A default can hide a mistake. If PORT is misspelled where it's set, the job quietly uses 8080. Where a wrong guess does harm, use ${BACKUP_DIR:?set BACKUP_DIR}, which stops with that message."

@@ -1,0 +1,114 @@
+format = 1
+id = "git/forgot-file"
+revision = 1
+title = "Add a forgotten file to the last commit"
+order = 30
+chapter = "basics"
+needs = ["git"]
+teaches = ["commit --amend"]
+goal = "The last commit, 'Add contact page', should include map.txt too. There should be no extra commit."
+brief = """
+You committed the contact page, and it tells people to look at map.txt. You forgot to add that file,
+so anyone who checks out your commit gets a broken page. Nothing has been pushed yet. The folder is
+called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+cd shop
+git init -q
+git add name.txt
+git commit -qm 'Add shop name'
+git add contact.txt
+git commit -qm 'Add contact page'
+"""
+
+[[setup.files]]
+path = "shop/name.txt"
+text = "The Corner Shop\n"
+
+[[setup.files]]
+path = "shop/contact.txt"
+text = "Call 555-0142. Directions are in map.txt.\n"
+
+[[setup.files]]
+path = "shop/map.txt"
+text = "Second left after the bridge.\n"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+count = 2
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Add contact page"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "main"
+path = "map.txt"
+contains = "Second left"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "main"
+path = "contact.txt"
+contains = "555-0142"
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "main", path = "map.txt", exists = true }
+unless = { type = "git.commit_count", repo = "shop", count = 2 }
+says = "map.txt is committed, but as an extra commit. The goal is one commit with both files in it."
+
+[[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "main", path = "map.txt", exists = true }
+unless = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Add contact page" }
+says = "The commit has map.txt now, but its message changed. It should still say 'Add contact page'."
+
+[[feedback]]
+when = { type = "git.path_status", repo = "shop", path = "map.txt", status = "A " }
+says = "map.txt is staged, but it's not in a commit yet. Now put it into the last commit, without making a new one."
+
+[[feedback]]
+when = { type = "file.absent", path = "shop/map.txt" }
+unless = { type = "git.file_at", repo = "shop", ref = "main", path = "map.txt", exists = true }
+says = "map.txt is gone from your folder. It was never committed, so git can't bring it back. Use game reset to start again."
+
+[hints]
+steps = [
+  "A commit can't change, but you can replace the last one with a new one that has more in it.",
+  "Stage the file as usual. Then look at the --amend option of git commit.",
+  "git add map.txt, then git commit --amend --no-edit",
+]
+
+[[solutions]]
+why = "Stage the file, then replace the last commit, keeping its message."
+run = ["git add map.txt", "git commit --amend --no-edit"]
+
+[[solutions]]
+why = "Undo the commit but keep its changes staged, then commit again with the same message."
+run = ["git add map.txt", "git reset --soft HEAD~1", "git commit -m 'Add contact page'"]
+
+[[not_solutions]]
+why = "A second commit fixes the files, but the commit before it stays broken."
+run = ["git add map.txt", "git commit -m 'Add missing map'"]
+expect_says = "extra commit"
+
+[[not_solutions]]
+why = "Staging alone doesn't change any commit."
+run = ["git add map.txt"]
+expect_says = "it's not in a commit yet"
+
+[explain]
+what_changed = "The old commit was replaced by a new one with the same message and both files. Its hash is different."
+bites = "Amending makes a new commit. If you already pushed the old one, others have it, and your histories no longer match."

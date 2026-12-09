@@ -1,0 +1,98 @@
+format = 1
+id = "security/verify-checksums"
+revision = 1
+title = "Spot the tampered download"
+order = 30
+chapter = "downloads"
+needs = ["sha256sum"]
+teaches = ["sha256sum", "checksums"]
+goal = "One of the three downloads doesn't match SHA256SUMS. Delete that file, and keep the others and SHA256SUMS."
+brief = """
+You downloaded three installers from a mirror, a copy of the project's site. The project publishes a list of checksums: a
+long number worked out from each file's contents, which changes if even one byte does. Sizes and dates look the same here.
+The files are in the folder called downloads.
+"""
+
+[setup]
+cwd = "downloads"
+script = '''
+mkdir downloads
+cd downloads
+for name in app-2.1.bin docs-2.1.bin tools-2.1.bin; do
+  head -c 3000 /dev/urandom | base64 > "$name"
+done
+sha256sum ./*.bin | sed 's|\./||' > SHA256SUMS
+cp SHA256SUMS "$ATHENA_SECRET/sums"
+bad=$(ls ./*.bin | sed 's|\./||' | shuf -n 1)
+echo "$bad" > "$ATHENA_SECRET/bad"
+ls ./*.bin | sed 's|\./||' | grep -vx "$bad" > "$ATHENA_SECRET/good"
+# ! is never in base64, so this always changes the byte, and keeps the size the same.
+printf '!' | dd of="$bad" bs=1 seek=100 conv=notrunc status=none
+touch -d '2026-01-15 10:00' ./*.bin
+'''
+
+[[checks]]
+type = "script"
+script = '''
+[ ! -e "/lab/downloads/$(cat /athena-secret/bad)" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+cd /lab/downloads || exit 1
+while read -r name; do [ -f "$name" ] || exit 1; done < /athena-secret/good
+'''
+
+[[checks]]
+type = "script"
+script = '''
+cmp -s /lab/downloads/SHA256SUMS /athena-secret/sums
+'''
+
+[[feedback]]
+says = "SHA256SUMS has changed. It's the record you check against, so making it fit the files proves nothing. Reset the level, and leave it alone."
+when = { type = "script", script = '''
+[ -e /lab/downloads/SHA256SUMS ] && ! cmp -s /lab/downloads/SHA256SUMS /athena-secret/sums
+''' }
+
+[[feedback]]
+says = "You deleted a file that matched its checksum, so it was fine. Reset the level, and let the tool tell you which one fails."
+when = { type = "script", script = '''
+cd /lab/downloads || exit 1
+while read -r name; do [ -f "$name" ] || exit 0; done < /athena-secret/good
+exit 1
+''' }
+
+[hints]
+steps = [
+  "Don't try to compare those long numbers by eye. The tool that makes checksums can also check them against a list.",
+  "Look at the -c option of sha256sum. It reads the list, works out each file's checksum again, and says OK or FAILED.",
+  "sha256sum -c SHA256SUMS shows which one says FAILED. Delete that one with rm.",
+]
+
+[[solutions]]
+why = "Let sha256sum check the list, and remove the file it reports."
+run = ['''sha256sum -c SHA256SUMS 2> /dev/null | grep FAILED | cut -d : -f 1 | xargs rm''']
+
+[[solutions]]
+why = "Work out each checksum yourself, and compare it with the list."
+run = ['''
+while read -r sum name; do
+  [ "$(sha256sum "$name" | cut -d ' ' -f 1)" = "$sum" ] || rm "$name"
+done < SHA256SUMS
+''']
+
+[[not_solutions]]
+why = "Rewriting the list makes everything pass, and proves nothing."
+run = ['''sha256sum *.bin > SHA256SUMS''']
+expect_says = "SHA256SUMS has changed"
+
+[[not_solutions]]
+why = "This deletes a file that was fine."
+run = ['''sha256sum -c SHA256SUMS 2> /dev/null | grep OK | head -n 1 | cut -d : -f 1 | xargs rm''']
+expect_says = "matched its checksum"
+
+[explain]
+what_changed = "The file that failed is gone, and the two that matched the list remain."
+bites = "A checksum only helps if you got the list from somewhere safer than the file. If someone controls both, they can change both. Signatures solve that, and they're the next level."

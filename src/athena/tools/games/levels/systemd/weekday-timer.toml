@@ -1,0 +1,225 @@
+format = 1
+id = "systemd/weekday-timer"
+revision = 1
+title = "Write a timer for weekdays only"
+order = 50
+chapter = "timers"
+needs = ["systemd-analyze", "systemctl"]
+teaches = ["OnCalendar=", "Persistent=", "systemd-analyze calendar", "timers.target"]
+goal = "invoices.timer has one OnCalendar line for 18:15 on Monday to Friday, catches up on missed runs, and belongs to timers.target."
+brief = """
+invoices.service sends the day's invoices, and it should do so at 18:15 on weekdays. This machine is
+sometimes off at that time, and then the run should happen when it next comes on. Write invoices.timer
+next to the service, in the folder called invoices. The timer never fires here: Athena reads the file.
+"""
+
+[setup]
+cwd = "invoices"
+script = """
+chmod +x invoices/send.sh
+"""
+
+[[setup.files]]
+path = "invoices/send.sh"
+text = "#!/bin/sh\necho 'This would send the invoices.'\n"
+
+[[setup.files]]
+path = "invoices/invoices.service"
+text = """
+[Unit]
+Description=Send the day's invoices
+
+[Service]
+Type=oneshot
+ExecStart=/lab/invoices/send.sh
+"""
+
+[[checks]]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/invoices/invoices.timer"]
+output = ""
+
+[[checks]]
+type = "script"
+script = '''
+f=/lab/invoices/invoices.timer
+n() { sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$f"; }
+v() { n | grep "^$1=" | tail -1 | cut -d= -f2-; }
+[ "$(n | grep -c '^OnCalendar=')" = 1 ] || exit 1
+c=$(systemd-analyze calendar "$(v OnCalendar)" 2>/dev/null | sed -n 's/^Normalized form: //p')
+[ "$c" = 'Mon..Fri *-*-* 18:15:00' ] || exit 1
+case "$(v Persistent)" in true|yes|on|1) ;; *) exit 1 ;; esac
+n | grep -Eq '^WantedBy=(.*[[:space:]])?timers\.target([[:space:]]|$)' || exit 1
+case "$(v Unit)" in ''|invoices.service) ;; *) exit 1 ;; esac
+'''
+
+[[feedback]]
+says = "A timer starts the service with its own name. Name it invoices.timer, or it would look for a service that doesn't exist. verify doesn't notice that."
+[feedback.when]
+type = "script"
+script = '''
+[ ! -e /lab/invoices/invoices.timer ] && ls /lab/invoices/*.timer >/dev/null 2>&1
+'''
+
+[[feedback]]
+says = "systemd can't read that as a time. Try your expression with systemd-analyze calendar until it shows what you mean."
+[feedback.when]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/invoices/invoices.timer"]
+contains = "Failed to parse calendar"
+exit = 1
+
+[[feedback]]
+says = "That time is right, but it also fires on Saturday and Sunday. Run systemd-analyze calendar on it and look at the Normalized form."
+[feedback.when]
+type = "script"
+script = '''
+c=$(sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/invoices/invoices.timer | grep '^OnCalendar=' | tail -1 | cut -d= -f2-)
+[ "$(systemd-analyze calendar "$c" 2>/dev/null | sed -n 's/^Normalized form: //p')" = '*-*-* 18:15:00' ]
+'''
+
+[[feedback]]
+says = "systemd reads this as a different time from 18:15 on weekdays. Run systemd-analyze calendar on your expression and look at the Normalized form. Keep to one OnCalendar line."
+[feedback.when]
+type = "file.exists"
+path = "invoices/invoices.timer"
+[feedback.unless]
+type = "script"
+script = '''
+f=/lab/invoices/invoices.timer
+n() { sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$f"; }
+[ "$(n | grep -c '^OnCalendar=')" = 1 ] || exit 1
+c=$(n | grep '^OnCalendar=' | cut -d= -f2-)
+[ "$(systemd-analyze calendar "$c" 2>/dev/null | sed -n 's/^Normalized form: //p')" = 'Mon..Fri *-*-* 18:15:00' ]
+'''
+
+[[feedback]]
+says = "The time is right, but a run missed while the machine is off would stay missed. man systemd.timer has the setting that catches up."
+[feedback.when]
+type = "file.exists"
+path = "invoices/invoices.timer"
+[feedback.unless]
+type = "script"
+script = '''
+p=$(sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/invoices/invoices.timer | grep '^Persistent=' | tail -1 | cut -d= -f2-)
+case "$p" in true|yes|on|1) exit 0 ;; *) exit 1 ;; esac
+'''
+
+[[feedback]]
+says = "Without WantedBy=timers.target in [Install], enabling this timer has nothing to set up, so it wouldn't begin waiting after a boot."
+[feedback.when]
+type = "cmd"
+argv = ["systemd-analyze", "verify", "/lab/invoices/invoices.timer"]
+output = ""
+[feedback.unless]
+type = "script"
+script = '''
+sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/invoices/invoices.timer | grep -Eq '^WantedBy=(.*[[:space:]])?timers\.target([[:space:]]|$)'
+'''
+
+[hints]
+steps = [
+  "A timer is its own unit file with a [Timer] section. It starts the service that has the same name, so the service needs no changes.",
+  "man systemd.timer covers OnCalendar= and Persistent=. Try an expression with systemd-analyze calendar 'Mon..Fri 18:15'. Timers are wanted by timers.target.",
+  "Write [Timer] with OnCalendar=Mon..Fri 18:15 and Persistent=true, and [Install] with WantedBy=timers.target. Then run systemd-analyze verify ./invoices.timer.",
+]
+
+[[solutions]]
+why = "Try the expression first, then write the timer."
+run = ["systemd-analyze calendar 'Mon..Fri 18:15'", '''
+cat > invoices.timer <<'END'
+[Unit]
+Description=Send the invoices on weekdays
+
+[Timer]
+OnCalendar=Mon..Fri 18:15
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+END
+''', "systemd-analyze verify ./invoices.timer"]
+
+[[solutions]]
+why = "A longer way to say the same time, and naming the service outright. Both normalise the same."
+run = ['''
+cat > invoices.timer <<'END'
+[Timer]
+OnCalendar=Mon,Tue,Wed,Thu,Fri *-*-* 18:15:00
+Persistent=yes
+Unit=invoices.service
+
+[Install]
+WantedBy=timers.target
+END
+''']
+
+[[not_solutions]]
+why = "With no day given, it runs every day."
+run = ['''
+cat > invoices.timer <<'END'
+[Timer]
+OnCalendar=18:15
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+END
+''']
+expect_says = "Saturday and Sunday"
+
+[[not_solutions]]
+why = "Plain words like weekdays aren't a calendar expression."
+run = ['''
+cat > invoices.timer <<'END'
+[Timer]
+OnCalendar=weekdays 18:15
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+END
+''']
+expect_says = "can't read that"
+
+[[not_solutions]]
+why = "Without Persistent, a run missed while the machine is off stays missed."
+run = ['''
+cat > invoices.timer <<'END'
+[Timer]
+OnCalendar=Mon..Fri 18:15
+
+[Install]
+WantedBy=timers.target
+END
+''']
+expect_says = "stay missed"
+
+[[not_solutions]]
+why = "A timer with no [Install] section can't be enabled."
+run = ['''
+cat > invoices.timer <<'END'
+[Timer]
+OnCalendar=Mon..Fri 18:15
+Persistent=true
+END
+''']
+expect_says = "WantedBy=timers.target"
+
+[[not_solutions]]
+why = "A different name would start a different service."
+run = ['''
+cat > invoice.timer <<'END'
+[Timer]
+OnCalendar=Mon..Fri 18:15
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+END
+''']
+expect_says = "with its own name"
+
+[explain]
+what_changed = "There's a new timer file saying when invoices.service should start. The service file is unchanged, and nothing was started or scheduled here."
+bites = "On a real machine, enable the timer, not the service. Times use the machine's own time zone unless you add one, so check the zone on a server before trusting 18:15."

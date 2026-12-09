@@ -1,0 +1,84 @@
+format = 1
+id = "regex/whole-word"
+revision = 1
+title = "Match a whole word, not part of one"
+order = 20
+chapter = "grep"
+needs = ["grep"]
+teaches = ["word boundaries", "grep -w"]
+goal = "port-lines.txt holds only the lines of settings.conf that use the word port by itself."
+brief = """
+The firewall team asked where this service's settings mention the port. A plain search in settings.conf
+also turns up report, export, portal and more. Save only the lines that use the word port by itself to
+port-lines.txt.
+"""
+
+[[setup.files]]
+path = "settings.conf"
+text = """
+# The port is set below
+port=8080
+report_dir=/var/reports
+export_format=csv
+portal_url=https://example.invalid/
+support_email=help@example.invalid
+admin port: 9090
+port_max=9999
+passport_check=off
+"""
+
+[[checks]]
+type = "file.equals"
+path = "port-lines.txt"
+text = """
+# The port is set below
+port=8080
+admin port: 9090
+"""
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "file.contains", path = "port-lines.txt", text = "report" }, { type = "file.contains", path = "port-lines.txt", text = "export" }] }
+says = "port-lines.txt has words like report and export in it, which only contain port. Make the search match the whole word."
+
+[[feedback]]
+when = { type = "file.contains", path = "port-lines.txt", text = "port_max" }
+says = "port_max is a different setting. To grep, the underscore is part of a word, so -w or \\b would skip it. Your pattern allowed it some other way."
+
+[[feedback]]
+when = { type = "file.exists", path = "port-lines.txt" }
+unless = { type = "file.contains", path = "port-lines.txt", text = "admin port" }
+says = "The line 'admin port: 9090' is missing. The word doesn't have to come first on the line."
+
+[hints]
+steps = [
+  "The letters p-o-r-t appear inside plenty of other words. You want them only where the characters on each side aren't part of a word.",
+  "grep -w matches whole words only. In a pattern, \\b marks the edge of a word.",
+  "grep -w port settings.conf > port-lines.txt",
+]
+
+[[solutions]]
+why = "Ask grep for whole words."
+run = ["grep -w port settings.conf > port-lines.txt"]
+
+[[solutions]]
+why = "Mark both edges of the word in the pattern itself."
+run = ["grep '\\bport\\b' settings.conf > port-lines.txt"]
+
+[[not_solutions]]
+why = "A plain search also matches report, export and support."
+run = ["grep port settings.conf > port-lines.txt"]
+expect_says = "only contain port"
+
+[[not_solutions]]
+why = "This edge only covers the start of the word, so it lets in portal and port_max."
+run = ["grep '\\bport' settings.conf > port-lines.txt"]
+expect_says = "port_max is a different setting"
+
+[[not_solutions]]
+why = "Only the start of a line isn't enough: the word can be later on."
+run = ["grep -E '^port\\b' settings.conf > port-lines.txt"]
+expect_says = "doesn't have to come first"
+
+[explain]
+what_changed = "port-lines.txt has the three lines that use the word by itself. settings.conf is the same as before."
+bites = "To grep, a word is letters, digits and underscores, so a hyphen counts as an edge. grep -w port also matches port-forward."

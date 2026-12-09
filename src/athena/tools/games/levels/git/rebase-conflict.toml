@@ -1,0 +1,159 @@
+format = 1
+id = "git/rebase-conflict"
+revision = 1
+title = "Finish a rebase that stopped at a conflict"
+order = 210
+chapter = "history"
+needs = ["git"]
+teaches = ["rebase --continue"]
+goal = "Finish the rebase of feature/saturday onto main. hours.txt should have both 'Mon to Fri 9 to 6' and 'Sat 10 to 2'."
+brief = """
+You ran git rebase main, and it stopped partway through, because main changed the same part of hours.txt
+as your commit. Main's closing time of 6 is right, and so is your new Saturday line. Keep both. When
+you continue, git may open the editor for the message, which is nano here: Ctrl+X closes it. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+echo 'Mon to Fri 9 to 5' > hours.txt
+git add hours.txt
+git commit -qm 'Add opening hours'
+git switch -qc feature/saturday
+echo 'Closed on Sundays' > sunday.txt
+git add sunday.txt
+git commit -qm 'Add Sunday note'
+printf 'Mon to Fri 9 to 5\\nSat 10 to 2\\n' > hours.txt
+git commit -qam 'Add Saturday hours'
+git switch -q main
+echo 'Mon to Fri 9 to 6' > hours.txt
+git commit -qam 'Close an hour later'
+git switch -q feature/saturday
+git rebase main > /dev/null 2>&1 || true
+"""
+
+[[checks]]
+type = "file.absent"
+path = "shop/.git/rebase-merge"
+
+[[checks]]
+type = "git.current_branch"
+repo = "shop"
+branch = "feature/saturday"
+
+[[checks]]
+type = "git.is_ancestor"
+repo = "shop"
+ancestor = "refs/heads/main"
+of = "refs/heads/feature/saturday"
+
+[[checks]]
+type = "git.merge_count"
+repo = "shop"
+ref = "refs/heads/feature/saturday"
+count = 0
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "feature/saturday"
+subject = "Add Saturday hours"
+
+[[checks]]
+type = "git.in_history"
+repo = "shop"
+ref = "refs/heads/feature/saturday"
+subject = "Add Sunday note"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/feature/saturday"
+path = "hours.txt"
+contains = "Mon to Fri 9 to 6"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/feature/saturday"
+path = "hours.txt"
+contains = "Sat 10 to 2"
+
+[[checks]]
+type = "not"
+check = { type = "git.file_at", repo = "shop", ref = "refs/heads/feature/saturday", path = "hours.txt", contains = "9 to 5" }
+
+[[checks]]
+type = "not"
+check = { type = "git.file_at", repo = "shop", ref = "refs/heads/feature/saturday", path = "hours.txt", contains = "<<<<<<<" }
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "refs/heads/feature/saturday", path = "hours.txt", contains = "<<<<<<<" }
+says = "A commit now has the conflict markers in it. The lines with <<<<<<<, ======= and >>>>>>> should be removed before you continue. Use game reset to try again."
+
+[[feedback]]
+when = { type = "file.absent", path = "shop/.git/rebase-merge" }
+unless = { type = "git.is_ancestor", repo = "shop", ancestor = "refs/heads/main", of = "refs/heads/feature/saturday" }
+says = "The rebase has been called off, so your branch is back on the old main. Run git rebase main to start again, and fix the conflict this time."
+
+[[feedback]]
+when = { type = "file.absent", path = "shop/.git/rebase-merge" }
+unless = { type = "git.in_history", repo = "shop", ref = "refs/heads/feature/saturday", subject = "Add Saturday hours" }
+says = "The rebase finished, but 'Add Saturday hours' isn't on the branch. Skipping drops a commit. git reflog shows the old branch, or use game reset."
+
+[[feedback]]
+when = { type = "file.absent", path = "shop/.git/rebase-merge" }
+unless = { type = "git.file_at", repo = "shop", ref = "refs/heads/feature/saturday", path = "hours.txt", contains = "Mon to Fri 9 to 6" }
+says = "The rebase finished, but hours.txt lost main's closing time. It should say 9 to 6. Fix the file, and git commit --amend puts that into the last commit."
+
+[hints]
+steps = [
+  "A rebase replays commits one at a time. It's paused on the one that clashes, and waits for you to fix the file and carry on.",
+  "git status says what's happening. Edit hours.txt so it reads the way it should, and remove the marker lines. Then stage it, which tells git it's fixed.",
+  "Make hours.txt say 'Mon to Fri 9 to 6' and 'Sat 10 to 2', then git add hours.txt and git rebase --continue",
+]
+
+[[solutions]]
+why = "Write the file as it should read, stage it, and carry on. Here GIT_EDITOR=true keeps the message without opening an editor."
+run = [
+  "printf 'Mon to Fri 9 to 6\\nSat 10 to 2\\n' > hours.txt",
+  "git add hours.txt",
+  "export GIT_EDITOR=true",
+  "git rebase --continue",
+]
+
+[[not_solutions]]
+why = "abort is a safe way out, but it leaves your branch on the old main."
+run = ["git rebase --abort"]
+expect_says = "called off"
+
+[[not_solutions]]
+why = "Staging the file as it stands commits the markers."
+run = ["git add hours.txt", "export GIT_EDITOR=true", "git rebase --continue"]
+expect_says = "conflict markers"
+
+[[not_solutions]]
+why = "skip throws your commit away."
+run = ["git rebase --skip"]
+expect_says = "Skipping drops a commit"
+
+[[not_solutions]]
+why = "Only your side of the conflict: this brings back the old closing time."
+run = [
+  "printf 'Mon to Fri 9 to 5\\nSat 10 to 2\\n' > hours.txt",
+  "git add hours.txt",
+  "export GIT_EDITOR=true",
+  "git rebase --continue",
+]
+expect_says = "lost main's closing time"
+
+[explain]
+what_changed = "Both commits are on top of main now, and the second holds the file as you wrote it. The rebase is over."
+bites = "In a rebase, the words ours and theirs swap round: ours is the branch you're moving onto. So read the file, and don't guess with --ours or --theirs."
