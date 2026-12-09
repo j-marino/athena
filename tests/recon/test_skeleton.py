@@ -14,29 +14,19 @@ from athena.domains.recon.sections import DEFAULT, SECTIONS
 from athena.safety import probe
 
 runner = CliRunner()
-# Sections that are built, and tested in their own files. Add yours here when it's built.
-BUILT = {"hardware", "radio", "public"}
+# Every section of athena recon is built, and tested in its own file. Only the found-stick
+# commands are still stubs, until R2.
+BUILT = {"hardware", "connections", "radio", "public"}
 
 
-@pytest.mark.parametrize(
-    ("arguments", "sections"),
-    [
-        ([], DEFAULT),
-        (["connections"], ("connections",)),
-    ],
-)
-def test_each_section_says_it_was_not_checked(arguments, sections):
-    result = runner.invoke(build_app(discover()), ["recon", *arguments, "--json"])
+def test_no_built_section_still_says_it_is_not_built():
+    result = runner.invoke(build_app(discover()), ["recon", "--json"])
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["schema"] == SCHEMA and data["command"]["tool"] == "recon"
-    assert data["status"] == "partial"
-    stubs = sorted(f"recon.{n}" for n in sections if n not in BUILT)
-    checks = [check for check in data["checks"] if check["id"] in stubs]
-    assert [check["id"] for check in checks] == stubs
-    assert {check["status"] for check in checks} == {"skipped"}
-    if not set(sections) & set(BUILT):
-        assert data["findings"] == []
+    assert set(DEFAULT) <= BUILT
+    # A stub's check is named recon.<section>, with nothing after it.
+    assert not [check for check in data["checks"] if check["id"].count(".") == 1]
 
 
 @pytest.mark.parametrize("arguments", [["usb", "found"], ["usb", "image", "found.img"]])
@@ -48,9 +38,9 @@ def test_the_found_stick_commands_are_stubs(arguments):
     assert "isn't built yet" in text
 
 
-def test_the_text_output_never_claims_a_check():
+def test_the_text_output_has_no_stub_left():
     text = runner.invoke(build_app(discover()), ["recon"]).stdout
-    assert "isn't built yet" in text and "Nothing unusual" not in text
+    assert "isn't built yet" not in text
 
 
 def test_a_saved_snapshot_gives_the_same_report(tmp_path):
@@ -116,10 +106,14 @@ def test_a_probe_without_a_timeout_uses_its_own(monkeypatch):
     assert seen == [probe.RECON_TIMEOUT, probe.DEFAULT_TIMEOUT, 3]
 
 
-async def test_the_page_shows_four_cards_and_untrusted_text_stays_plain():
+async def test_the_page_shows_four_cards_and_untrusted_text_stays_plain(monkeypatch):
     from textual.app import App
 
+    from athena.domains.recon import connections
     from athena.tools.recon.pane import ReconCard, ReconPane
+
+    # The real read takes most of a second for the firewall, longer on a busy test machine.
+    monkeypatch.setattr(connections, "collect", lambda: {})
 
     class Host(App):
         def compose(self):
@@ -133,9 +127,10 @@ async def test_the_page_shows_four_cards_and_untrusted_text_stays_plain():
     async with app.run_test(size=(100, 40)) as pilot:
         for _ in range(60):
             await pilot.pause(0.05)
-            if "Not built" in screen():
+            if "couldn't check" in screen():
                 break
-        assert "Not built yet" in screen() and "couldn't check" in screen()
+        # Connections read nothing here, so its card must say so rather than look fine.
+        assert "couldn't check" in screen() and "Not built yet" not in screen()
         cards = list(app.query(ReconCard))
         assert [card.section for card in cards] == ["hardware", "connections", "radio", "public"]
         planted = section.Card("hardware", "Hardware", ("[bold]Keyboard\x1b[31m",), "checked")
@@ -146,7 +141,7 @@ async def test_the_page_shows_four_cards_and_untrusted_text_stays_plain():
         await pilot.press("enter")
         await pilot.pause()
         assert cards[1].has_class("chosen")
-        assert "Connections isn't built yet" in screen()
+        assert "Connections isn't built yet" not in screen()
         assert "Radio isn't built yet" not in screen()
 
 
@@ -190,9 +185,11 @@ async def test_the_guide_and_lookup_keys_say_they_are_not_built():
 
 
 async def test_a_section_can_ask_to_be_read_again_while_the_page_is_open(monkeypatch):
-    from athena.domains.recon import hardware
+    from athena.domains.recon import connections, hardware
 
     reads = []
+    # Connections reads the firewall, which takes most of a second. Not what this test is about.
+    monkeypatch.setattr(connections, "collect", lambda: {})
     monkeypatch.setattr(hardware, "REFRESH_SECONDS", 0.05, raising=False)
     monkeypatch.setattr(hardware, "collect", lambda: reads.append(1) or {"built": False})
     app = _host()

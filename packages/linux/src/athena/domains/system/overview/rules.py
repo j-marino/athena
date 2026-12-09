@@ -602,7 +602,13 @@ def ports(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     tcp = sorted({port for proto, _address, port in found if proto == "tcp"}, key=_port_order)
     udp = sorted({port for proto, _address, port in found if proto == "udp"}, key=_port_order)
     root, _age = _root(snapshot)
-    who = "" if root and root.get("ports") else " Which program owns each needs root. " + ROOT_HINT
+    owners = _port_owners(snapshot, found)
+    if owners:
+        who = f" Owned by: {owners}."
+    elif root and root.get("ports"):
+        who = ""
+    else:
+        who = " Which program owns each needs root. " + ROOT_HINT
     checks = [Check("ports.listening", "ran")]
     if not found:
         return [
@@ -635,6 +641,29 @@ def ports(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             lessons=("ports-and-firewalls",),
         )
     ], checks
+
+
+def _port_owners(snapshot: dict, found: list[tuple[str, str, str]]) -> str:
+    """Which systemd unit owns each open port, from `ss -tulne`, which needs no root.
+
+    Older snapshots don't have it, and a port no unit owns is left out rather than guessed.
+    """
+    source = snapshot["sources"].get("listening_owners")
+    if not source or source.get("failure"):
+        return ""
+    wanted = {(proto, port) for proto, _address, port in found}
+    units: dict[str, set[str]] = {}
+    for item in parsing.ss_sockets(source.get("stdout", "")):
+        port = item["local"][2]
+        local = item["local"][0] in ("::1",) or item["local"][0].startswith("127.")
+        if item["unit"] and not local and (item["proto"], port) in wanted:
+            name = item["unit"].removesuffix(".service")
+            units.setdefault(name, set()).add((item["proto"], port))
+    shown = []
+    for name, ports in sorted(units.items()):
+        ordered = sorted(ports, key=lambda pair: (_port_order(pair[1]), pair[0]))
+        shown.append(f"{name} ({', '.join(f'{p.upper()} {n}' for p, n in ordered)})")
+    return "; ".join(shown)
 
 
 def _port_order(port: str) -> tuple[int, str]:

@@ -28,6 +28,8 @@ COMMANDS = {
     "failed_system": ("systemctl", "--failed", "--output=json", "--no-pager"),
     "failed_user": ("systemctl", "--user", "--failed", "--output=json", "--no-pager"),
     "listening": ("ss", "-H", "-tuln"),
+    # Listeners only, with the systemd unit of each, so open ports can be named without root.
+    "listening_owners": ("ss", "-H", "-tulne"),
     "firewall_state": ("firewall-cmd", "--state"),
     "firewall_services": ("firewall-cmd", "--list-services"),
     "ufw": ("ufw", "status"),
