@@ -212,6 +212,7 @@
   "name"
  ],
  "overview": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
@@ -219,60 +220,70 @@
   "--stable"
  ],
  "overview accounts": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
   "--stable"
  ],
  "overview activity": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
   "--stable"
  ],
  "overview bluetooth": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
   "--stable"
  ],
  "overview health": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
   "--stable"
  ],
  "overview improve": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
   "--stable"
  ],
  "overview network": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
   "--stable"
  ],
  "overview ports": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
   "--stable"
  ],
  "overview recovery": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
   "--stable"
  ],
  "overview security": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
   "--stable"
  ],
  "overview ssh": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
@@ -289,6 +300,7 @@
   "name"
  ],
  "overview updates": [
+  "--brief",
   "--details",
   "--from-snapshot",
   "--json",
@@ -355,6 +367,42 @@
  "recipes where": [
   "--json"
  ],
+ "recon": [
+  "--from-snapshot",
+  "--json",
+  "--save-snapshot",
+  "--stable"
+ ],
+ "recon connections": [
+  "--from-snapshot",
+  "--json",
+  "--save-snapshot",
+  "--stable"
+ ],
+ "recon public": [
+  "--json",
+  "--stable"
+ ],
+ "recon radio": [
+  "--from-snapshot",
+  "--json",
+  "--save-snapshot",
+  "--stable"
+ ],
+ "recon usb": [
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
+ "recon usb found": [
+  "--json",
+  "--stable"
+ ],
+ "recon usb image": [
+  "--json",
+  "--stable",
+  "file"
+ ],
  "remove": [
   "--yes",
   "-y",
@@ -412,9 +460,11 @@
  ],
  "systems clean": [],
  "systems error": [
+  "--json",
   "code"
  ],
  "systems explain": [
+  "--json",
   "level_id"
  ],
  "systems forget": [
@@ -422,6 +472,7 @@
   "-y"
  ],
  "systems hint": [
+  "--json",
   "level_id",
   "number"
  ],
@@ -451,19 +502,23 @@
   "level_id"
  ],
  "systems show": [
+  "--json",
   "level_id"
  ],
  "systems solution": [
+  "--json",
   "level_id"
  ],
  "systems start": [
   "level_id"
  ],
  "systems verify": [
+  "--json",
   "target"
  ],
  "tips": [
-  "--all"
+  "--all",
+  "--alternatives"
  ],
  "tips data": [
   "--json"
@@ -476,6 +531,9 @@
  "tips ignore": [
   "program"
  ],
+ "tips level": [
+  "choice"
+ ],
  "tips mute": [
   "tip_id"
  ],
@@ -486,9 +544,16 @@
   "--yes",
   "-y"
  ],
+ "tips pause": [
+  "length"
+ ],
  "tips quiet": [],
+ "tips resume": [],
  "tips session-end": [
   "pid"
+ ],
+ "tips wrong": [
+  "tip_id"
  ],
  "update": [
   "--yes",

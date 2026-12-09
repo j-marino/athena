@@ -82,6 +82,26 @@ def test_system_checks_cannot_reach_the_network_or_start_programs_themselves():
             assert not module.startswith(("athena.tools", "athena.tui")), f"{path}: {module}"
 
 
+NETWORK_MODULES = ("subprocess", "socket", "httpx", "requests", "urllib", "http", "ssl")
+
+
+def test_recon_checks_cannot_reach_the_network_or_start_programs_themselves():
+    """Recon only listens. What it runs goes through safety.probe, and it opens no sockets."""
+    for path in source_files("domains", "recon"):
+        for module in imported_modules(path):
+            assert module.split(".")[0] not in NETWORK_MODULES, f"{path}: {module}"
+            assert not module.startswith(("athena.tools", "athena.tui")), f"{path}: {module}"
+
+
+def test_only_the_public_lookup_may_use_the_network_in_recon():
+    """The one request recon makes lives in tools/recon/public.py, and nowhere else."""
+    for path in source_files("tools", "recon"):
+        if path.name == "public.py":
+            continue
+        for module in imported_modules(path):
+            assert module.split(".")[0] not in NETWORK_MODULES, f"{path}: {module}"
+
+
 def test_domains_do_not_import_each_other():
     domains = [
         entry
@@ -135,7 +155,7 @@ BLOCKED = (
     "athena.tools.overview", "athena.tools.packages", "athena.tools.tips", "athena.tools.cmd",
     "athena.tools.background",
     "athena.domains.system", "athena.domains.shell", "athena.parts.systems",
-    "athena.tools.systems",
+    "athena.tools.systems", "athena.parts.recon", "athena.tools.recon", "athena.domains.recon",
 )
 
 class Block:
@@ -184,6 +204,34 @@ for name in sys.modules:
     assert not name.startswith(BLOCKED), name
 print("ok")
 """
+
+
+RECON_ALONE = r"""
+import json
+from typer.testing import CliRunner
+from athena.cli import build_app
+from athena.core import parts
+from athena.core.registry import discover
+
+assert [part.name for part in parts.installed().parts] == ["recon"]
+found = discover()
+assert sorted(tool.name for tool in found.tools) == ["ask", "recipes", "recon"], found.failures
+result = CliRunner().invoke(build_app(found), ["recon", "--json"])
+assert result.exit_code == 0, result.output
+assert json.loads(result.stdout)["command"]["tool"] == "recon"
+print("ok")
+"""
+
+
+def test_recon_works_with_no_other_part_installed():
+    blocked = WITHOUT_OTHER_PARTS.replace(
+        '"athena.parts.recon", "athena.tools.recon", "athena.domains.recon",', ""
+    )
+    assert blocked != WITHOUT_OTHER_PARTS
+    done = subprocess.run(
+        [sys.executable, "-c", blocked + RECON_ALONE], capture_output=True, text=True, timeout=60
+    )
+    assert done.stdout.strip().endswith("ok"), done.stdout[-500:] + done.stderr[-1500:]
 
 
 def test_core_works_with_no_parts_installed():

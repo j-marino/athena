@@ -9,6 +9,7 @@ members = [
     "athena-games",
     "athena-linux",
     "athena-osint",
+    "athena-recon",
     "athena-screen",
     "athena-systems",
 ]
@@ -51,6 +52,7 @@ all = [
     { name = "athena-games" },
     { name = "athena-linux" },
     { name = "athena-osint" },
+    { name = "athena-recon" },
     { name = "athena-screen" },
     { name = "athena-systems" },
 ]
@@ -66,6 +68,9 @@ linux = [
 osint = [
     { name = "athena-osint" },
 ]
+recon = [
+    { name = "athena-recon" },
+]
 screen = [
     { name = "athena-screen" },
 ]
@@ -74,6 +79,7 @@ snip = [
     { name = "athena-games" },
     { name = "athena-linux" },
     { name = "athena-osint" },
+    { name = "athena-recon" },
     { name = "athena-screen", extra = ["snip"] },
     { name = "athena-systems" },
 ]
@@ -87,6 +93,7 @@ dev = [
     { name = "athena-games" },
     { name = "athena-linux" },
     { name = "athena-osint" },
+    { name = "athena-recon" },
     { name = "athena-screen" },
     { name = "athena-systems" },
     { name = "pytest" },
@@ -110,6 +117,9 @@ requires-dist = [
     { name = "athena-osint", marker = "extra == 'all'", editable = "packages/osint" },
     { name = "athena-osint", marker = "extra == 'osint'", editable = "packages/osint" },
     { name = "athena-osint", marker = "extra == 'snip'", editable = "packages/osint" },
+    { name = "athena-recon", marker = "extra == 'all'", editable = "packages/recon" },
+    { name = "athena-recon", marker = "extra == 'recon'", editable = "packages/recon" },
+    { name = "athena-recon", marker = "extra == 'snip'", editable = "packages/recon" },
     { name = "athena-screen", marker = "extra == 'all'", editable = "packages/screen" },
     { name = "athena-screen", marker = "extra == 'screen'", editable = "packages/screen" },
     { name = "athena-screen", extras = ["snip"], marker = "extra == 'snip'", editable = "packages/screen" },
@@ -120,7 +130,7 @@ requires-dist = [
     { name = "textual", specifier = ">=1.0" },
     { name = "typer", specifier = ">=0.28,<0.29" },
 ]
-provides-extras = ["ctf", "osint", "screen", "linux", "games", "systems", "all", "snip"]
+provides-extras = ["ctf", "osint", "screen", "linux", "games", "systems", "recon", "all", "snip"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -128,6 +138,7 @@ dev = [
     { name = "athena-games", editable = "packages/games" },
     { name = "athena-linux", editable = "packages/linux" },
     { name = "athena-osint", editable = "packages/osint" },
+    { name = "athena-recon", editable = "packages/recon" },
     { name = "athena-screen", editable = "packages/screen" },
     { name = "athena-systems", editable = "packages/systems" },
     { name = "pytest", specifier = ">=8" },
@@ -194,6 +205,17 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "pyyaml", specifier = ">=6" },
 ]
+
+[[package]]
+name = "athena-recon"
+version = "0.1.0"
+source = { editable = "packages/recon" }
+dependencies = [
+    { name = "athena" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "athena", editable = "." }]
 
 [[package]]
 name = "athena-screen"

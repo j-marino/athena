@@ -106,6 +106,51 @@ ALLOWED: frozenset[tuple[str, ...]] = frozenset(
         ),
     }
 )
+# Recon's commands (docs/recon-plan.md, 9.4), each with how long it may take. Each only reads what
+# the machine already knows: nothing here scans a network, rescans Wi-Fi or starts Bluetooth
+# discovery. `bluetoothctl` is left out on purpose, since it hung for over two minutes with the
+# Bluetooth service stopped. Each took under 0.1 s when measured.
+RECON_TIMEOUT = 10
+RECON: dict[tuple[str, ...], int] = {
+    ("ss", "-H", "-tunae"): RECON_TIMEOUT,
+    ("ss", "-H", "-tunap"): RECON_TIMEOUT,
+    ("ip", "-j", "-6", "route", "show", "default"): RECON_TIMEOUT,
+    ("ip", "-d", "-j", "link", "show"): RECON_TIMEOUT,
+    ("ip", "-j", "neigh"): RECON_TIMEOUT,
+    ("resolvectl", "status"): RECON_TIMEOUT,
+    (
+        "nmcli",
+        "-t",
+        "-f",
+        "IN-USE,SSID,BSSID,SECURITY,SIGNAL,CHAN,FREQ",
+        "device",
+        "wifi",
+        "list",
+        "--rescan",
+        "no",
+    ): RECON_TIMEOUT,
+    # Counts only. There's no NAME field, so the places you've been never reach Athena.
+    ("nmcli", "-t", "-f", "TYPE,AUTOCONNECT", "connection", "show"): RECON_TIMEOUT,
+    ("boltctl", "list"): RECON_TIMEOUT,
+    ("systemctl", "is-active", "usbguard"): RECON_TIMEOUT,
+    ("systemctl", "is-enabled", "usbguard"): RECON_TIMEOUT,
+    ("gsettings", "get", "org.gnome.desktop.media-handling", "automount"): RECON_TIMEOUT,
+    ("gsettings", "get", "org.gnome.desktop.media-handling", "automount-open"): RECON_TIMEOUT,
+    ("gsettings", "get", "org.gnome.desktop.media-handling", "autorun-never"): RECON_TIMEOUT,
+    (
+        "journalctl",
+        "-k",
+        "-b",
+        "-o",
+        "cat",
+        "--no-pager",
+        "-g",
+        "usb [0-9.-]+: (New USB device found|new .*USB device)",
+    ): 15,
+}
+ALLOWED = ALLOWED | frozenset(RECON)
+# How long a command may take when its caller doesn't say. Anything not listed gets DEFAULT_TIMEOUT.
+TIMEOUTS: dict[tuple[str, ...], int] = dict(RECON)
 
 
 class NotAllowed(Exception):
@@ -131,16 +176,19 @@ ROOT_ALLOWED: frozenset[tuple[str, ...]] = frozenset(
     {
         ("sshd", "-T"),
         ("ss", "-H", "-tulnp"),
+        # USBGuard's devices and rules, which only root may read (docs/recon-plan.md, 3.1).
+        ("usbguard", "list-devices"),
+        ("usbguard", "list-rules"),
     }
 )
 _PROGRAM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,60}")
 _ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}\$?")
 
 
-def run(argv: tuple[str, ...], timeout: int = DEFAULT_TIMEOUT) -> ProbeResult:
+def run(argv: tuple[str, ...], timeout: int | None = None) -> ProbeResult:
     if argv not in ALLOWED:
         raise NotAllowed(" ".join(argv))
-    return _execute(argv, timeout)
+    return _execute(argv, timeout or TIMEOUTS.get(argv, DEFAULT_TIMEOUT))
 
 
 # What dnf is asked, from its existing cache only. -C stops it using the network.
