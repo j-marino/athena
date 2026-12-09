@@ -1,8 +1,9 @@
 # Athena terminal assistant. While an Athena assistant is running, this sends each command you
 # run (never its output) to Athena, on this machine only. If you've turned on tips, it also writes
-# commands to a private file in memory, and Athena reduces them to shapes when this terminal closes,
-# then deletes the file. A command starting with a space, or that looks like it holds a secret, isn't
-# written. If you've turned on athena background, its warnings appear above your first prompt.
+# commands to a private file in memory. When this terminal closes, it adds your aliases and the names
+# of your functions, so a tip is never about a name that means something else here. Athena reduces
+# it all to shapes and deletes the files. A command starting with a space, or that looks like it
+# holds a secret, isn't written. If you've turned on athena background, its warnings appear above your first prompt.
 # Remove it with: athena assist uninstall
 case ":${HISTCONTROL:-}:" in
   *:ignorespace:*|*:ignoreboth:*) ;;
@@ -67,6 +68,7 @@ _athena_tips_show() {
 _athena_tips_exit() {
   [[ -n "$XDG_RUNTIME_DIR" && -e "$_athena_tips_on" && -e "$_athena_tips_dir/session-$$" ]] || return 0
   alias >| "$_athena_tips_dir/aliases-$$" 2>/dev/null
+  declare -F >| "$_athena_tips_dir/functions-$$" 2>/dev/null
   setsid -f athena tips session-end "$$" </dev/null >/dev/null 2>&1
 }
 # Your own EXIT trap wins. Athena then learns from this terminal after the next one closes.

@@ -31,6 +31,10 @@ While it's on:
 - When a terminal closes, Athena keeps only shapes and counts, like: tar -x -f <arg>. Your arguments
   are never kept. Then the commands are deleted. If a terminal stays open for days, they stay in
   memory that long. On a machine with swap on disk, they could reach the disk.
+- When a terminal closes, Athena also reads its aliases and the names of its functions, in memory.
+  A tip is never about a name that means something else in your shell, like a grep that's really
+  another tool. It keeps only the names of installed programs that were aliases or functions, and
+  never what an alias does.
 - At most one line appears above your first prompt of the day, and rarely. Usually nothing will.
 
 It never reads your shell history or your commands' output, and nothing leaves your machine. It
@@ -132,6 +136,10 @@ def data(
     console.print(Text(f"Commands seen: {store['commands']}. Kept in {tips.store_file()}"))
     for shape, weeks in sorted(store["shapes"].items()):
         console.print(Text(f"{sum(weeks.values()):6}  {sanitize(shape)}"), soft_wrap=True)
+    unsure = sorted({*store.get("shadowed", {}), *store.get("unsure_alias", {})})
+    if unsure:
+        names = sanitize(", ".join(unsure))
+        console.print(Text(f"No tips about these, since they meant something else lately: {names}"))
 
 
 @app.command()
