@@ -1,0 +1,375 @@
+format = 1
+id = "rust/folder-tree"
+revision = 1
+title = "A tree that never gets freed: fix the leak with Weak"
+chapter = "ch15"
+order = 40
+book = "https://doc.rust-lang.org/book/ch15-06-reference-cycles.html"
+teaches = ["Weak", "reference cycles", "memory leaks", "RefCell with Rc", "upgrade"]
+goal = "Stop the leak: when a folder tree is dropped, every Folder should be freed, and paths should still work."
+brief = """
+A tree of folders: each folder holds its children, and each child can find its parent, so it can
+print its full path. It works. It also leaks every folder it ever makes, because a parent and child
+each keep the other's count above zero, so neither is ever freed.
+
+Rust's safety guarantee doesn't cover this: a leak isn't unsafe. It's memory that nobody can reach,
+and in a program that runs for months it adds up.
+
+The tests count live Folders with a counter in Drop. Fix the cycle so the count returns to zero.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+thread_local! {
+    static LIVE: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many folders exist right now, on this thread.
+pub fn live_folders() -> usize {
+    LIVE.with(Cell::get)
+}
+
+pub struct Folder {
+    pub name: String,
+    parent: RefCell<Option<Rc<Folder>>>,
+    children: RefCell<Vec<Rc<Folder>>>,
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        LIVE.with(|live| live.set(live.get() - 1));
+    }
+}
+
+impl Folder {
+    pub fn new(name: &str) -> Rc<Folder> {
+        LIVE.with(|live| live.set(live.get() + 1));
+        Rc::new(Folder {
+            name: name.to_string(),
+            parent: RefCell::new(None),
+            children: RefCell::new(Vec::new()),
+        })
+    }
+
+    /// Makes `child` a folder inside `parent`.
+    pub fn add_child(parent: &Rc<Folder>, child: Rc<Folder>) {
+        *child.parent.borrow_mut() = Some(Rc::clone(parent));
+        parent.children.borrow_mut().push(child);
+    }
+
+    /// The folder's full path, like "/home/ada".
+    pub fn path(&self) -> String {
+        match &*self.parent.borrow() {
+            Some(parent) => format!("{}/{}", parent.path(), self.name),
+            None => format!("/{}", self.name),
+        }
+    }
+
+    pub fn child_names(&self) -> Vec<String> {
+        self.children.borrow().iter().map(|child| child.name.clone()).collect()
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_tree.rs"
+text = '''
+use level::{Folder, live_folders};
+use std::rc::Rc;
+
+#[test]
+fn paths_walk_up_through_the_parents() {
+    let home = Folder::new("home");
+    let ada = Folder::new("ada");
+    let docs = Folder::new("docs");
+    Folder::add_child(&home, Rc::clone(&ada));
+    Folder::add_child(&ada, Rc::clone(&docs));
+    assert_eq!(docs.path(), "/home/ada/docs");
+    assert_eq!(home.path(), "/home");
+    assert_eq!(home.child_names(), ["ada"]);
+}
+
+#[test]
+fn a_whole_tree_is_freed_when_dropped() {
+    let before = live_folders();
+    {
+        let root = Folder::new("root");
+        let first = Folder::new("first");
+        Folder::add_child(&root, Rc::clone(&first));
+        Folder::add_child(&first, Folder::new("second"));
+        assert_eq!(live_folders(), before + 3);
+    }
+    assert_eq!(live_folders(), before, "every Folder should be freed once nothing can reach it");
+}
+
+#[test]
+fn children_are_kept_alive_by_their_parent() {
+    let before = live_folders();
+    let root = Folder::new("root");
+    {
+        let child = Folder::new("child");
+        Folder::add_child(&root, child);
+    }
+    assert_eq!(live_folders(), before + 2, "the parent should keep its child alive");
+    assert_eq!(root.child_names(), ["child"]);
+}
+
+#[test]
+fn a_parent_is_not_kept_alive_by_its_child() {
+    let before = live_folders();
+    let child = Folder::new("child");
+    {
+        let root = Folder::new("root");
+        Folder::add_child(&root, Rc::clone(&child));
+        assert_eq!(child.path(), "/root/child");
+    }
+    assert_eq!(live_folders(), before + 1, "a parent with no other owners should be freed");
+    assert_eq!(child.path(), "/child", "with its parent gone, a child is at the top");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "a_whole_tree_is_freed_when_dropped"
+says = "Each parent counts its child as an owner, and each child counts its parent. So neither count ever reaches zero. One of those two directions should be a Weak."
+
+[hints]
+steps = [
+  "Step through the picture. Which of the two directions really is ownership? A folder owns its children. Does a child own its parent?",
+  "Change parent's type to RefCell<Weak<Folder>>. A Weak doesn't count towards keeping a value alive. To use one, call upgrade(), and you get an Option<Rc<..>>, which is None if it's gone.",
+  "Use Rc::downgrade(parent) in add_child. In path: match self.parent.borrow().upgrade() { Some(parent) => format!(\"{}/{}\", parent.path(), self.name), None => format!(\"/{}\", self.name) }. Start with Weak::new().",
+]
+
+[[solutions]]
+why = "Parents own their children, and children only know about their parents. That breaks the cycle."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
+thread_local! {
+    static LIVE: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many folders exist right now, on this thread.
+pub fn live_folders() -> usize {
+    LIVE.with(Cell::get)
+}
+
+pub struct Folder {
+    pub name: String,
+    parent: RefCell<Weak<Folder>>,
+    children: RefCell<Vec<Rc<Folder>>>,
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        LIVE.with(|live| live.set(live.get() - 1));
+    }
+}
+
+impl Folder {
+    pub fn new(name: &str) -> Rc<Folder> {
+        LIVE.with(|live| live.set(live.get() + 1));
+        Rc::new(Folder {
+            name: name.to_string(),
+            parent: RefCell::new(Weak::new()),
+            children: RefCell::new(Vec::new()),
+        })
+    }
+
+    /// Makes `child` a folder inside `parent`.
+    pub fn add_child(parent: &Rc<Folder>, child: Rc<Folder>) {
+        *child.parent.borrow_mut() = Rc::downgrade(parent);
+        parent.children.borrow_mut().push(child);
+    }
+
+    /// The folder's full path, like "/home/ada".
+    pub fn path(&self) -> String {
+        match self.parent.borrow().upgrade() {
+            Some(parent) => format!("{}/{}", parent.path(), self.name),
+            None => format!("/{}", self.name),
+        }
+    }
+
+    pub fn child_names(&self) -> Vec<String> {
+        self.children.borrow().iter().map(|child| child.name.clone()).collect()
+    }
+}
+'''
+
+[[not_solutions]]
+why = "This makes the children weak too, so a child with no other owner disappears at once."
+expect_says = "the parent should keep its child alive"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
+thread_local! {
+    static LIVE: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many folders exist right now, on this thread.
+pub fn live_folders() -> usize {
+    LIVE.with(Cell::get)
+}
+
+pub struct Folder {
+    pub name: String,
+    parent: RefCell<Weak<Folder>>,
+    children: RefCell<Vec<Weak<Folder>>>,
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        LIVE.with(|live| live.set(live.get() - 1));
+    }
+}
+
+impl Folder {
+    pub fn new(name: &str) -> Rc<Folder> {
+        LIVE.with(|live| live.set(live.get() + 1));
+        Rc::new(Folder {
+            name: name.to_string(),
+            parent: RefCell::new(Weak::new()),
+            children: RefCell::new(Vec::new()),
+        })
+    }
+
+    /// Makes `child` a folder inside `parent`.
+    pub fn add_child(parent: &Rc<Folder>, child: Rc<Folder>) {
+        *child.parent.borrow_mut() = Rc::downgrade(parent);
+        parent.children.borrow_mut().push(Rc::downgrade(&child));
+    }
+
+    /// The folder's full path, like "/home/ada".
+    pub fn path(&self) -> String {
+        match self.parent.borrow().upgrade() {
+            Some(parent) => format!("{}/{}", parent.path(), self.name),
+            None => format!("/{}", self.name),
+        }
+    }
+
+    pub fn child_names(&self) -> Vec<String> {
+        self.children
+            .borrow()
+            .iter()
+            .filter_map(Weak::upgrade)
+            .map(|child| child.name.clone())
+            .collect()
+    }
+}
+'''
+
+[[not_solutions]]
+why = "Without any parent link, there's no leak, and no way to build a path."
+expect_says = "paths walk up through the parents"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+thread_local! {
+    static LIVE: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many folders exist right now, on this thread.
+pub fn live_folders() -> usize {
+    LIVE.with(Cell::get)
+}
+
+pub struct Folder {
+    pub name: String,
+    children: RefCell<Vec<Rc<Folder>>>,
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        LIVE.with(|live| live.set(live.get() - 1));
+    }
+}
+
+impl Folder {
+    pub fn new(name: &str) -> Rc<Folder> {
+        LIVE.with(|live| live.set(live.get() + 1));
+        Rc::new(Folder { name: name.to_string(), children: RefCell::new(Vec::new()) })
+    }
+
+    /// Makes `child` a folder inside `parent`.
+    pub fn add_child(parent: &Rc<Folder>, child: Rc<Folder>) {
+        parent.children.borrow_mut().push(child);
+    }
+
+    /// The folder's full path, like "/home/ada".
+    pub fn path(&self) -> String {
+        format!("/{}", self.name)
+    }
+
+    pub fn child_names(&self) -> Vec<String> {
+        self.children.borrow().iter().map(|child| child.name.clone()).collect()
+    }
+}
+'''
+
+[explain]
+what_changed = "A parent now owns its children, and a child only has a Weak pointer back. Weak doesn't keep anything alive, so when the last outside owner goes, the count reaches zero, and the whole tree is freed from the top down."
+bites = "Rust promises memory safety, not freedom from leaks. mem::forget is even a safe function. Rc cycles leak with no warning from any tool in the compiler, so you need a way to notice, such as a counter like this one, or a tool like Valgrind or heaptrack."
+real_world = "Browsers' DOM trees, GUI widgets and editors all have this shape, and all of them have had leaks from it. Weak pointers are the standard answer in C++ and Swift as well as in Rust. Many Rust programs avoid the question by keeping nodes in a Vec and using indexes as links."
+links = ["https://doc.rust-lang.org/std/rc/struct.Weak.html", "https://doc.rust-lang.org/nomicon/leaking.html", "https://doc.rust-lang.org/std/mem/fn.forget.html"]
+
+[[visuals]]
+title = "Why neither one can be freed"
+kind = "memory"
+[[visuals.steps]]
+note = "Two folders, and two names on the stack. Each folder has a count of one. So far it's fine."
+stack = [
+  { name = "root", value = "Rc", to = "r" },
+  { name = "child", value = "Rc", to = "c" },
+]
+heap = [
+  { id = "r", label = "root   strong = 1" },
+  { id = "c", label = "child  strong = 1" },
+]
+[[visuals.steps]]
+note = "add_child links them both ways, with Rc each time. Each count goes up to two. The arrows now form a loop between the two blocks."
+stack = [
+  { name = "root", value = "Rc", to = "r" },
+  { name = "child", value = "Rc", to = "c" },
+]
+heap = [
+  { id = "r", label = "root   strong = 2", text = "children: [child]", to = "c" },
+  { id = "c", label = "child  strong = 2", text = "parent: root", to = "r" },
+]
+[[visuals.steps]]
+note = "Both stack names go out of scope, and each count falls by one, to one. Neither reaches zero, so neither is freed. Nothing can reach these blocks any more, and they'll stay until the process ends. That's the leak."
+heap = [
+  { id = "r", label = "root   strong = 1", text = "children: [child]", to = "c" },
+  { id = "c", label = "child  strong = 1", text = "parent: root", to = "r" },
+]
+[[visuals.steps]]
+note = "With Weak going up: the child knows its parent, and doesn't count towards keeping it alive. root's strong count is 1, from the stack only."
+stack = [
+  { name = "root", value = "Rc", to = "r" },
+  { name = "child", value = "Rc", to = "c" },
+]
+heap = [
+  { id = "r", label = "root   strong = 1", text = "children: [child]", to = "c" },
+  { id = "c", label = "child  strong = 2", text = "parent: Weak (not counted)" },
+]
+[[visuals.steps]]
+note = "Now they go out of scope. root reaches zero and is freed, and that drops its children list, so child's count falls to zero too. Everything's freed, from the top down."
+heap = [
+  { id = "r", label = "root   strong = 0", freed = true },
+  { id = "c", label = "child  strong = 0", freed = true },
+]

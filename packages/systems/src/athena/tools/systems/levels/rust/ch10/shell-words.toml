@@ -205,8 +205,8 @@ impl<'text> Iterator for Words<'text> {
 '''
 
 [[not_solutions]]
-why = "Owned Strings pass the text checks and cost an allocation per word. The address check shows that it's a copy."
-expect_says = "should be a slice of the input"
+why = "Owned Strings cost an allocation per word, and the signature the goal asks for returns slices, so this doesn't fit."
+expect_error = "E0277"
 [[not_solutions.files]]
 path = "src/lib.rs"
 text = '''
@@ -291,7 +291,7 @@ let first;
 println!("{first}");
 '''
 bars = [
-  { name = "text", kind = "own", from = 1, to = 8 },
+  { name = "text", kind = "own", from = 1, to = 7 },
   { name = "words", kind = "shared", from = 4, to = 6 },
   { name = "first", kind = "shared", from = 5, to = 7 },
 ]

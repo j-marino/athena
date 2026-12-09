@@ -1,0 +1,253 @@
+format = 1
+id = "rust/refcell-panic"
+revision = 1
+title = "It compiled, then panicked: RefCell"
+chapter = "ch15"
+order = 30
+book = "https://doc.rust-lang.org/book/ch15-05-interior-mutability.html"
+teaches = ["RefCell", "interior mutability", "borrow rules at run time", "BorrowMutError"]
+goal = "Make report work: it counts itself, and returns every counter's line, without panicking."
+brief = """
+This metrics registry can be shared with &self and still updated, thanks to RefCell. RefCell keeps
+the same rule as the borrow checker, many readers or one writer, and it checks that rule while the
+program runs, not while it compiles. So breaking the rule compiles, and panics on the day it happens.
+
+report should add one to the "reports" counter, and return a sorted list of lines like
+"reports=1". The start compiles. Run a check, and read the panic: it says exactly what happened.
+
+Step through the picture, and find the two borrows that overlap.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub struct Registry {
+    counters: RefCell<BTreeMap<String, u32>>,
+}
+
+impl Registry {
+    pub fn bump(&self, name: &str) {
+        *self.counters.borrow_mut().entry(name.to_string()).or_insert(0) += 1;
+    }
+
+    /// Counts this report too, then gives one line per counter, sorted by name.
+    pub fn report(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        for (name, value) in self.counters.borrow().iter() {
+            if lines.is_empty() {
+                self.bump("reports");
+            }
+            lines.push(format!("{name}={value}"));
+        }
+        lines
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_registry.rs"
+text = '''
+use level::Registry;
+
+#[test]
+fn bump_counts_things() {
+    let registry = Registry::default();
+    registry.bump("hits");
+    registry.bump("hits");
+    assert!(registry.report().contains(&String::from("hits=2")));
+}
+
+#[test]
+fn a_report_counts_itself() {
+    let registry = Registry::default();
+    registry.bump("hits");
+    assert_eq!(registry.report(), ["hits=1", "reports=1"]);
+    assert_eq!(registry.report(), ["hits=1", "reports=2"]);
+}
+
+#[test]
+fn a_report_on_nothing_still_counts_itself() {
+    let registry = Registry::default();
+    assert_eq!(registry.report(), ["reports=1"]);
+}
+
+#[test]
+fn lines_are_sorted() {
+    let registry = Registry::default();
+    registry.bump("zebra");
+    registry.bump("apple");
+    assert_eq!(registry.report(), ["apple=1", "reports=1", "zebra=1"]);
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "a_report_counts_itself"
+says = "The loop's borrow() lasts for the whole loop, and bump needs borrow_mut. Move the bump, so the two don't overlap."
+
+[hints]
+steps = [
+  "Read the panic message. RefCell says what it was: already borrowed. Which line holds the first borrow, and how long does it last?",
+  "A temporary from borrow() lives as long as the for loop that uses it. So bump, called inside, tries to write while it's being read. Does the bump have to happen inside the loop?",
+  "Call self.bump(\"reports\"); as the first line of report, and remove the if from the loop.",
+]
+
+[[solutions]]
+why = "Do the write first. By the time the loop borrows, the write has finished."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub struct Registry {
+    counters: RefCell<BTreeMap<String, u32>>,
+}
+
+impl Registry {
+    pub fn bump(&self, name: &str) {
+        *self.counters.borrow_mut().entry(name.to_string()).or_insert(0) += 1;
+    }
+
+    /// Counts this report too, then gives one line per counter, sorted by name.
+    pub fn report(&self) -> Vec<String> {
+        self.bump("reports");
+        self.counters.borrow().iter().map(|(name, value)| format!("{name}={value}")).collect()
+    }
+}
+'''
+
+[[solutions]]
+why = "One borrow_mut for the whole function does the write and the read in a single borrow."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub struct Registry {
+    counters: RefCell<BTreeMap<String, u32>>,
+}
+
+impl Registry {
+    pub fn bump(&self, name: &str) {
+        *self.counters.borrow_mut().entry(name.to_string()).or_insert(0) += 1;
+    }
+
+    /// Counts this report too, then gives one line per counter, sorted by name.
+    pub fn report(&self) -> Vec<String> {
+        let mut counters = self.counters.borrow_mut();
+        *counters.entry(String::from("reports")).or_insert(0) += 1;
+        counters.iter().map(|(name, value)| format!("{name}={value}")).collect()
+    }
+}
+'''
+
+[[not_solutions]]
+why = "try_borrow_mut stops the panic by quietly dropping the count. The error's gone, and so is the number."
+expect_says = "a report counts itself"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub struct Registry {
+    counters: RefCell<BTreeMap<String, u32>>,
+}
+
+impl Registry {
+    pub fn bump(&self, name: &str) {
+        if let Ok(mut counters) = self.counters.try_borrow_mut() {
+            *counters.entry(name.to_string()).or_insert(0) += 1;
+        }
+    }
+
+    /// Counts this report too, then gives one line per counter, sorted by name.
+    pub fn report(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        for (name, value) in self.counters.borrow().iter() {
+            if lines.is_empty() {
+                self.bump("reports");
+            }
+            lines.push(format!("{name}={value}"));
+        }
+        lines
+    }
+}
+'''
+
+[[not_solutions]]
+why = "This bumps after making the lines, so what's returned doesn't count this report."
+expect_says = "a report counts itself"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub struct Registry {
+    counters: RefCell<BTreeMap<String, u32>>,
+}
+
+impl Registry {
+    pub fn bump(&self, name: &str) {
+        *self.counters.borrow_mut().entry(name.to_string()).or_insert(0) += 1;
+    }
+
+    /// Counts this report too, then gives one line per counter, sorted by name.
+    pub fn report(&self) -> Vec<String> {
+        let lines = self.counters.borrow().iter().map(|(k, v)| format!("{k}={v}")).collect();
+        self.bump("reports");
+        lines
+    }
+}
+'''
+
+[explain]
+what_changed = "The write and the read no longer overlap. The rule is the same as ever: many readers or one writer. RefCell moves the check from compile time to run time, which lets you change data behind a &self, at the cost of a possible panic."
+bites = "Each RefCell borrow can panic, and the compiler can't help you. The usual way it happens is the one you just saw: code holds a borrow, calls a function, and something deep inside tries to change the same cell. Keep borrows short, and don't call out while holding one."
+real_world = "Mutex is RefCell's cousin for threads: it has the same shape, and the same risk becomes a deadlock rather than a panic. Rust's own error messages have had the same kind of re-entrancy bugs reported against code using RefCell, so this isn't only a beginner's problem."
+links = ["https://doc.rust-lang.org/std/cell/struct.RefCell.html", "https://doc.rust-lang.org/std/cell/index.html"]
+
+[[visuals]]
+title = "The counter inside a RefCell"
+kind = "lifetimes"
+source = '''
+fn report(&self) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (name, value) in self.counters.borrow().iter() {
+        self.bump("reports");
+    }
+    lines
+}
+'''
+bars = [
+  { name = "read", kind = "shared", from = 3, to = 5 },
+  { name = "write", kind = "mut", from = 4, to = 4 },
+]
+[[visuals.steps]]
+line = 2
+note = "A RefCell holds a small count beside its value, and nothing is borrowed yet: readers 0, writer no."
+[[visuals.steps]]
+line = 3
+note = "borrow() adds one reader, and the borrow lasts until the loop ends, because the loop is using it. Now: readers 1, writer no."
+[[visuals.steps]]
+line = 4
+note = "bump calls borrow_mut. It looks at the count: there's a reader. So it panics with 'already borrowed', rather than letting the map change underneath the loop. The compiler couldn't see this, because bump is a separate function taking &self."
+bad = [{ line = 4, bar = "write" }]
+[[visuals.steps]]
+line = 6
+note = "The fix: move the bump to before the loop. The write's bar then ends before the read's bar starts, and they never overlap."
+bad = [{ line = 4, bar = "write" }]
