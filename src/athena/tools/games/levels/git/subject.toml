@@ -1,0 +1,9 @@
+title = "Git"
+order = 10
+about = "Commit, undo, branch, merge and share work, with the real git."
+note = "Nothing touches your own repositories or git settings. Levels use a folder of their own."
+
+[install]
+Fedora = "sudo dnf install git"
+Debian-or-Ubuntu = "sudo apt install git"
+Arch = "sudo pacman -S git"

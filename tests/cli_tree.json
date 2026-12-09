@@ -47,28 +47,55 @@
  ],
  "games": [],
  "games check": [
+  "--json",
   "level_id"
  ],
+ "games clean": [
+  "--json"
+ ],
+ "games detail": [
+  "choice"
+ ],
+ "games forget": [
+  "--all",
+  "--json",
+  "--yes",
+  "subject"
+ ],
  "games hint": [
+  "--json",
   "--step",
   "level_id"
  ],
  "games list": [
+  "--json",
   "subject"
  ],
+ "games needs": [
+  "--json",
+  "subject"
+ ],
+ "games new": [
+  "level_id"
+ ],
  "games play": [
+  "--keep",
   "target"
  ],
  "games reset": [
+  "--json",
   "level_id"
  ],
  "games show": [
+  "--json",
   "level_id"
  ],
  "games solution": [
+  "--json",
   "level_id"
  ],
  "games verify": [
+  "--json",
   "path"
  ],
  "indicators": [],

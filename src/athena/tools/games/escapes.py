@@ -58,6 +58,12 @@ class EscapeFilter:
                 self._introducer(byte, output)
             case "csi":
                 self._csi(byte, output)
+            case "csi-too-long":
+                if 0x40 <= byte <= 0x7E:
+                    self._state = "text"
+            case "csi-too-long":
+                if 0x40 <= byte <= 0x7E:
+                    self._state = "text"
             case "string":
                 self._string(byte, output)
             case "string-esc":
@@ -91,10 +97,13 @@ class EscapeFilter:
             if not self._csi_asks_for_reply(byte):
                 output += b"\x1b[" + self._held
             self._held.clear()
-        elif byte in (ESC, 0x18, 0x1A) or len(self._held) > 256:
-            # A cancelled or absurdly long sequence: don't pass the pieces on.
+        elif byte in (ESC, 0x18, 0x1A):
+            # A cancelled sequence: don't pass the pieces on.
             self._held.clear()
             self._state = "esc" if byte == ESC else "text"
+        elif len(self._held) > 256:
+            self._held.clear()
+            self._state = "csi-too-long"
 
     def _csi_asks_for_reply(self, final: int) -> bool:
         if final in _REPLYING_CSI_FINALS:
@@ -108,7 +117,7 @@ class EscapeFilter:
         )
 
     def _string(self, byte: int, output: bytearray) -> None:
-        if byte == BEL and self._kind == "osc":
+        if byte == BEL and self._kind in ("osc", "osc-too-long"):
             self._finish_string(output)
         elif byte == ESC:
             self._state = "string-esc"
@@ -118,7 +127,7 @@ class EscapeFilter:
         elif len(self._held) < MAX_HELD:
             self._held.append(byte)
         else:
-            self._kind = "drop"
+            self._kind = "osc-too-long" if self._kind == "osc" else self._kind
             self._held.clear()
 
     def _string_after_esc(self, byte: int, output: bytearray) -> None:

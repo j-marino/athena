@@ -250,6 +250,8 @@ def _script(run, check):
 
 def _live_script(run, check):
     """The same, but inside the running lab. The learner's answer is passed in as $1."""
+    if check.get("answer") and run.given is None:
+        return False
     argv = ["bash", "-c", check["script"], "live-check", run.given or ""]
     return _output_matches(run.inside(_timed(check, argv)), check)
 

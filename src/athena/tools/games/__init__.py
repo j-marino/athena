@@ -9,9 +9,16 @@ def _cli():
     return app
 
 
+def _pane():
+    from athena.tools.games.pane import GamesPane
+
+    return GamesPane()
+
+
 TOOL = Tool(
     name="games",
     title="Games",
     description="Learn by fixing real problems with real commands, in a sandbox.",
     cli=_cli,
+    pane=_pane,
 )
