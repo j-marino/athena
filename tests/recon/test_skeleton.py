@@ -36,15 +36,6 @@ def test_each_section_says_it_was_not_checked(arguments, sections):
     assert {check["status"] for check in data["checks"]} == {"skipped"}
 
 
-@pytest.mark.parametrize("arguments", [["usb", "found"], ["usb", "image", "found.img"]])
-def test_the_found_stick_commands_are_stubs(arguments):
-    result = runner.invoke(build_app(discover()), ["recon", *arguments, "--json"])
-    data = json.loads(result.stdout)
-    assert data["status"] == "partial" and data["checks"][0]["status"] == "skipped"
-    text = runner.invoke(build_app(discover()), ["recon", *arguments]).stdout
-    assert "isn't built yet" in text
-
-
 def test_the_text_output_never_claims_a_check():
     text = runner.invoke(build_app(discover()), ["recon"]).stdout
     assert "isn't built yet" in text and "Nothing unusual" not in text
@@ -170,17 +161,16 @@ def _host():
     return Host()
 
 
-async def test_the_guide_and_lookup_keys_say_they_are_not_built():
+async def test_the_lookup_key_says_it_is_not_built():
+    # The u key opens the found-USB guide now: tests/recon/test_found.py.
     from athena.tools.recon.pane import ReconPane
 
     app = _host()
     async with app.run_test(size=(100, 40)) as pilot:
         app.query_one(ReconPane).focus()
-        await pilot.press("u")
         await pilot.press("p")
         await pilot.pause()
         messages = [note.message for note in app._notifications]
-        assert any("guide isn't built" in text for text in messages)
         assert any("nothing was contacted" in text for text in messages)
 
 

@@ -395,10 +395,14 @@
   "--stable"
  ],
  "recon usb found": [
+  "--device",
+  "--image",
   "--json",
-  "--stable"
+  "--stable",
+  "--step"
  ],
  "recon usb image": [
+  "--extract",
   "--json",
   "--stable",
   "file"
