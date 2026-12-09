@@ -97,11 +97,12 @@ athena games                 # the subjects, and what's next
 athena games list git        # the levels in a subject
 athena games play git        # the next git level
 athena games needs           # which programs are missing, and how to get them
+athena games get docker      # download what a subject needs, after asking
 ```
 
 There's also a Games page in the TUI. Pressing Enter on a level hands your whole terminal to it, and the TUI comes back when you leave.
 
-There are 93 levels: git (30), Linux (13), regex and text tools (8), bash scripting (8), SSH (6), networking and HTTP (8), SQL (9), security basics (5), and systemd unit files (6). The systemd levels teach writing unit files, and no service really runs in them, because that can't be done safely in a sandbox. SQL levels work with the `sqlite3` program, or with `python3 -m sqlite3` from Python 3.12 or newer.
+There are 117 levels: git (40), Linux (13), regex and text tools (8), bash scripting (8), SSH (11), networking and HTTP (8), SQL (16), security basics (5), systemd unit files (6), and one each so far for Docker and Kubernetes. The systemd levels teach writing unit files, and no service really runs in them, because that can't be done safely in a sandbox. SQL levels work with the `sqlite3` program, or with `python3 -m sqlite3` from Python 3.12 or newer.
 
 Inside a level, these help:
 
