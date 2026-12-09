@@ -519,7 +519,11 @@ def _device(address: str, raw: dict, gateway: bool) -> dict:
         "mac": mac,
         "random_mac": bool(mac) and bool(int(mac[:2], 16) & 0x02),
         "maker": maker,
-        "names": _readable_first(names)[:6],
+        # Some devices put their address in their name. It's taken out, so the remembered
+        # names never hold an address.
+        "names": _readable_first(
+            [re.sub(rf"\s*[-:]?\s*{re.escape(address)}\s*", "", n).strip() for n in names]
+        )[:6],
         "models": [m for m in models if m][:4],
         "services": sorted(set(services)),
         "ports": ports,
@@ -1112,7 +1116,7 @@ def remember(memory: dict, network: str, found: list[dict], now: str) -> dict:
         old = entry["devices"].get(mac, {})
         entry["devices"][mac] = {
             "maker": device.get("maker", "") or old.get("maker", ""),
-            "names": list(dict.fromkeys([*device.get("names", []), *old.get("names", [])]))[:5],
+            "names": _readable_first([*device.get("names", []), *old.get("names", [])])[:5],
             "kind": device.get("kind", "unknown"),
             "label": old.get("label", ""),
             "first_seen": old.get("first_seen") or now,
