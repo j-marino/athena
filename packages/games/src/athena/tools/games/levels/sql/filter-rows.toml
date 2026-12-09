@@ -13,6 +13,7 @@ status and amount. An order for exactly 100 doesn't count. Ask with: python3 -m 
 That runs one statement, and a count of 12 shows as (12,). sqlite3 shop.db works the same if you have it.
 python3 -m sqlite3 shop.db with no statement opens a prompt. The database is in the folder shop.
 """
+wrong_answer = "That isn't the number. Check both conditions: status must be exactly unpaid, and amount must be more than 100, so an order for exactly 100 is left out."
 
 [setup]
 cwd = "shop"
@@ -39,6 +40,10 @@ open(sys.argv[1], "w").write(str(answer))
 [[checks]]
 type = "answer"
 
+[[feedback]]
+says = "Give only the value, with no brackets or comma. python3 -m sqlite3 prints each row as a Python tuple, so a count of 12 shows as (12,), and the answer is 12."
+when = { type = "answer.matches", pattern = "\\(.*\\)" }
+
 [hints]
 steps = [
   "SELECT COUNT(*) FROM orders gives the number of rows. WHERE keeps only the rows you want before they are counted.",
@@ -61,3 +66,7 @@ run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT COUNT(*) FROM orders
 [explain]
 what_changed = "Nothing in the database changed. A SELECT only reads."
 bites = "Comparing text is exact here, so 'Unpaid' with a capital isn't 'unpaid'. Look at the values first: SELECT DISTINCT status FROM orders."
+links = [
+  { title = "SQLite: SELECT", url = "https://www.sqlite.org/lang_select.html" },
+  { title = "PostgreSQL tutorial: querying a table", url = "https://www.postgresql.org/docs/current/tutorial-select.html" },
+]

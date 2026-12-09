@@ -1,0 +1,109 @@
+format = 1
+id = "sql/top-per-group"
+revision = 1
+title = "Find the top two rows in each group"
+order = 35
+chapter = "reading"
+needs = ["python3"]
+teaches = ["window functions", "ROW_NUMBER", "WITH"]
+goal = "Make a view called top_two, with the columns customer, id and amount, listing each customer's two largest orders."
+brief = """
+Sales wants each customer's two largest orders on one screen. shop.db has a table called orders, with the columns id,
+customer and amount. GROUP BY can't do this, as it gives one row per group. If two orders tie, the one with the lower id
+counts as larger. A customer with one order shows just that one. Use python3 -m sqlite3 shop.db "SQL". The folder is shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import sqlite3
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, amount INTEGER)")
+rows = [
+    (1, "Ana", 120), (2, "Bram", 500), (3, "Chen", 75), (4, "Dita", 40), (5, "Emeka", 10),
+    (6, "Ana", 300), (7, "Bram", 200), (9, "Dita", 60), (10, "Emeka", 20),
+    (11, "Ana", 300), (12, "Bram", 200), (14, "Dita", 80), (15, "Emeka", 30),
+    (16, "Ana", 90), (17, "Bram", 50), (20, "Emeka", 40),
+]
+db.executemany("INSERT INTO orders VALUES (?, ?, ?)", rows)
+db.commit()
+'
+'''
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT customer, id, amount FROM top_two ORDER BY customer, amount DESC, id"
+output = "Ana|6|300\nAna|11|300\nBram|2|500\nBram|7|200\nChen|3|75\nDita|14|80\nDita|9|60\nEmeka|20|40\nEmeka|15|30"
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT type FROM sqlite_master WHERE name = 'top_two'"
+output = "view"
+
+[[feedback]]
+says = "That's a table, so it won't follow new orders. Remove it with DROP TABLE top_two, and make a view."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT type FROM sqlite_master WHERE name = 'top_two'", output = "table" }
+
+[[feedback]]
+says = "Someone has more than two rows. RANK and DENSE_RANK give tied rows the same number, so Bram's two orders of 200 both count as second. ROW_NUMBER gives every row its own number."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'many' FROM top_two GROUP BY customer HAVING COUNT(*) > 2 LIMIT 1", contains = "many" }
+
+[[feedback]]
+says = "There's one row per customer, and the report wants two. GROUP BY can only give one. A window function numbers the rows and keeps them all."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'one' WHERE (SELECT COUNT(*) FROM top_two) = 5", contains = "one" }
+
+[[feedback]]
+says = "These are the smallest orders. Rows are numbered in the order you give inside OVER, so sort by amount DESC there."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'low' FROM top_two WHERE id = 5", contains = "low" }
+
+[[feedback]]
+says = "The tie isn't broken the way the brief asks. Bram's second order should be 7, not 12. Add id after amount DESC, inside OVER."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'tie' FROM top_two WHERE id = 12", contains = "tie" }
+
+[hints]
+steps = [
+  "Number each customer's orders from largest to smallest, starting again at 1 for each customer. Then keep the rows numbered 1 and 2.",
+  "ROW_NUMBER() OVER (PARTITION BY customer ORDER BY amount DESC, id) does the numbering. You can't test it in the WHERE of the same SELECT, so put it in a WITH block and filter on the result.",
+  "CREATE VIEW top_two AS WITH numbered AS (SELECT customer, id, amount, ROW_NUMBER() OVER (PARTITION BY customer ORDER BY amount DESC, id) AS n FROM orders) SELECT customer, id, amount FROM numbered WHERE n <= 2",
+]
+
+[[solutions]]
+why = "WITH names the numbered rows, and the outer SELECT keeps the first two of each."
+run = ['''python3 -m sqlite3 shop.db "CREATE VIEW top_two AS WITH numbered AS (SELECT customer, id, amount, ROW_NUMBER() OVER (PARTITION BY customer ORDER BY amount DESC, id) AS n FROM orders) SELECT customer, id, amount FROM numbered WHERE n <= 2"''']
+
+[[solutions]]
+why = "A subquery in FROM does the same job as WITH."
+run = ['''python3 -m sqlite3 shop.db "CREATE VIEW top_two AS SELECT customer, id, amount FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY customer ORDER BY amount DESC, id) AS n FROM orders) WHERE n <= 2"''']
+
+[[not_solutions]]
+why = "RANK gives ties the same number, so Bram gets three rows."
+run = ['''python3 -m sqlite3 shop.db "CREATE VIEW top_two AS WITH numbered AS (SELECT customer, id, amount, RANK() OVER (PARTITION BY customer ORDER BY amount DESC) AS n FROM orders) SELECT customer, id, amount FROM numbered WHERE n <= 2"''']
+expect_says = "more than two rows"
+
+[[not_solutions]]
+why = "GROUP BY gives only each customer's largest."
+run = ['''python3 -m sqlite3 shop.db "CREATE VIEW top_two AS SELECT customer, MIN(id) AS id, MAX(amount) AS amount FROM orders GROUP BY customer"''']
+expect_says = "one row per customer"
+
+[[not_solutions]]
+why = "Sorting up instead of down picks the smallest."
+run = ['''python3 -m sqlite3 shop.db "CREATE VIEW top_two AS WITH numbered AS (SELECT customer, id, amount, ROW_NUMBER() OVER (PARTITION BY customer ORDER BY amount, id) AS n FROM orders) SELECT customer, id, amount FROM numbered WHERE n <= 2"''']
+expect_says = "smallest orders"
+
+[[not_solutions]]
+why = "Without a tie-break, which row comes first isn't decided. Taking the higher id gets it wrong."
+run = ['''python3 -m sqlite3 shop.db "CREATE VIEW top_two AS WITH numbered AS (SELECT customer, id, amount, ROW_NUMBER() OVER (PARTITION BY customer ORDER BY amount DESC, id DESC) AS n FROM orders) SELECT customer, id, amount FROM numbered WHERE n <= 2"''']
+expect_says = "isn't broken"
+
+[explain]
+what_changed = "shop.db has a new view. A window function worked out a number for each row without merging rows, and WITH gave that result a name so it could be filtered."
+bites = "Sort on something unique inside OVER, or ties can come out differently from one run to the next. The same OVER idea gives running totals with SUM(amount) OVER (...), and the previous row with LAG. This works in PostgreSQL too, and in SQLite 3.25 or newer."
+links = [
+  { title = "SQLite: window functions", url = "https://www.sqlite.org/windowfunctions.html" },
+  { title = "SQLite: WITH", url = "https://www.sqlite.org/lang_with.html" },
+  { title = "PostgreSQL tutorial: window functions", url = "https://www.postgresql.org/docs/current/tutorial-window.html" },
+]

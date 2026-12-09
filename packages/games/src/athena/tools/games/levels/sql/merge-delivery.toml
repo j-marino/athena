@@ -1,0 +1,117 @@
+format = 1
+id = "sql/merge-delivery"
+revision = 1
+title = "Add rows, or update the ones already there"
+order = 75
+chapter = "upkeep"
+needs = ["python3"]
+teaches = ["UPSERT", "ON CONFLICT", "INSERT OR REPLACE"]
+goal = "Add today's delivery to stock: known items go up by the delivered amount and keep their shelf, and new items get a new row."
+brief = """
+A delivery has arrived. shop.db has a table stock, with the columns sku (unique), name, qty and shelf, and a table
+delivery, with sku, name and qty. Some items are new. A new item should get the default shelf, 'unsorted'. Do this once:
+running it twice would count the delivery twice. Use python3 -m sqlite3 shop.db "SQL". The database is in the folder shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import sqlite3
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE stock (sku TEXT PRIMARY KEY, name TEXT, qty INTEGER NOT NULL, shelf TEXT NOT NULL DEFAULT \"unsorted\")")
+db.execute("CREATE TABLE delivery (sku TEXT, name TEXT, qty INTEGER)")
+db.executemany("INSERT INTO stock VALUES (?, ?, ?, ?)", [
+    ("K-100", "Kettle", 4, "A1"), ("M-200", "Mug", 30, "B2"), ("T-300", "Toaster", 2, "A3"), ("S-400", "Scales", 7, "C1"),
+])
+db.executemany("INSERT INTO delivery VALUES (?, ?, ?)", [
+    ("K-100", "Kettle", 6), ("M-200", "Mug", 50), ("J-500", "Jug", 12), ("B-600", "Bowl", 20),
+])
+db.commit()
+'
+'''
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT sku, qty, shelf FROM stock ORDER BY sku"
+output = "B-600|20|unsorted\nJ-500|12|unsorted\nK-100|10|A1\nM-200|80|B2\nS-400|7|C1\nT-300|2|A3"
+
+[[feedback]]
+says = "A known item has lost its shelf. INSERT OR REPLACE deletes the old row and adds a new one, so any column you didn't give goes back to its default. Reset the level, and look at ON CONFLICT DO UPDATE."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'lost' FROM stock WHERE sku = 'K-100' AND shelf != 'A1'", contains = "lost" }
+
+[[feedback]]
+says = "The new amount replaced the old one, so the Kettle shows 6 and not 10. In DO UPDATE, excluded.qty is only what arrived. Add it to what's in the table: stock.qty + excluded.qty. Reset the level first."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'over' FROM stock WHERE sku = 'K-100' AND qty = 6", contains = "over" }
+
+[[feedback]]
+says = "The new items are in, but known items didn't go up. DO NOTHING skips a row when there's a conflict, and here it needs to update. Reset the level first."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'skip' FROM stock WHERE sku = 'J-500' AND (SELECT qty FROM stock WHERE sku = 'K-100') = 4", contains = "skip" }
+
+[[feedback]]
+says = "Known items went up, but the new items aren't there. A plain UPDATE only changes rows that exist."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'nonew' WHERE NOT EXISTS (SELECT 1 FROM stock WHERE sku = 'J-500') AND (SELECT qty FROM stock WHERE sku = 'K-100') = 10", contains = "nonew" }
+
+[[feedback]]
+says = "The delivery has been counted more than once. Reset the level, and run it one time."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'twice' FROM stock WHERE sku = 'K-100' AND qty > 10", contains = "twice" }
+
+[hints]
+steps = [
+  "One statement can do both: try to insert each row, and say what should happen when the sku is already there.",
+  "INSERT ... ON CONFLICT (sku) DO UPDATE SET ... is called an upsert. excluded.qty is what you tried to insert. When the rows come from a SELECT, SQLite needs a WHERE before ON CONFLICT, or it reads ON as part of a join. WHERE true will do.",
+  "INSERT INTO stock (sku, name, qty) SELECT sku, name, qty FROM delivery WHERE true ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + excluded.qty",
+]
+
+[[solutions]]
+why = "Insert everything, and turn a clash on sku into an update."
+run = ['''python3 -m sqlite3 shop.db "INSERT INTO stock (sku, name, qty) SELECT sku, name, qty FROM delivery WHERE true ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + excluded.qty"''']
+
+[[solutions]]
+why = "The same in two steps, inside one transaction so that no one sees it half done."
+run = ['''
+python3 -m sqlite3 shop.db <<'END'
+BEGIN;
+UPDATE stock SET qty = stock.qty + d.qty FROM delivery d WHERE d.sku = stock.sku;
+INSERT INTO stock (sku, name, qty) SELECT sku, name, qty FROM delivery d WHERE NOT EXISTS (SELECT 1 FROM stock s WHERE s.sku = d.sku);
+COMMIT;
+END
+''']
+
+[[not_solutions]]
+why = "REPLACE deletes the row first, and the shelf goes with it."
+run = ['''python3 -m sqlite3 shop.db "INSERT OR REPLACE INTO stock (sku, name, qty) SELECT sku, name, qty FROM delivery"''']
+expect_says = "lost its shelf"
+
+[[not_solutions]]
+why = "excluded.qty alone overwrites the count."
+run = ['''python3 -m sqlite3 shop.db "INSERT INTO stock (sku, name, qty) SELECT sku, name, qty FROM delivery WHERE true ON CONFLICT (sku) DO UPDATE SET qty = excluded.qty"''']
+expect_says = "replaced the old one"
+
+[[not_solutions]]
+why = "DO NOTHING only adds the new items."
+run = ['''python3 -m sqlite3 shop.db "INSERT INTO stock (sku, name, qty) SELECT sku, name, qty FROM delivery WHERE true ON CONFLICT (sku) DO NOTHING"''']
+expect_says = "didn't go up"
+
+[[not_solutions]]
+why = "UPDATE can't add new rows."
+run = ['''python3 -m sqlite3 shop.db "UPDATE stock SET qty = stock.qty + d.qty FROM delivery d WHERE d.sku = stock.sku"''']
+expect_says = "aren't there"
+
+[[not_solutions]]
+why = "Running it twice counts the delivery twice."
+run = [
+  '''python3 -m sqlite3 shop.db "INSERT INTO stock (sku, name, qty) SELECT sku, name, qty FROM delivery WHERE true ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + excluded.qty"''',
+  '''python3 -m sqlite3 shop.db "INSERT INTO stock (sku, name, qty) SELECT sku, name, qty FROM delivery WHERE true ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + excluded.qty"''',
+]
+expect_says = "more than once"
+
+[explain]
+what_changed = "Two known items went up by the delivered amount and kept their shelves. Two new rows were added with the default shelf. Items not in the delivery didn't change."
+bites = "ON CONFLICT only works on a column with a UNIQUE or PRIMARY KEY rule, so without one you get an error. PostgreSQL has the same syntax, and MySQL uses ON DUPLICATE KEY UPDATE. If a job can run twice, store which deliveries are done, as an upsert that adds will happily add again."
+links = [
+  { title = "SQLite: UPSERT", url = "https://www.sqlite.org/lang_upsert.html" },
+  { title = "SQLite: what REPLACE does on a conflict", url = "https://www.sqlite.org/lang_conflict.html" },
+]

@@ -1,7 +1,7 @@
 title = "SQL"
 order = 70
 about = "Answer questions and repair data in a real SQLite database."
-note = "These levels use python3 -m sqlite3 shop.db \"SQL\", which needs Python 3.12 or newer. It runs one statement, saves any change straight away, and prints rows as Python tuples, so a count of 12 shows as (12,). With no statement, python3 -m sqlite3 shop.db opens a prompt. If you have the sqlite3 program, sqlite3 shop.db works on the same file."
+note = "These levels use python3 -m sqlite3 shop.db \"SQL\", which needs Python 3.12 or newer. It runs one statement, saves any change straight away, and prints rows as Python tuples, so a count of 12 shows as (12,). With no statement, python3 -m sqlite3 shop.db opens a prompt, which is where a transaction goes, and you can pipe a few statements into it too. If you have the sqlite3 program, sqlite3 shop.db works on the same file."
 
 [install]
 Fedora = "sudo dnf install python3 sqlite"
