@@ -1,0 +1,191 @@
+format = 1
+id = "systemd/checkpoint-from-cron"
+revision = 1
+title = "Checkpoint: Move a cron job to a systemd timer"
+order = 70
+chapter = "timers"
+checkpoint = true
+needs = ["systemd-analyze", "systemctl"]
+teaches = ["OnCalendar= from cron", "Persistent=", "enabling a timer"]
+goal = "Inside root, report.service and report.timer run /lab/jobs/report.sh at the same times as the cron line did, catching up after downtime. Only the timer is enabled, and the cron file is gone."
+brief = """
+The weekly report still runs from cron, in root/etc/cron.d/report, and it's moving to systemd so that its
+output reaches the journal and a missed run is caught up. Read the cron line to work out when it runs: the
+fields are minute, hour, day of month, month and day of week. Write the two units in root/etc/systemd/system,
+enable the timer with systemctl --root=root, and remove the cron file so it can't run twice. Nothing runs here.
+"""
+
+[setup]
+script = """
+chmod +x jobs/report.sh
+"""
+
+[[setup.files]]
+path = "jobs/report.sh"
+text = "#!/bin/sh\necho 'This would build the weekly report.'\n"
+
+[[setup.files]]
+path = "root/etc/cron.d/report"
+text = """
+# Weekly report for the managers.
+15 4 * * 1 root /lab/jobs/report.sh
+"""
+
+[[setup.files]]
+path = "root/etc/systemd/system/.keep"
+text = ""
+
+[[checks]]
+type = "script"
+script = '''
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+d=/lab/root/etc/systemd/system
+[ -f $d/report.service ] && [ -f $d/report.timer ] || exit 1
+[ -z "$(complaints $d/report.service)" ] && [ -z "$(complaints $d/report.timer)" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+d=/lab/root/etc/systemd/system
+v $d/report.service Service ExecStart | grep -Eq '^[-@:+!]*/lab/jobs/report\.sh$' || exit 1
+[ "$(vals $d/report.timer Timer OnCalendar | wc -l)" = 1 ] || exit 1
+[ "$(systemd-analyze calendar "$(v $d/report.timer Timer OnCalendar)" 2>/dev/null | sed -n 's/^ *Normalized form: //p')" = 'Mon *-*-* 04:15:00' ] || exit 1
+case "$(v $d/report.timer Timer Persistent)" in true|yes|on|1) ;; *) exit 1 ;; esac
+'''
+
+[[checks]]
+type = "cmd"
+argv = ["systemctl", "--root=/lab/root", "is-enabled", "report.timer"]
+output = "enabled"
+
+[[checks]]
+type = "not"
+check = { type = "cmd", argv = ["systemctl", "--root=/lab/root", "is-enabled", "report.service"], output = "enabled" }
+
+[[checks]]
+type = "file.absent"
+path = "root/etc/cron.d/report"
+
+[[feedback]]
+says = "The timer is set for the wrong time. In cron, the first field is the minute and the second the hour, so 15 4 means 04:15. Check yours with systemd-analyze calendar."
+when = { type = "script", script = '''c=$(grep -E '^[[:space:]]*OnCalendar' /lab/root/etc/systemd/system/report.timer 2>/dev/null | tail -n 1 | cut -d= -f2-); n=$(systemd-analyze calendar "$c" 2>/dev/null | sed -n 's/^ *Normalized form: //p'); [ -n "$n" ] && [ "${n#Mon }" != "$n" ] && [ "$n" != 'Mon *-*-* 04:15:00' ]''' }
+
+[[feedback]]
+says = "The timer runs on the wrong day, or every day. In cron's last field, 1 is Monday, and 0 or 7 is Sunday. Start OnCalendar with Mon."
+when = { type = "script", script = '''c=$(grep -E '^[[:space:]]*OnCalendar' /lab/root/etc/systemd/system/report.timer 2>/dev/null | tail -n 1 | cut -d= -f2-); n=$(systemd-analyze calendar "$c" 2>/dev/null | sed -n 's/^ *Normalized form: //p'); [ -n "$n" ] && [ "${n#Mon }" = "$n" ]''' }
+
+[[feedback]]
+says = "The cron file is still there, so the report would run twice each week: once from cron and once from the timer. Remove root/etc/cron.d/report."
+when = { type = "cmd", argv = ["systemctl", "--root=/lab/root", "is-enabled", "report.timer"], output = "enabled" }
+unless = { type = "file.absent", path = "root/etc/cron.d/report" }
+
+[[feedback]]
+says = "report.service is enabled too, so the report would also run at every boot. Only the timer should be enabled. The service needs no [Install] section."
+when = { type = "cmd", argv = ["systemctl", "--root=/lab/root", "is-enabled", "report.service"], output = "enabled" }
+
+[[feedback]]
+says = "Unlike cron, a timer can catch up on a run missed while the machine was off, but only with Persistent=true in [Timer]."
+when = { type = "script", script = '''[ -f /lab/root/etc/systemd/system/report.timer ] && ! grep -Eq '^[[:space:]]*Persistent[[:space:]]*=[[:space:]]*(true|yes|on|1)' /lab/root/etc/systemd/system/report.timer''' }
+
+[[feedback]]
+says = "The units look right, but the timer isn't enabled, so it wouldn't begin waiting after a boot. systemctl --root=root enable report.timer."
+when = { type = "file.exists", path = "root/etc/systemd/system/report.timer" }
+unless = { type = "cmd", argv = ["systemctl", "--root=/lab/root", "is-enabled", "report.timer"], output = "enabled" }
+
+[hints]
+steps = [
+  "Four jobs: read the cron line, write a service that runs the script, write a timer with the same schedule, then swap cron for the timer.",
+  "The service needs [Service] with Type=oneshot and ExecStart=. The timer needs [Timer] with OnCalendar= and Persistent=true, and [Install] with WantedBy=timers.target. systemd-analyze calendar checks the time. Cron's 15 4 * * 1 is minute 15, hour 4, on Mondays.",
+  "Write report.service with [Service] Type=oneshot and ExecStart=/lab/jobs/report.sh, and report.timer with OnCalendar=Mon 04:15, Persistent=true and WantedBy=timers.target. Then systemctl --root=root enable report.timer, and rm root/etc/cron.d/report.",
+]
+
+[[solutions]]
+why = "Write both units, check the time, enable only the timer, then take cron out."
+run = [
+  '''
+cat > root/etc/systemd/system/report.service <<'END'
+[Unit]
+Description=Build the weekly report
+
+[Service]
+Type=oneshot
+ExecStart=/lab/jobs/report.sh
+END
+''',
+  '''
+cat > root/etc/systemd/system/report.timer <<'END'
+[Unit]
+Description=Build the weekly report on Monday mornings
+
+[Timer]
+OnCalendar=Mon 04:15
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+END
+''',
+  "systemd-analyze calendar 'Mon 04:15'",
+  "systemctl --root=root enable report.timer",
+  "rm root/etc/cron.d/report",
+]
+
+[[solutions]]
+why = "The full form of the same time, and the link made by hand."
+run = [
+  "printf '[Service]\\nType=oneshot\\nExecStart=/lab/jobs/report.sh\\n' > root/etc/systemd/system/report.service",
+  "printf '[Timer]\\nOnCalendar=Mon *-*-* 04:15:00\\nPersistent=yes\\n\\n[Install]\\nWantedBy=timers.target\\n' > root/etc/systemd/system/report.timer",
+  "mkdir root/etc/systemd/system/timers.target.wants",
+  "ln -s /etc/systemd/system/report.timer root/etc/systemd/system/timers.target.wants/report.timer",
+  "rm root/etc/cron.d/report",
+]
+
+[[not_solutions]]
+why = "Reading the fields the wrong way round gives 15:04."
+run = [
+  "printf '[Service]\\nType=oneshot\\nExecStart=/lab/jobs/report.sh\\n' > root/etc/systemd/system/report.service",
+  "printf '[Timer]\\nOnCalendar=Mon 15:04\\nPersistent=true\\n\\n[Install]\\nWantedBy=timers.target\\n' > root/etc/systemd/system/report.timer",
+  "systemctl --root=root enable report.timer",
+  "rm root/etc/cron.d/report",
+]
+expect_says = "15 4 means 04:15"
+
+[[not_solutions]]
+why = "Leaving the cron file runs the report twice."
+run = [
+  "printf '[Service]\\nType=oneshot\\nExecStart=/lab/jobs/report.sh\\n' > root/etc/systemd/system/report.service",
+  "printf '[Timer]\\nOnCalendar=Mon 04:15\\nPersistent=true\\n\\n[Install]\\nWantedBy=timers.target\\n' > root/etc/systemd/system/report.timer",
+  "systemctl --root=root enable report.timer",
+]
+expect_says = "run twice"
+
+[[not_solutions]]
+why = "Without a day, it runs every day."
+run = [
+  "printf '[Service]\\nType=oneshot\\nExecStart=/lab/jobs/report.sh\\n' > root/etc/systemd/system/report.service",
+  "printf '[Timer]\\nOnCalendar=04:15\\nPersistent=true\\n\\n[Install]\\nWantedBy=timers.target\\n' > root/etc/systemd/system/report.timer",
+  "systemctl --root=root enable report.timer",
+  "rm root/etc/cron.d/report",
+]
+expect_says = "1 is Monday"
+
+[[not_solutions]]
+why = "Without Persistent, a missed Monday stays missed."
+run = [
+  "printf '[Service]\\nType=oneshot\\nExecStart=/lab/jobs/report.sh\\n' > root/etc/systemd/system/report.service",
+  "printf '[Timer]\\nOnCalendar=Mon 04:15\\n\\n[Install]\\nWantedBy=timers.target\\n' > root/etc/systemd/system/report.timer",
+  "systemctl --root=root enable report.timer",
+  "rm root/etc/cron.d/report",
+]
+expect_says = "Persistent=true"
+
+[explain]
+what_changed = "A service and a timer now describe the job, the timer is linked into timers.target.wants, and the cron file is gone. Nothing was started: on a real machine, systemctl enable --now report.timer would start the wait."
+bites = "Cron mails a job's output to its owner, and a timer sends it to the journal instead, so nobody gets an email any more. Read it with journalctl -u report.service, or add OnFailure= to be told when it fails. Cron's time zone and systemd's can also differ."
+links = [
+  { title = "systemd.time manual page: calendar events", url = "https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html" },
+  { title = "Arch Wiki: systemd timers, including as a cron replacement", url = "https://wiki.archlinux.org/title/Systemd/Timers" },
+]

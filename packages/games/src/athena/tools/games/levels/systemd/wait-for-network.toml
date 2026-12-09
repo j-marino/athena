@@ -1,0 +1,127 @@
+format = 1
+id = "systemd/wait-for-network"
+revision = 1
+title = "Start a service only once the network is up"
+order = 37
+chapter = "units"
+needs = ["systemd-analyze", "systemctl"]
+teaches = ["Wants=", "After=", "network-online.target"]
+goal = "sync.service pulls in network-online.target and starts after it, and verify finds nothing wrong with the file."
+brief = """
+sync.service copies files to a server in another office. At boot it often fails with "Network is unreachable",
+because it starts before the network has an address. systemd has a target for that moment, network-online.target.
+Wanting a unit and starting after it are two separate settings in systemd. Edit sync.service, in the folder
+called sync. Nothing starts here.
+"""
+
+[setup]
+cwd = "sync"
+script = """
+chmod +x sync/sync.sh
+"""
+
+[[setup.files]]
+path = "sync/sync.sh"
+text = "#!/bin/sh\necho 'This would copy the files.'\n"
+
+[[setup.files]]
+path = "sync/sync.service"
+text = """
+[Unit]
+Description=Copy files to the other office
+
+[Service]
+Type=oneshot
+ExecStart=/lab/sync/sync.sh
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+[[checks]]
+type = "script"
+script = '''
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/sync/sync.service)" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+f=/lab/sync/sync.service
+has() { vals $f Unit "$1" | tr ' ' '\n' | grep -qx network-online.target; }
+has After || exit 1
+has Wants || has Requires
+'''
+
+[[feedback]]
+says = "network.target only means the network software has started, not that there's an address yet. The target for 'the network is up' is network-online.target."
+when = { type = "script", script = '''grep -Eq '^[[:space:]]*(After|Wants|Requires)[[:space:]]*=.*network\.target' /lab/sync/sync.service && ! grep -q network-online.target /lab/sync/sync.service''' }
+
+[[feedback]]
+says = "After= sets the order, but only for units that are starting anyway, and nothing else pulls in network-online.target. Add Wants=network-online.target too."
+when = { type = "script", script = '''grep -Eq '^[[:space:]]*After[[:space:]]*=.*network-online\.target' /lab/sync/sync.service && ! grep -Eq '^[[:space:]]*(Wants|Requires)[[:space:]]*=.*network-online\.target' /lab/sync/sync.service''' }
+
+[[feedback]]
+says = "Wants= makes sure network-online.target starts too, but without After= both start at the same moment, so the sync can still run before the network is up. Add After=network-online.target."
+when = { type = "script", script = '''grep -Eq '^[[:space:]]*(Wants|Requires)[[:space:]]*=.*network-online\.target' /lab/sync/sync.service && ! grep -Eq '^[[:space:]]*After[[:space:]]*=.*network-online\.target' /lab/sync/sync.service''' }
+
+[[feedback]]
+says = "The settings are there, but not in [Unit], where dependencies go. In another section systemd ignores them."
+when = { type = "script", script = '''grep -q network-online.target /lab/sync/sync.service && ! awk '/^\[/ { s = $0 } s == "[Unit]" && /network-online/' /lab/sync/sync.service | grep -q .''' }
+
+[hints]
+steps = [
+  "systemd keeps two questions apart: should this other unit start as well, and which of the two starts first. You need both answers here.",
+  "Wants= pulls another unit in. After= orders this one after it. Both go in [Unit]. man systemd.special explains network-online.target.",
+  "In [Unit], add Wants=network-online.target and After=network-online.target. Then run systemd-analyze verify ./sync.service.",
+]
+
+[[solutions]]
+why = "Pull the target in, and wait for it."
+run = [
+  "sed -i 's/^Description=.*/&\\nWants=network-online.target\\nAfter=network-online.target/' sync.service",
+  "systemd-analyze verify ./sync.service",
+]
+
+[[solutions]]
+why = "Requires= also pulls it in, and stops this unit if the target fails. For a network it's usually too strict, but it works."
+run = ['''
+cat > sync.service <<'END'
+[Unit]
+Description=Copy files to the other office
+Requires=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/lab/sync/sync.sh
+
+[Install]
+WantedBy=multi-user.target
+END
+''']
+
+[[not_solutions]]
+why = "After= alone orders, but doesn't pull the target in."
+run = ["sed -i 's/^Description=.*/&\\nAfter=network-online.target/' sync.service"]
+expect_says = "Add Wants=network-online.target"
+
+[[not_solutions]]
+why = "Wants= alone starts both at once."
+run = ["sed -i 's/^Description=.*/&\\nWants=network-online.target/' sync.service"]
+expect_says = "Add After=network-online.target"
+
+[[not_solutions]]
+why = "network.target is reached before the network is up."
+run = ["sed -i 's/^Description=.*/&\\nWants=network.target\\nAfter=network.target/' sync.service"]
+expect_says = "network-online.target"
+
+[explain]
+what_changed = "sync.service now asks for network-online.target and waits for it before starting. Nothing ran: this is what systemd would do at the next boot."
+bites = "What counts as online depends on the network manager, and on a laptop it may still be the wrong network. A program that talks over the network should also retry on its own, since a network can drop at any time after boot."
+links = [
+  { title = "systemd.io: running services after the network is up", url = "https://systemd.io/NETWORK_ONLINE/" },
+  { title = "systemd.unit manual page: see Wants= and After=", url = "https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html" },
+]
