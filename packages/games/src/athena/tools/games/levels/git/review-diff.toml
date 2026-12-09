@@ -1,0 +1,76 @@
+format = 1
+id = "git/review-diff"
+revision = 1
+title = "See only what your branch changed"
+order = 165
+chapter = "search"
+needs = ["git"]
+teaches = ["diff main...branch", "diff --name-only"]
+wrong_answer = "That isn't the count. git diff main compares your files with the latest main, so it also lists what others changed there since you branched. Three dots compare with where your branch began."
+goal = "How many files did feature/gifts itself change? Say it with: game answer NUMBER"
+brief = """
+You're about to open a pull request for feature/gifts, and you want to see what a reviewer will see.
+main has moved on since you branched, so a plain git diff main also shows other people's work, as if
+your branch were undoing it. You're on feature/gifts. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+echo 'The Corner Shop' > name.txt
+git add name.txt
+git commit -qm 'Add shop name'
+git switch -qc feature/gifts
+# Random, so the number has to be found.
+mine=$((RANDOM % 4 + 2))
+for n in $(seq 1 "$mine"); do
+  echo "Gift $n" > "gift$n.txt"
+  git add .
+  git commit -qm "Add gift $n"
+done
+git switch -q main
+for n in $(seq 1 $((RANDOM % 4 + 2))); do
+  echo "News $n" > "news$n.txt"
+  git add .
+  git commit -qm "Add news $n"
+done
+git switch -q feature/gifts
+echo "$mine" > "$ATHENA_SECRET/answer"
+"""
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "Comparing with where main is now isn't the question. You want to compare with the point where your branch left main.",
+  "In git diff, three dots mean: start from where the two branches split. --name-only lists only the names of the files.",
+  "git diff --name-only main...feature/gifts | wc -l, then game answer with that number.",
+]
+
+[[solutions]]
+why = "Three dots compare your branch with the point where it left main."
+run = ['''game answer "$(git diff --name-only main...feature/gifts | wc -l)"''']
+
+[[solutions]]
+why = "The same, finding that point yourself with git merge-base."
+run = ['''game answer "$(git diff --name-only "$(git merge-base main HEAD)" HEAD | wc -l)"''']
+
+[[not_solutions]]
+why = "This compares the two tips, so main's new files are counted too."
+run = ['''game answer "$(git diff --name-only main | wc -l)"''']
+
+[[not_solutions]]
+why = "This counts commits, not files. They only happen to match if each commit changes one file."
+run = ['''game answer "$(git rev-list --count main)"''']
+
+[explain]
+what_changed = "Nothing changed. You compared your branch with where it began, which is what most pull request pages show."
+bites = "Dots mean different things in different commands. git diff A..B is the same as git diff A B, while git log A..B lists commits on B that aren't on A. Check which one you've typed."
+links = [
+  { title = "git diff: the forms it takes", url = "https://git-scm.com/docs/git-diff" },
+  { title = "GitHub: three-dot and two-dot comparisons", url = "https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-comparing-branches-in-pull-requests" },
+]

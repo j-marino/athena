@@ -1,0 +1,146 @@
+format = 1
+id = "git/fixup-older"
+revision = 1
+title = "Fold a fix into an older commit"
+order = 195
+chapter = "history"
+needs = ["git"]
+teaches = ["commit --fixup", "rebase --autosquash"]
+goal = "'Add contact page' should have the right number, 555-0142. feature/contact should still have its three commits, in the same order, with the same messages."
+brief = """
+A reviewer spotted a wrong phone number in the first commit of your branch, two commits back. You've
+fixed it in contact.txt, and it isn't committed yet. A new 'fix typo' commit would leave the wrong number
+in history, and --amend only changes the last commit. Git has a way to mark a change as belonging to an
+older commit. Nothing has been pushed. The folder is called shop. git rebase -i opens nano: if the list
+looks right, Ctrl+X accepts it.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+echo 'The Corner Shop' > name.txt
+git add name.txt
+git commit -qm 'Add shop name'
+git switch -qc feature/contact
+echo 'Call 555-0124' > contact.txt
+git add contact.txt
+git commit -qm 'Add contact page'
+echo 'Second left' > map.txt
+git add map.txt
+git commit -qm 'Add map'
+echo '9 to 5' > hours.txt
+git add hours.txt
+git commit -qm 'Add opening hours'
+echo 'Call 555-0142' > contact.txt
+"""
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/feature/contact"
+count = 4
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "feature/contact"
+subject = "Add opening hours"
+
+[[checks]]
+type = "git.ref_subject"
+repo = "shop"
+ref = "refs/heads/feature/contact~1"
+subject = "Add map"
+
+[[checks]]
+type = "git.ref_subject"
+repo = "shop"
+ref = "refs/heads/feature/contact~2"
+subject = "Add contact page"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/feature/contact~2"
+path = "contact.txt"
+contains = "555-0142"
+
+[[checks]]
+type = "not"
+check = { type = "git.text_in_history", repo = "shop", text = "555-0124" }
+
+[[checks]]
+type = "file.absent"
+path = "shop/.git/rebase-merge"
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "git.branch_top_subject", repo = "shop", branch = "feature/contact", subject = "fixup! Add contact page" }, { type = "git.branch_top_subject", repo = "shop", branch = "feature/contact", subject = "amend! Add contact page" }] }
+says = "The fix is marked for the right commit. Now fold it in, with a rebase that uses --autosquash."
+
+[[feedback]]
+when = { type = "git.commit_count", repo = "shop", ref = "refs/heads/feature/contact", count = 5 }
+says = "That made an extra commit, and the wrong number is still in the older one. git reset --soft HEAD~1 undoes the extra commit and keeps the change staged."
+
+[[feedback]]
+when = { type = "git.commit_count", repo = "shop", ref = "refs/heads/feature/contact", count = 4 }
+unless = { type = "git.file_at", repo = "shop", ref = "refs/heads/feature/contact~2", path = "contact.txt", contains = "555-0142" }
+says = "The fix went into the wrong commit, so 'Add contact page' still has the wrong number. --amend only reaches the last commit. Look at --fixup, or use game reset."
+
+[hints]
+steps = [
+  "You want to say which older commit a change belongs to, then let a rebase do the moving.",
+  "git commit --fixup=COMMIT makes a commit marked for that one. git rebase -i --autosquash moves it into place. HEAD~2 is the commit you're after.",
+  "git add contact.txt, git commit --fixup=HEAD~2, git rebase -i --autosquash main. nano shows the list: Ctrl+X accepts it.",
+]
+
+[[solutions]]
+why = "Mark the fix for the older commit, then let the rebase fold it in. Here GIT_SEQUENCE_EDITOR=true accepts the list, which you'd do with Ctrl+X."
+run = [
+  "git add contact.txt",
+  "git commit --fixup=HEAD~2",
+  "export GIT_SEQUENCE_EDITOR=true",
+  "git rebase -i --autosquash main",
+]
+
+[[solutions]]
+why = "By hand: set the fix aside, stop the rebase at that commit, amend it, and carry on. Here sed changes 'pick' to 'edit', which you'd do in the editor."
+run = [
+  "git stash",
+  '''export GIT_SEQUENCE_EDITOR="sed -i '1s/^pick/edit/'"''',
+  "git rebase -i main",
+  "git stash pop",
+  "git add contact.txt",
+  "git commit --amend --no-edit",
+  "git rebase --continue",
+]
+
+[[not_solutions]]
+why = "This adds a commit at the end, and the wrong number stays in history."
+run = ["git commit -am 'Fix phone number'"]
+expect_says = "made an extra commit"
+
+[[not_solutions]]
+why = "The mark alone doesn't move anything."
+run = ["git add contact.txt", "git commit --fixup=HEAD~2"]
+expect_says = "Now fold it in"
+
+[[not_solutions]]
+why = "--amend changes the last commit, which isn't the one with the mistake."
+run = ["git commit -a --amend --no-edit"]
+expect_says = "went into the wrong commit"
+
+[explain]
+what_changed = "'Add contact page' has the right number now, and the commits after it were copied on top, with new hashes. The wrong number is in no commit on any branch."
+bites = "This rewrites history, so do it before others have your branch, or push it with --force-with-lease if the branch is only yours. git config --global rebase.autoSquash true saves typing the option each time."
+links = [
+  { title = "git rebase, including --autosquash", url = "https://git-scm.com/docs/git-rebase" },
+  { title = "git commit, including --fixup", url = "https://git-scm.com/docs/git-commit" },
+  { title = "Pro Git: rewriting history", url = "https://git-scm.com/book/en/v2/Git-Tools-Rewriting-History" },
+]
