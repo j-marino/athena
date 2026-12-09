@@ -40,6 +40,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from athena.core import filetypes, parts, sandbox, settings
+from athena.core.sanitize import sanitize
 
 BUILTIN_DIR = Path(__file__).resolve().parent.parent / "recipes"
 
@@ -214,6 +215,16 @@ def valid_recipe_name(name: str) -> bool:
 
 
 def section_title(name: str) -> str:
+    """A section's name for people. A folder can give its own in title.txt, like "USB image" for
+    usb, since a name made from the folder can read badly. The text is short, plain and checked."""
+    for root in (BUILTIN_DIR, *part_recipe_dirs(), user_dir()):
+        try:
+            given = (root / name / "title.txt").read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            continue
+        given = sanitize(given.splitlines()[0]) if given else ""
+        if given and len(given) <= 24:
+            return given
     return name.replace("-", " ").replace("_", " ").title()
 
 

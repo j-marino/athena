@@ -124,3 +124,14 @@ def test_file_kinds_come_from_content_and_extension():
     assert {"wav", "audio"} <= filetypes.kinds_of("x", b"RIFF\x00\x00\x00\x00WAVEfmt ")
     assert {"text"} <= filetypes.kinds_of("notes", b"hello there")
     assert "image" not in filetypes.kinds_of("a.jpg", b"plain text")
+
+
+def test_a_section_can_name_itself_in_title_txt(tmp_path, monkeypatch):
+    section = tmp_path / "usb"
+    section.mkdir()
+    (section / "title.txt").write_text("USB image\n")
+    monkeypatch.setattr(recipes, "user_dir", lambda: tmp_path)
+    assert recipes.section_title("usb") == "USB image"
+    (section / "title.txt").write_text("[bold]" + "x" * 40 + "\n")
+    # Too long to fit the sidebar, so the folder's own name is used instead.
+    assert recipes.section_title("usb") == "Usb"
