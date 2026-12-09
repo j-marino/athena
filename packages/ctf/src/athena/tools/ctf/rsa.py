@@ -67,12 +67,12 @@ def parse(text: str) -> tuple[list[Key], list[int], list[int]]:
     return keys, exponents, ciphertexts
 
 
-def analyse(text: str, prefix: str = "") -> list[tuple[str, str, str]]:
-    """(kind, title, detail) results: what broke, and the message if it decrypts."""
+def analyse(text: str, prefix: str = "") -> list[tuple[str, str, str, str]]:
+    """(kind, title, detail, rule) results: what broke, and the message if it decrypts."""
     keys, exponents, ciphertexts = parse(text)
     if not keys:
         return []
-    results: list[tuple[str, str, str]] = []
+    results: list[tuple[str, str, str, str]] = []
     breaks = _shared_primes(keys)
     for key in keys:
         if not any(found.key is key for found in breaks):
@@ -91,6 +91,7 @@ def analyse(text: str, prefix: str = "") -> list[tuple[str, str, str]]:
                 "didn't break them",
                 "Athena tried shared primes between keys, close primes (Fermat), small factors and "
                 "a small e. Next, look up n on factordb.com, or try RsaCtfTool's other attacks.",
+                "ctf.rsa.unbroken",
             )
         )
     return results
@@ -163,11 +164,18 @@ def _decrypt(found: Break, ciphertexts: list[int], exponents: list[int], prefix:
                 f"Message: {sanitize(message.decode('utf-8', 'replace'))[:300]}"
             )
             if hits:
-                return [("flag", sanitize(hits[0].value), steps + "\n\n" + _script(key, e, c))]
+                return [("flag", sanitize(hits[0].value), steps + "\n\n" + _script(key, e, c), "")]
             if _readable(message):
-                results.append(("clue", f"Decrypted a message with {key.label}'s key", steps))
+                results.append(
+                    (
+                        "clue",
+                        f"Decrypted a message with {key.label}'s key",
+                        steps,
+                        "ctf.rsa.decrypted",
+                    )
+                )
     if not results:
-        results.append(("clue", f"{key.label}'s key is broken", header))
+        results.append(("clue", f"{key.label}'s key is broken", header, "ctf.rsa.broken_key"))
     return results
 
 
@@ -195,7 +203,7 @@ def _small_e(keys: list[Key], ciphertexts: list[int], prefix: str):
                         "Small e: the message is just the root of c",
                     )
                 )
-                results.append((kind, title, detail))
+                results.append((kind, title, detail, "" if hits else "ctf.rsa.small_e"))
     return results
 
 
