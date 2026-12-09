@@ -12,9 +12,11 @@ this backend, and the threat is a mistake and not an attacker. See docs/plan.md,
 """
 
 import functools
+import hashlib
 import os
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import tempfile
@@ -100,9 +102,43 @@ def _registries(blocked: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _claim_private_folder(store: Path) -> Path:
+    """A folder of our own with a short name, the same each time for the same store.
+
+    Podman's database remembers the run folder and refuses a different one, so it can't be random.
+    It's made fresh each time, which is also how podman learns that its containers have stopped.
+    """
+    digest = hashlib.sha256(str(store).encode()).hexdigest()[:12]
+    temp = Path(tempfile.gettempdir()) / f"ath-{os.getuid()}-{digest}"
+    for _attempt in range(2):
+        try:
+            temp.mkdir(mode=0o700)
+            return temp
+        except FileExistsError:
+            found = temp.lstat()
+            if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
+                raise ContainerError(f"{temp} isn't Athena's, so it wasn't used.") from None
+            if _service_answers(temp / SOCKET_NAME):
+                raise ContainerError(
+                    "This level is already open somewhere else. Leave it there first."
+                ) from None
+            _remove_private(temp)
+    raise ContainerError(f"{temp} couldn't be made.")
+
+
+def _service_answers(path: Path) -> bool:
+    with socket.socket(socket.AF_UNIX) as probe:
+        probe.settimeout(1)
+        try:
+            probe.connect(str(path))
+        except OSError:
+            return False
+    return True
+
+
 def _private_folder(store: Path, *, blocked: bool = True) -> Path:
     """Settings that keep podman away from anything of yours. Short, for socket paths."""
-    temp = Path(tempfile.mkdtemp(prefix="ath-", dir="/tmp"))
+    temp = _claim_private_folder(store)
     for name in ("home", "run", "shim", "networks"):
         (temp / name).mkdir(mode=0o700)
     (temp / "shim" / "systemd-run").write_text(_SHIM, encoding="utf-8")
@@ -244,7 +280,10 @@ def wipe(run: Path) -> None:
         return
     podman = shutil.which("podman")
     if podman is not None:
-        temp = _private_folder(store)
+        try:
+            temp = _private_folder(store)
+        except ContainerError:
+            return
         targets = [str(run / name) for name in ("store", "lab", "state")]
         try:
             subprocess.run(
@@ -295,7 +334,10 @@ class Service:
 
     def start(self) -> None:
         self.store.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.temp = _private_folder(self.store)
+        try:
+            self.temp = _private_folder(self.store)
+        except OSError as exc:
+            raise ContainerError(f"A private folder for podman couldn't be made: {exc}") from exc
         self.unit = f"athena-games-podman-{self.temp.name}"
         runtime = _real_runtime()
         if runtime is None:
@@ -310,7 +352,7 @@ class Service:
 
     def _start_scope(self, runtime: str) -> None:
         assert self.temp is not None
-        socket = self.temp / SOCKET_NAME
+        path = self.temp / SOCKET_NAME
         limits = {
             "MemoryMax": SERVICE_MEMORY,
             "MemorySwapMax": "0",
@@ -346,7 +388,7 @@ class Service:
                 _WATCHDOG,
                 "athena-watchdog",
                 *service,
-                f"unix://{socket}",
+                f"unix://{path}",
             ],
             env={"PATH": os.environ.get("PATH", ""), "XDG_RUNTIME_DIR": runtime},
             stdin=subprocess.DEVNULL,
@@ -358,11 +400,11 @@ class Service:
 
     def _wait_for_socket(self) -> None:
         assert self.temp is not None and self.process is not None
-        socket = self.temp / SOCKET_NAME
+        path = self.temp / SOCKET_NAME
         end = time.monotonic() + START_SECONDS
         while time.monotonic() < end:
             try:
-                if stat.S_ISSOCK(socket.stat().st_mode):
+                if stat.S_ISSOCK(path.stat().st_mode):
                     return
             except OSError:
                 pass
