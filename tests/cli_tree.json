@@ -123,6 +123,9 @@
   "--no-sherlock",
   "name"
  ],
+ "parts": [
+  "--json"
+ ],
  "recipes": [],
  "recipes copy": [
   "name",

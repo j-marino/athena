@@ -12,7 +12,7 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from athena.core import settings
+from athena.core import parts, settings
 
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "flag_notes.json"
 SETTING = "explain_flags"
@@ -33,7 +33,13 @@ class Note:
 
 @functools.cache
 def _table() -> dict:
-    return json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    table = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    for file in parts.data_files("flag_notes.json"):
+        for program, entry in json.loads(file.read_text(encoding="utf-8")).items():
+            merged = table.setdefault(program, {"flags": {}})
+            merged["flags"] = {**entry.get("flags", {}), **merged["flags"]}
+            merged["clusters"] = merged.get("clusters") or entry.get("clusters", False)
+    return table
 
 
 def enabled() -> bool:

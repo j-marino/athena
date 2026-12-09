@@ -1,0 +1,13 @@
+"""The Games part."""
+
+from pathlib import Path
+
+from athena.core.parts import Part
+
+PART = Part(
+    name='games',
+    title='Games',
+    summary='Learn git and more by fixing real problems with real commands, in a sandbox.',
+    root=Path(__file__).resolve().parent,
+    tools=('games',),
+)

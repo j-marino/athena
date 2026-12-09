@@ -1,0 +1,45 @@
+{
+ "_about": "Athena's own parts, so a command can say what to install when one is missing.",
+ "parts": {
+  "ctf": {
+   "title": "CTF",
+   "summary": "Find flags and clues in challenge files, decode text and test websites you're allowed to.",
+   "tools": [
+    "ctf",
+    "steg",
+    "decode",
+    "web",
+    "wordlists"
+   ]
+  },
+  "osint": {
+   "title": "OSINT",
+   "summary": "Check where a username exists, keep profiles, and clean up links and addresses.",
+   "tools": [
+    "osint",
+    "indicators"
+   ]
+  },
+  "screen": {
+   "title": "Screen",
+   "summary": "Capture the screen, and read QR codes and text from it.",
+   "tools": [
+    "screen"
+   ]
+  },
+  "linux": {
+   "title": "Linux",
+   "summary": "See how your machine is doing, why, and how to improve and secure it.",
+   "tools": [
+    "system"
+   ]
+  },
+  "games": {
+   "title": "Games",
+   "summary": "Learn git and more by fixing real problems with real commands, in a sandbox.",
+   "tools": [
+    "games"
+   ]
+  }
+ }
+}

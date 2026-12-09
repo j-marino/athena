@@ -17,6 +17,7 @@ eggs/
 lib/
 lib64/
 parts/
+!src/athena/parts/
 sdist/
 var/
 wheels/
