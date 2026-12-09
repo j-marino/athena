@@ -102,3 +102,7 @@ expect_says = "caption file was renamed"
 [explain]
 what_changed = "Each photo has a new ending in the same folder, and its contents are the same. The caption file is untouched."
 bites = "mv replaces a file that's already there, with no warning. If both photo.jpeg and photo.jpg exist, one is lost. Use mv -n to refuse, or look with find first."
+links = [
+  { title = "find manual page", url = "https://man7.org/linux/man-pages/man1/find.1.html" },
+  { title = "BashFAQ: renaming many files", url = "https://mywiki.wooledge.org/BashFAQ/030" },
+]

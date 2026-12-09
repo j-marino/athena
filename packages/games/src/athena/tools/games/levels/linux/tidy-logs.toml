@@ -1,7 +1,7 @@
 format = 1
 id = "linux/tidy-logs"
 revision = 1
-title = "Checkpoint: tidy up a messy log folder"
+title = "Tidy up a messy log folder"
 order = 90
 chapter = "finding"
 needs = ["find", "gzip", "zcat"]
@@ -45,12 +45,19 @@ for name in app/app-march.log app/app-february.log nginx/access-march.log 'nginx
 done
 '''
 
+# Ages count back from now, so a run left for days has recent logs that grow old. A log that's
+# more than a week old by now may be compressed too. gzip keeps the time, so find can still tell.
 [[checks]]
 type = "script"
 script = '''
 cd /lab/logs || exit 1
 for name in app/app-today.log nginx/access-today.log app/app-monday.log; do
-  [ "$(cat -- "$name")" = "this is $name" ] || exit 1
+  if [ -e "$name" ]; then
+    [ ! -e "$name.gz" ] && [ "$(cat -- "$name")" = "this is $name" ] || exit 1
+  else
+    [ -n "$(find "$name.gz" -mtime +7 2>/dev/null)" ] || exit 1
+    [ "$(zcat -- "$name.gz")" = "this is $name" ] || exit 1
+  fi
 done
 '''
 
@@ -68,7 +75,7 @@ cd /lab/logs || exit 1
 '''
 
 [[feedback]]
-when = { type = "file.exists", path = "logs/app/app-today.log.gz" }
+when = { type = "script", script = '''[ -e /lab/logs/app/app-today.log.gz ] && [ -z "$(find /lab/logs/app/app-today.log.gz -mtime +7)" ]''' }
 says = "Today's log got compressed too. A program may still be writing to it. Use game reset, and add an age test to your find."
 
 [[feedback]]
@@ -133,3 +140,7 @@ expect_says = "should stay"
 [explain]
 what_changed = "Old logs are now .gz files, and zcat can still read them. Temp files are gone. Recent logs, the template and the settings file weren't touched."
 bites = "-mtime +7 counts whole days and drops the part-day, so a file has to be at least 8 days old to match. Real systems often leave this job to logrotate, which also knows how to tell a program to reopen its log."
+links = [
+  { title = "find manual page", url = "https://man7.org/linux/man-pages/man1/find.1.html" },
+  { title = "logrotate manual page", url = "https://man7.org/linux/man-pages/man8/logrotate.8.html" },
+]

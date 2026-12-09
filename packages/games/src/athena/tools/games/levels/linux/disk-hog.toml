@@ -4,7 +4,7 @@ revision = 1
 title = "Remove the one file eating the space"
 order = 10
 chapter = "files"
-needs = ["du", "find", "sort"]
+needs = ["du", "find", "sort", "xargs"]
 teaches = ["du", "find -size"]
 goal = "The largest single file under srv is gone, and every other file is still there."
 brief = """
@@ -65,8 +65,8 @@ why = "Ask find for files over a size, then remove the one it names."
 run = ["find . -type f -size +10M", "rm \"$(find . -type f -size +10M)\""]
 
 [[solutions]]
-why = "List everything by size, and take the biggest file."
-run = ["du -a . | sort -n | tail -n 5", "find . -type f -printf '%s %p\\n' | sort -n | tail -n 1 | cut -d ' ' -f 2- | xargs rm"]
+why = "List everything by size to see the biggest file, then pass its name on with a zero byte after it, which is safe for any name."
+run = ["du -a . | sort -n | tail -n 5", "find . -type f -size +10M -print0 | xargs -0 rm --"]
 
 [[not_solutions]]
 why = "The largest folder isn't the problem here: it just has several files in it."
@@ -80,4 +80,8 @@ expect_says = "main.db is gone"
 
 [explain]
 what_changed = "The runaway file is gone. It was in a hidden folder, so ls alone wouldn't have shown it. du -a and find both look in hidden folders."
-bites = "If a running program still has a deleted file open, the space isn't freed until the program closes it or stops."
+bites = "If a running program still has a deleted file open, the space isn't freed until the program closes it or stops. On a real system, df shows whether the space came back, and lsof +L1 lists deleted files that are still open."
+links = [
+  { title = "du manual page", url = "https://man7.org/linux/man-pages/man1/du.1.html" },
+  { title = "find manual page", url = "https://man7.org/linux/man-pages/man1/find.1.html" },
+]
