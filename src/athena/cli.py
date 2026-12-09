@@ -1,5 +1,6 @@
 """Command-line entry point. Each tool's commands sit under its own name."""
 
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -32,7 +33,16 @@ o shows a lesson, w writes a write-up, h shows what recipes ran, T changes colou
 A opens the assistant. Every command has its own --help, like: athena ctf analyze --help"""
 
 
-def build_app(discovery: Discovery) -> typer.Typer:
+# Commands that live here rather than in a tool's folder.
+_OWN_COMMANDS = ("assist", "explain", "update", "writeup")
+
+
+def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
+    """The whole CLI, or with `only`, just that command, which loads far less.
+
+    Tools have to load their CLI to add their commands, and that costs time on every run. The full
+    manual and its help need them all, but `athena decode auto` only needs decode.
+    """
     # athena --help is the full manual, like a man page. Each command keeps its own --help.
     root = typer.Typer(
         add_completion=False, help=ROOT_HELP, epilog=ROOT_EPILOG, add_help_option=False
@@ -113,13 +123,14 @@ def build_app(discovery: Discovery) -> typer.Typer:
             raise typer.Exit(1) from exc
         print("Updated. Your recipes, wordlists, history and progress were left as they are.")
 
-    from athena import assist_cli
+    if only in (None, "assist"):
+        from athena import assist_cli
 
-    root.add_typer(
-        assist_cli.build(discovery),
-        name="assist",
-        help="Suggest commands for what you run in your other terminals.",
-    )
+        root.add_typer(
+            assist_cli.build(discovery),
+            name="assist",
+            help="Suggest commands for what you run in your other terminals.",
+        )
 
     @root.command()
     def explain(
@@ -170,7 +181,7 @@ def build_app(discovery: Discovery) -> typer.Typer:
 
     failures = dict(discovery.failures)
     for tool in discovery.tools:
-        if tool.cli is None:
+        if tool.cli is None or only not in (None, tool.name):
             continue
         try:
             root.add_typer(tool.cli(), name=tool.name, help=tool.description)
@@ -180,4 +191,21 @@ def build_app(discovery: Discovery) -> typer.Typer:
     return root
 
 
-app = build_app(discover())
+def _wanted(arguments: list[str], discovery: Discovery) -> str | None:
+    """Which single command these arguments ask for, or None if everything has to load."""
+    if not arguments:
+        return ""  # The TUI, which doesn't use any tool's command-line part.
+    first = arguments[0]
+    known = {tool.name for tool in discovery.tools}.union(_OWN_COMMANDS)
+    return first if first in known else None
+
+
+class _App:
+    """The `athena` command. It only builds what this run needs, when it's run."""
+
+    def __call__(self, *args, **kwargs):
+        discovery = discover()
+        return build_app(discovery, _wanted(sys.argv[1:], discovery))(*args, **kwargs)
+
+
+app = _App()

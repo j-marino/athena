@@ -301,6 +301,10 @@ async def test_copying_again_quickly_does_not_crash_the_panel():
     discovery = tools(lambda text: [Suggestion("two", f"S{i}") for i in range(int(text) % 3 + 1)])
     app = make_app(*changes, ClipboardChange(skipped="Empty"), discovery=discovery, assist=True)
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        # Waits for the last change, since a busy machine can take longer than any fixed pause.
+        for _ in range(100):
+            if "Empty" in text_of(app, "#assistant-text"):
+                break
+            await pilot.pause(0.05)
         assert options(app) == []
         assert "Empty" in text_of(app, "#assistant-text")
