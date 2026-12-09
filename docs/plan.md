@@ -4,7 +4,7 @@ This is the working plan, kept in the repo so it changes with the code. Measurem
 
 **The call:** stay Python. "Starts at login" needs no resident process. Rust only enters for something that truly must stay resident, or under the other gates in 1.4.
 
-**Progress:** Phases 0 to 3 are done on `linux-poweruser`.
+**Progress:** Phases 0 to 3b are done on `linux-poweruser`. The owner chose games and modularity first, so the order is section 7.8's: G1, G2, M1, M2, M3, then Phase 4.
 
 **Measured after Phase 3, on the benchmark in `scripts/bench.py`:** the flag search went from 1,591 ms to 248 ms on 4 MiB (the plan's estimate of 590x was for two patterns alone, and the other steps remain), and `athena decode auto` from about 360 ms to about 120 ms. The bash hook went from about 900 µs to 30 µs per prompt.
 
@@ -14,7 +14,7 @@ This is the working plan, kept in the repo so it changes with the code. Measurem
 - Tips read a terminal's commands when it closes, and only speak up for serious time saves or missed commands and flags. All of it can be turned off (4.10.7, which replaces the hourly learning in 4.9 and the tip thresholds in 4.10.3).
 - Athena gives a general overview of the machine (4.12), and answers plain-English questions (4.13), without AI.
 - Athena never runs as root in general. A person can run `athena collect` with sudo to gather read-only data (4.14).
-- Games for learning tech skills, and installing only the parts you want, are planned in section 7. Its proposed phase order is awaiting the owner's decision.
+- Games for learning tech skills, and installing only the parts you want, are planned in section 7. The owner chose this order: games and modularity before the system tools.
 
 ---
 
@@ -2077,20 +2077,21 @@ A part must not ship `athena/__init__.py` or `athena/tools/__init__.py`. If it d
 ```python
 @dataclass(frozen=True)
 class Part:
-    name: str                 # Must match its folder. Also the extra's name.
+    name: str  # Must match its folder. Also the extra's name.
     title: str
     summary: str
-    api: int                  # Must equal core's PART_API.
-    root: Path                # Folder with lessons.json, recipes/, levels/ and so on.
-    requires: tuple[str, ...] = ()   # Other parts. Data links only, never imports.
-    tools: tuple[str, ...] = ()      # Tool folders it owns.
-    domains: tuple[Domain, ...] = () # Plan 2.2's hooks.
+    api: int  # Must equal core's PART_API.
+    root: Path  # Folder with lessons.json, recipes/, levels/ and so on.
+    requires: tuple[str, ...] = ()  # Other parts. Data links only, never imports.
+    tools: tuple[str, ...] = ()  # Tool folders it owns.
+    domains: tuple[Domain, ...] = ()  # Plan 2.2's hooks.
     commands: Callable[[typer.Typer], None] | None = None  # Top-level ones, like writeup.
-    placeholders: Mapping[str, Callable] = {}    # {wordlist:x}, {context}
+    placeholders: Mapping[str, Callable] = {}  # {wordlist:x}, {context}
     sandbox_binds: Callable[[], list[tuple[str, str]]] | None = None  # /wordlists
-    on_command: Callable | None = None           # Assist handlers.
+    on_command: Callable | None = None  # Assist handlers.
 
-def discover_parts() -> PartDiscovery: ...   # Same shape as Discovery, with failures.
+
+def discover_parts() -> PartDiscovery: ...  # Same shape as Discovery, with failures.
 ```
 
 **Data is by convention.** If the file exists under `root`, the engine merges it:

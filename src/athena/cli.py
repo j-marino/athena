@@ -1,5 +1,6 @@
 """Command-line entry point. Each tool's commands sit under its own name."""
 
+import json
 import sys
 from pathlib import Path
 from typing import Annotated
@@ -8,6 +9,8 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
+from athena.contract import EXIT_FAILED, SCHEMA
+from athena.core import root_guard
 from athena.core.registry import Discovery, discover
 
 ROOT_HELP = """\
@@ -67,6 +70,13 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
             str | None,
             typer.Option("--theme", help="A colour scheme for this time, like nord. T changes it."),
         ] = None,
+        _allow_root: Annotated[
+            bool,
+            typer.Option(
+                root_guard.ALLOW_FLAG,
+                help="Run as root anyway. Goes first. Reading files then needs the sandbox.",
+            ),
+        ] = False,
         _help: Annotated[
             bool,
             typer.Option(
@@ -200,12 +210,27 @@ def _wanted(arguments: list[str], discovery: Discovery) -> str | None:
     return first if first in known else None
 
 
+def _refuse(problem: str, arguments: list[str]) -> None:
+    """Say why it stopped. With --json, a script still gets JSON."""
+    if "--json" in arguments:
+        print(json.dumps({"schema": SCHEMA, "status": "error", "errors": [problem]}))
+    else:
+        Console(stderr=True).print(Text(problem, style="red"))
+    raise SystemExit(EXIT_FAILED)
+
+
 class _App:
     """The `athena` command. It only builds what this run needs, when it's run."""
 
     def __call__(self, *args, **kwargs):
+        arguments = sys.argv[1:]
+        problem = root_guard.refusal(arguments)
+        if problem:
+            _refuse(problem, arguments)
+        if arguments[:1] == [root_guard.ALLOW_FLAG]:
+            arguments = arguments[1:]
         discovery = discover()
-        return build_app(discovery, _wanted(sys.argv[1:], discovery))(*args, **kwargs)
+        return build_app(discovery, _wanted(arguments, discovery))(*args, **kwargs)
 
 
 app = _App()

@@ -1,11 +1,14 @@
 {
  "": [
+  "--allow-root",
   "--assist",
   "--help",
   "--theme",
   "-h"
  ],
- "assist": [],
+ "assist": [
+  "--no-flags"
+ ],
  "assist hook": [
   "shell"
  ],
@@ -165,6 +168,13 @@
   "--recursive",
   "-r",
   "path"
+ ],
+ "system": [],
+ "system boot": [
+  "--from-snapshot",
+  "--json",
+  "--save-snapshot",
+  "--stable"
  ],
  "update": [
   "--yes",

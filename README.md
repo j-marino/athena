@@ -100,6 +100,8 @@ Only the folder you give is scanned, without its subfolders, unless you turn on 
 
 **Safety.** Athena never runs challenge files. Its own checks only read them, and archives are read in memory, never extracted to disk. Those checks also run in the sandbox, since a crafted file could exploit a bug in something like an image decoder. They can see only the file or folder you're scanning (for a single file, the folder it's in), with no network and no home folder. Tools like `binwalk` run only in a sandbox too (see [Recipes](#recipes)). Without bubblewrap, Athena's own checks still run, with your normal access, and a warning says so. If you run a suggested command yourself, check it first, and run challenge binaries only in a VM.
 
+**Root.** Athena won't run as root, because it reads files from strangers, and nothing it does needs root. Only help and `athena explain` still work under `sudo`. If you're sure, for example inside a container, start with `athena --allow-root`. Anything that reads files, like CTF, Steg or the TUI, then also needs bubblewrap.
+
 ## Recipes
 
 Recipes are small bash scripts that run analysis tools on challenge files. CTF and Steg come with some, like `binwalk`, `exiftool`, `steghide` with no passphrase, and `pngcheck`. Their output is checked for flags, and appears in the findings as "ran". They run alongside Athena's own checks, several at once.
