@@ -14,7 +14,7 @@ from pathlib import Path
 import yaml
 
 from athena.core import settings
-from athena.core.findings import KIND_ORDER, Finding
+from athena.core.findings import KIND_ORDER, Finding, valid_rule
 from athena.core.sanitize import sanitize
 
 FORMAT_VERSION = 1
@@ -59,6 +59,7 @@ def render(progress: Progress) -> str:
                 "detail": finding.detail,
                 "commands": list(finding.commands),
                 "done": finding.key in progress.done,
+                **({"rule": finding.rule} if finding.rule else {}),
             }
             for finding in sorted(_kept(progress), key=lambda item: item.order)
         ],
@@ -182,6 +183,8 @@ def _finding(item: object) -> Finding | None:
         _text(item.get("title")),
         _text(item.get("detail")),
         tuple(sanitize(command) for command in commands if isinstance(command, str)),
+        # Older files have no rule, and a damaged one is dropped. The title is used instead.
+        rule=item["rule"] if valid_rule(item.get("rule")) else "",
     )
 
 

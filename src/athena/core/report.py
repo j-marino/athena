@@ -89,11 +89,12 @@ def contract_finding(finding: Finding, tool: str = "") -> dict:
     digest = hashlib.sha256(
         f"{finding.path}\0{finding.kind}\0{finding.title}".encode()
     ).hexdigest()[:12]
-    rule = f"{tool or 'athena'}.{finding.kind}"
+    rule = finding.rule or f"{tool or 'athena'}.{finding.kind}"
     return {
         "id": f"{rule}:{digest}",
         "rule": rule,
-        "rule_stability": "provisional",
+        # Only a finding without a permanent rule id is marked, as the schema says.
+        **({} if finding.rule else {"rule_stability": "provisional"}),
         "domain": tool,
         "kind": finding.kind,
         "class": _CLASSES[finding.kind],
