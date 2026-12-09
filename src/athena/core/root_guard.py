@@ -17,6 +17,7 @@ _SAFE_WITHOUT_SANDBOX = {
     "explain",
     "indicators",
     "osint",
+    "cmd",
     "overview",
     "packages",
     "system",

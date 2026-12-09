@@ -115,7 +115,9 @@
     "health.memory_pressure",
     "health.oom_system",
     "health.cpu_pressure",
-    "health.power_saver"
+    "health.power_saver",
+    "bottleneck.cpu",
+    "bottleneck.memory"
    ],
    "levels": [
     "linux/stop-cpu-hog"
@@ -125,7 +127,9 @@
   {
    "rules": [
     "health.disk_full",
-    "health.io_pressure"
+    "health.io_pressure",
+    "bottleneck.io",
+    "bottleneck.disk_busy"
    ],
    "levels": [
     "linux/disk-hog",
