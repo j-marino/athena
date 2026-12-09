@@ -15,14 +15,13 @@ from athena.safety import probe
 
 runner = CliRunner()
 # Sections that are built, and tested in their own files. Add yours here when it's built.
-BUILT = {"radio", "public"}
+BUILT = {"hardware", "radio", "public"}
 
 
 @pytest.mark.parametrize(
     ("arguments", "sections"),
     [
         ([], DEFAULT),
-        (["usb"], ("hardware",)),
         (["connections"], ("connections",)),
     ],
 )
@@ -31,13 +30,12 @@ def test_each_section_says_it_was_not_checked(arguments, sections):
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["schema"] == SCHEMA and data["command"]["tool"] == "recon"
-    stubs = [check for check in data["checks"] if check["id"].split(".")[1] not in BUILT]
-    assert [check["id"] for check in stubs] == sorted(
-        f"recon.{n}" for n in sections if n not in BUILT
-    )
-    assert {check["status"] for check in stubs} == {"skipped"}
     assert data["status"] == "partial"
-    if not BUILT & set(sections):
+    stubs = sorted(f"recon.{n}" for n in sections if n not in BUILT)
+    checks = [check for check in data["checks"] if check["id"] in stubs]
+    assert [check["id"] for check in checks] == stubs
+    assert {check["status"] for check in checks} == {"skipped"}
+    if not set(sections) & set(BUILT):
         assert data["findings"] == []
 
 

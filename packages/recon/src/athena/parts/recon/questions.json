@@ -1,6 +1,29 @@
 {
  "questions": [
   {
+   "id": "recon.usb.attached",
+   "question": "What USB devices are plugged in?",
+   "ask": [
+    "what is plugged into my computer",
+    "what usb devices are connected",
+    "list my usb devices",
+    "is there anything odd plugged in"
+   ],
+   "says": "athena recon usb lists every USB device, what each part says it is, and anything that doesn't fit, like a drive that can also type."
+  },
+  {
+   "id": "recon.usb.badusb",
+   "question": "Can a USB stick type on my computer?",
+   "ask": [
+    "is this usb safe",
+    "is this usb stick safe to plug in",
+    "can a usb drive act like a keyboard",
+    "what is badusb",
+    "how do i block usb devices"
+   ],
+   "says": "Yes: a stick can also say it's a keyboard, and Linux trusts it at once. athena recon usb flags a drive with a keyboard part, and shows how to set up USBGuard so new devices wait until you allow them."
+  },
+  {
    "id": "radio.nearby",
    "question": "What Wi-Fi networks are around me?",
    "ask": [

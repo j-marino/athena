@@ -1,0 +1,24 @@
+#
+#	A small, synthetic usb.ids for recon's tests, in the real file's format.
+#	Ids copied from the real list. 1209:beef and 1234:5678 are left out on purpose.
+#
+0781  SanDisk Corp.
+	5567  Cruzer Blade
+05e3  Genesys Logic, Inc.
+	0608  Hub
+0951  Kingston Technology
+	1666  DataTraveler 100 G3/G4/SE9 G2/50 Kyson
+1050  Yubico.com
+	0407  Yubikey 4/5 OTP+U2F+CCID
+1209  Generic
+18d1  Google Inc.
+	4ee3  Nexus/Pixel Device (tether)
+1d6b  Linux Foundation
+	0002  2.0 root hub
+8087  Intel Corp.
+	0029  AX200 Bluetooth
+
+# List of known device classes, subclasses and protocols
+C 00  (Defined at Interface level)
+8087  Not a vendor: the class list has started, so this line is never read
+	0029  Wrong name
