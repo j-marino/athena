@@ -389,3 +389,28 @@ def test_nothing_in_this_module_runs_the_command():
     source = commands.__file__
     text = open(source).read()
     assert "subprocess" not in text and "os.system" not in text
+
+
+def test_manuals_are_cached_until_the_program_changes(tmp_path, monkeypatch):
+    program = tmp_path / "bin" / "frob"
+    program.parent.mkdir()
+    program.write_text("")
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", str(program.parent))
+    reads = []
+
+    def read(name):
+        reads.append(name)
+        return "NAME\n       frob - frobs\n\nOPTIONS\n       -z     Zap the frobs.\n"
+
+    monkeypatch.setattr(commands.probe, "read_manual", read)
+    for _ in range(2):
+        [stage] = commands.explain("frob -z")
+        assert stage.flags[0].meaning == "zap the frobs" and stage.summary == "frobs"
+    assert reads == ["frob"], "The second time came from the cache."
+    program.write_text("a newer version")
+    commands.explain("frob -z")
+    assert reads == ["frob", "frob"]
+    cache = next(commands._cache_dir().glob("frob-*.json"))
+    cache.write_text("{not json")
+    assert commands.explain("frob -z")[0].flags[0].meaning == "zap the frobs"

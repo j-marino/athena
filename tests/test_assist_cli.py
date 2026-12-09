@@ -104,3 +104,19 @@ def test_a_parts_ideas_can_be_turned_off_from_the_command_line():
     assert runner.invoke(app, ["assist", "ideas", "nopart", "off"]).exit_code == 1
     runner.invoke(app, ["assist", "ideas", "ctf", "on"])
     assert cli_assist.ideas_off() == set()
+
+
+def test_e_and_a_number_explains_every_flag_with_its_source(out, monkeypatch):
+    from athena.domains.shell import command_help, commands
+
+    manual = "OPTIONS\n       -Z     Zap the frobs.\n"
+    monkeypatch.setattr(commands.explain, "__defaults__", (lambda name: manual,))
+    item = Suggestion("assist", "Look", COPY, "tar -x -Z -q a.tar", "Why.")
+    assist_cli._choose("e1", [item])
+    text = out.getvalue()
+    assert "tar -x  extract the contents   (from Athena's notes)" in text
+    assert "tar -Z  zap the frobs   (from its manual page)" in text
+    assert "tar -q  Athena doesn't know this one. Try: man tar" in text
+    assert command_help.explain_all("ls") == []
+    assist_cli._choose("e1", [Suggestion("assist", "x", COPY, "ls", "Why.")])
+    assert "no flags to explain" in out.getvalue()
