@@ -51,6 +51,7 @@ These are tested (`tests/test_architecture.py`) or are promises in the README. D
 - **System checks only read, through `safety/probe.py`.** No shell, no root, no prompts, only commands on its list. Text read from the system never goes into a command unless it's validated. `tests/test_architecture.py` stops domains using `subprocess` or the network, and stops AI libraries anywhere.
 - **Never claim what wasn't checked.** A system check that couldn't read something reports it as `skipped` or `failed`, and never as fine. Never keep a list of networks a person has been on.
 - **Athena refuses to run as root** (`core/root_guard.py`), apart from help, `explain` and `collect`. `collect` is the only thing made for root: fixed read-only commands, no hashes, no private keys, and it saves as the person who ran sudo. `--allow-root` overrides it, but reading files then needs bubblewrap. `tests/test_root_guard.py` checks every command, so a new one can't skip this.
+- **Nothing of Athena's stays running, and nothing starts unless a person turned it on.** `athena background` is a one-shot systemd user timer about once an hour. It only reads and warns, and never blocks or changes anything. It keeps no network names, addresses or log text, and desktop notifications hold fixed text only, since anyone can see a screen.
 - **Never overwrite a user's files.** Their recipes, wordlists, themes and history live outside the package, so updates can't touch them. Athena's manifest lists only what it downloaded.
 
 ## Style

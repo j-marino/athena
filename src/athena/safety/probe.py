@@ -177,6 +177,12 @@ def run_dnf(query: str) -> ProbeResult:
     return ProbeResult(clean, result.stdout, result.exit_code, result.failure, result.truncated)
 
 
+def notify(title: str, body: str) -> None:
+    """A desktop notification. Callers pass fixed text, not anything read from your system."""
+    if shutil.which("notify-send"):
+        _execute(("notify-send", "--app-name=Athena", "--", title, body), 5)
+
+
 def valid_program(name: str) -> bool:
     """A bare program name. Never a path, since man would read any file it's pointed at."""
     return bool(_PROGRAM.fullmatch(name))

@@ -61,7 +61,8 @@
     "overview",
     "packages",
     "tips",
-    "cmd"
+    "cmd",
+    "background"
    ],
    "commands": [
     "collect",

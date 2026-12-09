@@ -7,7 +7,8 @@ This is the working plan, kept in the repo so it changes with the code. Measurem
 **Progress on `linux-poweruser`:**
 - **Done:** Phases 0 to 3b, G1, G2, G3, M1, M2, M3, Phase 4, the machine overview (6b), questions (6c), `athena collect`, warnings (4.15), bottlenecks (6), dnf packages (part of 7), `athena cmd` (8), tips (10, without witness-tested rewrites), improvements, `doctor` and `debug-bundle` (11), and the repositioning text (12). Overview findings suggest game levels (`practice.json`).
 - **In progress with agents:** a review of every game subject, Docker and Kubernetes (G4 and G5, downloads approved by the owner), and a new `systems` part for Rust.
-- **Left out on purpose for now:** login start (Phase 9, optional, and tips no longer need it), apt and pacman backends, the rule-keyed ranking of 5b (older findings use provisional rule ids), sorting tests by part so each part is proven alone in CI, splitting flag notes by part, and the external plugin protocol.
+- **Added at the owner's request:** optional login start (Phase 9), as `athena background`: warnings about changes (4.15) and boot history. Off by default.
+- **Left out on purpose for now:** apt and pacman backends, the rule-keyed ranking of 5b (older findings use provisional rule ids), sorting tests by part so each part is proven alone in CI, splitting flag notes by part, and the external plugin protocol.
 - **Waiting on a person:** playing the levels, and running `athena collect` under real sudo.
 
 **Measured after Phase 3, on the benchmark in `scripts/bench.py`:** the flag search went from 1,591 ms to 248 ms on 4 MiB (the plan's estimate of 590x was for two patterns alone, and the other steps remain), and `athena decode auto` from about 360 ms to about 120 ms. The bash hook went from about 900 µs to 30 µs per prompt.
