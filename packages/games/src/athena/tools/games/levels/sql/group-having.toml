@@ -97,3 +97,8 @@ expect_says = "That's a table"
 [explain]
 what_changed = "shop.db has a new view. It stores the question, not the answer, so the report is worked out again each time."
 bites = "A condition on a total can't go in WHERE: SQLite refuses it with a misuse of aggregate error. And the view's speed is the query's speed, as nothing is stored."
+links = [
+  { title = "SQLite: functions that add up groups", url = "https://www.sqlite.org/lang_aggfunc.html" },
+  { title = "SQLite: CREATE VIEW", url = "https://www.sqlite.org/lang_createview.html" },
+  { title = "PostgreSQL tutorial: WHERE and HAVING", url = "https://www.postgresql.org/docs/current/tutorial-agg.html" },
+]

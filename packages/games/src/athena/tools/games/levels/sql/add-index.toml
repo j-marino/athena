@@ -6,7 +6,7 @@ order = 90
 chapter = "upkeep"
 needs = ["python3"]
 teaches = ["CREATE INDEX", "EXPLAIN QUERY PLAN"]
-goal = "Add an index so that SELECT * FROM orders WHERE customer_id = 42 no longer reads the whole table."
+goal = "Add an index so that SELECT id, status, total FROM orders WHERE customer_id = 42 no longer reads the whole table."
 brief = """
 The order history page slows down as the shop grows. Its query reads every row to find one customer's orders. To see
 how the database plans to run it, put EXPLAIN QUERY PLAN in front of the query. SCAN means reading it all. orders has the
@@ -30,7 +30,14 @@ db.commit()
 [[checks]]
 type = "sql.query"
 db = "shop/shop.db"
-sql = "EXPLAIN QUERY PLAN SELECT * FROM orders WHERE customer_id = 42"
+sql = "EXPLAIN QUERY PLAN SELECT id, status, total FROM orders WHERE customer_id = 42"
+contains = "USING"
+
+# A second customer, so an index made only for customer 42 doesn't count.
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "EXPLAIN QUERY PLAN SELECT id, status, total FROM orders WHERE customer_id = 7"
 contains = "USING"
 
 [[checks]]
@@ -46,7 +53,7 @@ when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'has' FROM sqlit
 [hints]
 steps = [
   "Without help the database reads all 5,000 rows. An index is a sorted list of one column's values, so it can jump straight to the ones it wants.",
-  "Run EXPLAIN QUERY PLAN SELECT * FROM orders WHERE customer_id = 42 before and after. Look at CREATE INDEX, and index the column in the WHERE.",
+  "Run EXPLAIN QUERY PLAN SELECT id, status, total FROM orders WHERE customer_id = 42 before and after. Look at CREATE INDEX, and index the column in the WHERE.",
   "CREATE INDEX orders_customer ON orders (customer_id)",
 ]
 
@@ -70,4 +77,8 @@ expect_says = "doesn't use it"
 
 [explain]
 what_changed = "orders has an index on customer_id, so the plan now says SEARCH ... USING INDEX. The rows themselves didn't change."
-bites = "Every index has to be updated on every write, and takes up disk space. Add them for queries you really run, and check the plan afterwards, as the database can choose not to use one."
+bites = "Every index has to be updated on every write, and takes up disk space. Add them for queries you really run, and check the plan afterwards, as the database can choose not to use one. The plan's wording is for people to read and changes between versions: older SQLite says SCAN TABLE orders."
+links = [
+  { title = "SQLite: EXPLAIN QUERY PLAN", url = "https://www.sqlite.org/eqp.html" },
+  { title = "SQLite: how the query planner uses indexes", url = "https://www.sqlite.org/queryplanner.html" },
+]
