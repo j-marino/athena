@@ -4,21 +4,11 @@ This is the working plan, kept in the repo so it changes with the code. Measurem
 
 **The call:** stay Python. "Starts at login" needs no resident process. Rust only enters for something that truly must stay resident, or under the other gates in 1.4.
 
-**Progress on `linux-poweruser`:**
-- **Done:** Phases 0 to 3b, G1, G2, G3, M1, M2, M3, Phase 4, the machine overview (6b), questions (6c), `athena collect`, warnings (4.15), bottlenecks (6), dnf packages (part of 7), `athena cmd` (8), tips (10, without witness-tested rewrites), improvements, `doctor` and `debug-bundle` (11), and the repositioning text (12). Overview findings suggest game levels (`practice.json`).
-- **Done on 2026-12-09:** general command help (8: Linux ideas, a switch per part, install hints for five distros, a 178-pair man table with none wrong); the grouped sidebar and the first 27 permanent rule ids (5b); the tips program check, `level`, `wrong`, `pause` and `--alternatives` (10); the review of every game subject, now 139 levels; the Rust level fixes and keeping sandbox crashes out of coredumpctl; a quick default test run (about 70 s) with `--full` for every level proof (about 3 min). At the owner's request: CTF ideas off by default with a tip in challenge folders, clearer page titles, and a readable overview with `--brief`.
-- **Planned, not built:** recon (`docs/recon-plan.md`, decisions 51 to 63), which is next, and then an agent harness (`docs/agent-harness-plan.md`, decisions 65 to 79). The owner decided against an MCP server for now (decision 64), so decision 14 stands.
-- **Started, more to do:** Docker and Kubernetes (G4 and G5, one level each, downloads approved by the owner), and the `systems` part (Rust, 40 levels).
-- **Added at the owner's request:** optional login start (Phase 9), as `athena background`: warnings about changes (4.15) and boot history. Off by default.
-- **Left out on purpose for now:** apt and pacman backends, sorting tests by part so each part is proven alone in CI, splitting flag notes by part, and the external plugin protocol.
-- **Waiting on a person:** playing the levels, and running `athena collect` under real sudo.
-
 **Measured, on one machine, by `scripts/bench.py` and timing the real commands:** the flag search went from 1,591 ms to 248 ms on 4 MiB, and the bash hook from about 900 µs to 30 µs per prompt. An earlier figure here said `athena decode auto` went from 360 ms to 120 ms. That was wrong: the script only imported the module and never ran the command. The real time was about 275 ms before Typer was pinned (see the numbers in the commit that pinned it).
 
 **Rust, checked again with measurements:** most slow time and memory is in other programs, like `dnf` (214 MB) and `journalctl` (52 MB), which Rust can't change. A prototype scanner was about 4 to 11 times faster on base64 and hex, and slower on prefixes, but files of 1 MiB or more already go to `strings | grep`. The owner chose to skip Rust. A small always-running watcher, at 2.3 MB against Python's 9 MB, is still the most likely reason to revisit that, for instant warnings.
 
 **Owner's decisions so far:**
-- Work happens on `linux-poweruser`, phase by phase.
 - Starting at login is optional and off by default (decision 17).
 - Tips read a terminal's commands when it closes, and only speak up for serious time saves or missed commands and flags. All of it can be turned off (4.10.7, which replaces the hourly learning in 4.9 and the tip thresholds in 4.10.3).
 - Athena gives a general overview of the machine (4.12), and answers plain-English questions (4.13), without AI.
@@ -1239,9 +1229,6 @@ athena overview                     # as you: now includes that data
 ---
 
 ## 5. Phased migration
-
-**Branch:** `linux-poweruser`, cut from `main` once the assist tuning has landed. If the main checkout is still in active use, use a separate worktree: `git worktree add ../athena-poweruser -b linux-poweruser main`. Merge `main` in regularly. Each phase ends with `uv run pytest -q`, ruff and `scripts/trial.py` passing.
-
 Sizes are lines changed, a rough judgement. Phases 0-4 are independently shippable to `main`.
 
 **Keeping `athena ctf ...` working, across every phase:**

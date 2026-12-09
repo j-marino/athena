@@ -47,12 +47,12 @@ No level ID was renamed. Every ID in `practice.json` still exists.
 - `git/merge-conflict` used to pass with conflict markers still in the file. `git/clone-and-push` used to accept any upstream. `git/find-bug` could be finished in the middle of a bisect. All three are fixed.
 - `git/rejected-push` still accepts a merge, and `git/second-folder` still accepts `stash --index`. Both are deliberate, since only the end state counts, and the text now says so.
 - `ssh/first-key` explains ed25519 ([OpenSSH 9.5 release notes](https://www.openssh.org/releasenotes.html)). `ssh/changed-host-key` compares the fingerprint first, instead of trusting `ssh-keyscan` output.
-- SSH setup keys with no `-C` showed the owner's real username inside the lab, as `jman@athena-lab`. Fixed in SSH. **Other subjects' setup scripts haven't been checked for this.**
+- SSH setup keys with no `-C` showed the owner's real username inside the lab, as `[user]@athena-lab`. Fixed in SSH. **Other subjects' setup scripts haven't been checked for this.**
 - `sql/add-index` no longer accepts an index made only for the one customer in the goal. `sql/remove-duplicates` no longer accepts a partial unique index.
 
 ## What the spikes found
 
-Measured on this laptop (14 GB, Fedora, kernel 7.3, podman 6.2.1, systemd 262) with other work running. **One machine and one distro only.** The plan asked for a second distro, and that wasn't done.
+Measured on repo-owners laptop (14 GB, Fedora, kernel 7.3, podman 6.2.1, systemd 262) with other work running. **One machine and one distro only.** Other distros and desktop envs need testing and development.
 
 ### Docker: passed
 
@@ -121,7 +121,7 @@ What depends on it:
 
 **Second review: linux, regex, bash, networking, security, systemd**
 
-Each level was read against the man pages on this machine (GNU findutils 4.11, tar 1.35, grep, sed, gawk, bash, curl, OpenSSL 4.0.3, GnuPG, systemd 262) and the linked pages, and every changed or new level passed `athena games verify` after merging `linux-poweruser`. Every level in these six subjects now has links, checked to load (man7.org, freedesktop.org, Greg's wiki, MDN, curl.se, docs.openssl.org, gnupg.org, nftables wiki, Arch Wiki, regular-expressions.info, Grymoire). gnu.org timed out from here every time, so no gnu.org links were added.
+Each level was read against the man pages on this machine (GNU findutils 4.11, tar 1.35, grep, sed, gawk, bash, curl, OpenSSL 4.0.3, GnuPG, systemd 262) and the linked pages, and every changed or new level passed `athena games verify`. Every level in these six subjects now has links, checked to load (man7.org, freedesktop.org, Greg's wiki, MDN, curl.se, docs.openssl.org, gnupg.org, nftables wiki, Arch Wiki, regular-expressions.info, Grymoire). gnu.org timed out from here every time, so no gnu.org links were added.
 
 - **Lab identity leak, fixed in the engine.** Setup scripts, checks and solutions ran with the host's real `/etc/passwd` (the owner's username, full name and every other account). Only the learner's shell had the made-up `learner` account. `lab.identity_binds` now gives setup, checks and solutions the same one-user files, and `tests/games/test_lab.py` checks it. No setup script in these six subjects wrote a username itself (gpg and openssl names are all given explicitly), but now one can't by accident.
 - **Still visible in every lab, not fixed:** `/etc/hostname`, `/etc/machine-id` and the rest of the real `/etc` are bound read-only, so `cat /etc/hostname` shows the real machine's name, even though `hostname` says athena-lab. That's `core/sandbox.py`, which other work was touching, so it's left for a decision.

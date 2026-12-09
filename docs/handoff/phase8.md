@@ -1,7 +1,4 @@
 # Phase 8: general command help. Notes for whoever picks this up
-
-Done on the branch `worktree-agent-a91700b9e36bfdc9f`, which is merged up to date with `linux-poweruser` (at `bd98689`).
-
 ## What's done
 
 **General ideas, from the Linux part** (`packages/linux/src/athena/domains/shell/assist.py`, registered as the `assist` provider in `parts/linux/__init__.py`). Each idea comes from the exit code, the folder, or facts read from files without running anything: whether a file exists, its permission bits, its first line, and the small files in `.git`. When an idea is only possibly the cause, the text says so and it's `low` confidence, so it's shown last. Every one is copy-only: none has `runs`.

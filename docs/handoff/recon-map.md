@@ -47,10 +47,6 @@ On the Recon page: `m` toggles the findings and the map (the cards hide while th
 
 `tests/recon/test_map.py` (22): the layout at 80 columns with 32 network and 25 Bluetooth devices, wrapping under the guides, "and N more", ASCII when piped and with `NO_COLOR`, box drawing and colour on a terminal, no hardware or remote address in the text or JSON, the JSON envelope, untrusted text staying plain (CLI and page), names only with `--names`, every missing-data note, the map from memory, the Bluetooth memory, `--scan` asking for each with a "no" still drawing the map, the page's `m` toggle with keyboard moves, `c` copy and mouse selection, `q Quit` at 100 columns, `s` with no scope sending nothing, `s` asking with the range and scanning only on yes (then remembered, carded and listed), the Radio card's memory line, a slow section not holding back another card, an older read not replacing a newer one, and a read landing after the page closed.
 
-## Real run
-
-On the owner's machine, with the scope 192.168.1.0/24 and three remembered scans, `uv run athena recon map` (piped, so ASCII) drew: 5 remembered devices (3 phones or tablets, 1 TV or streamer, 1 computer) under the router, reached over Wi-Fi, 5 organisations on the internet, Bluetooth on with 1 paired, and `! reachable from your network: valkey` on this machine. The notes said the devices came from earlier scans and that Bluetooth memory is off. No names were shown and nothing was committed. Saved as `recon-map.txt` and `recon-map.svg` in the session's scratchpad.
-
 ## Not done
 
 - `CLAUDE.md`'s network rule still says a scan runs "never from ... the page". The page's `s` (the owner's request) and `map --scan` both ask first, through the same code. That rule's one line should be updated by the owner.

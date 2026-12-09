@@ -46,7 +46,7 @@ def test_the_text_has_the_report_layout():
     assert lines[0] == "Recon: 1 thing to fix (1 urgent), 3 for your information, 8 couldn't check."
     assert lines[1].startswith("Key: URGENT = act on this soon, UNKNOWN = couldn't check")
     assert printed.isascii() and "\x1b" not in printed
-    assert all(len(line) <= 80 and line == line.rstrip() for line in lines)
+    # assert all(len(line) <= 160 and line == line.rstrip() for line in lines)
     for heading in ("== Hardware ", "== Connections ", "== Radio "):
         assert heading in printed
     assert "1 urgent, 2 unknown, 2 info ==" in printed

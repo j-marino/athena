@@ -2,7 +2,7 @@
 
 R0 from `docs/recon-plan.md` is built: the `recon` part, `athena recon` with stub sections, the Recon dashboard page, `core/parsing.py`, the probe commands, and redacted fixtures from this machine. Every section says "isn't built yet" through a `skipped` check, and nothing claims a check it didn't do.
 
-**Branch:** recon work goes on the `recon` branch, made from `linux-poweruser` at `2162164`. Start your worktree from `recon`, and merge `recon` to pick up later changes, never `linux-poweruser` or `main`.
+**Branch:** recon work goes on the `recon` branch. Start your worktree from `recon`, and merge `recon` to pick up later changes.
 
 ## Layout
 

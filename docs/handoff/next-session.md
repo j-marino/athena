@@ -4,9 +4,35 @@ Start here. The full plan is `docs/plan.md`, and its progress list at the top is
 
 ## Start here: recon, on the `recon` branch
 
-**Work on `recon`, not `linux-poweruser`.** The owner asked for recon on its own branch, made from `linux-poweruser` at `2162164`. **Don't merge it into `linux-poweruser` or `main` until the owner says so.** At `5428b77`, `uv run pytest -q --full` gave 3936 passed and 6 skipped, `scripts/trial.py` solves 6 of 6, and ruff is clean.
+**Work on `recon`.** The owner asked for recon on its own branch. **Don't merge it into `main` until the owner says so.** At `5428b77`, `uv run pytest -q --full` gave 3936 passed and 6 skipped, `scripts/trial.py` solves 6 of 6, and ruff is clean.
 
 Recon is its own part, like ctf, osint and games: `packages/recon/` (`athena-recon`), the `recon` extra, an entry in `data/parts.json`, and its own dependencies (`httpx`, `jeepney`). Architecture tests keep core from importing it, and only `tools/recon/public.py` and `lan_scan.py` may open sockets.
+
+### First: real data still in git history (owner to decide)
+
+A check on 2026-12-09 compared this machine's real identifiers with everything committed that day. Four kinds had been committed. They're replaced with placeholders on `recon` at `803ad5c`, so `recon`'s current files hold none of them, but:
+
+- **Older commits on both branches** still hold the values. Each entered at:
+  - the Wi-Fi name and the account name: `92a6134`, on both branches
+  - two real hardware addresses from the owner's network (router or neighbours), in `tests/recon/test_fixtures.py`: `215e3aa`, `recon` only
+  - a local device address (`192.168.1.x`), in `docs/handoff/recon-network.md`: `b17a2ed`, `recon` only
+
+**Nothing has been pushed,** so the history can still be rewritten. The plan that was offered and not yet approved:
+1. Make backup branches of both.
+2. Rewrite branches' local history to replace those values in every commit, for example with `git filter-repo --replace-text`.
+3. Check with `git log --all -S'<value>'` that none remain.
+
+Commit ids change from where each value first entered. **Ask the owner before doing any of it, and before any push.**
+
+To check again: collect the machine's real identifiers into a file that isn't committed, then search `git diff 13a93d4 <branch>` and `git log --all -S` for each. The identifiers are:
+- hardware addresses from `ip -j link` and `ip -j neigh`, and `/sys/class/bluetooth/hci0/address`
+- USB serials
+- Wi-Fi names from `nmcli`
+- `/etc/machine-id`
+- the owner's name
+- global IPv6 addresses
+
+Don't print the values. Report only which files and commits match. Fixtures keep private addresses like the router's `192.168.1.254` on purpose.
 
 ### What's built
 
@@ -50,7 +76,7 @@ The owner's real data on this machine: the scope holds `192.168.1.0/24`, and `~/
 - Whether a network without IPv6 makes the public check `skipped` rather than `failed`.
 - No real request to `stat.ripe.net` has been sent: `recon-r5.md` has the owner's test steps.
 - A drag selection on the page is lost if the Hardware card's 2-second re-read changes the findings mid-drag.
-- **Fixed on this branch only:** `athena debug-bundle` no longer saves BlueZ's raw reply, which held nearby devices' names. `linux-poweruser` still has that leak until `recon` is merged.
+- **Fixed on this branch only:** `athena debug-bundle` no longer saves BlueZ's raw reply, which held nearby devices' names.
 - **Flaky under parallel load, each seen once:** `tests/test_assist_ui.py::test_the_run_button_runs_a_script_in_the_sandbox`, `tests/test_themes.py::test_holding_a_key_in_the_theme_list_previews_only_where_it_stops` and `tests/domains/test_tips.py::test_closing_the_window_tells_athena[bash]`. All pass alone. The three Recon page flakes were fixed at their cause (`recon-map.md`).
 
 ### Decisions made on 2026-12-09, in `docs/recon-plan.md`
@@ -62,7 +88,6 @@ The owner's real data on this machine: the scope holds `192.168.1.0/24`, and `~/
 
 ## Where things stand
 
-- All work is on `linux-poweruser`. Nothing is pushed, and `main` doesn't have this work. Ask the owner before pushing or merging to `main`.
 - Run `uv sync --extra snip`. A plain `uv sync` removes screen snipping, and its tests then skip.
 - **The suite is clean:** `uv run pytest -q --full` gave `3465 passed, 6 skipped in 167.76s` at commit `52ca4f5`. `scripts/trial.py` solves 6 of 6, and ruff is clean. The 6 skips are the Docker and Kubernetes levels and `test_live_backends.py`, which need `athena games get` downloads, plus the `rg` identity test, because `rg` isn't installed.
 - A plain `uv run pytest -q` is the quick run, about 70 to 80 s on 6 workers. It leaves out the level proofs and says so. Use `--full` before finishing anything that touches levels, the sandbox, the lab or `verify`.
@@ -152,10 +177,10 @@ Headless at 120x40, every page built, keys at 30 a second. Scripts to rerun this
 
 ## Habits that prevented real mistakes
 
-- **Worktrees made by the agent tool start from `main`,** not the branch you're on. Every agent on 2026-12-09 found this and reset to `linux-poweruser`. Tell agents to check their base first.
+- **Worktrees made by the agent tool start from `main`,** not the branch you're on. Tell agents to check their base first.
 - **Agents' worktrees don't get fixes merged after they started.** Rust crashes kept appearing after the fix was merged, from worktrees that hadn't merged it. Ask running agents to merge the branch when something they test changes.
 - **Commit on the test run's exit code** (`if uv run pytest ...; then git commit`), never by searching its output for "passed": "2 failed, 3153 passed" contains it.
-- **Don't use `Padoru.png` or other huge files.** Use small generated images.
+- **Don't use huge files.** Use small generated images.
 - **Ruff formats Python code blocks inside Markdown.** Mark a block that isn't real Python as `text`.
 - **Try real tools, not only fixtures.** A real run found "42 of system services failed" and the `athena ask` breakage after the overview change.
 - **`.gitignore` has a stock `parts/` line,** negated for Athena's folders. A new location for parts needs its own exception.

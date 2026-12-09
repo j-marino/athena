@@ -2,7 +2,7 @@
 
 R1 from `docs/recon-plan.md` is built: section 3 without the baseline (3.3 is R6). `athena recon usb` lists what's attached, judges it with the rules from 3.2, and reads USBGuard, automount, Thunderbolt and IOMMU state (3.4). The Hardware card on the Recon page shows it, and re-reads every 2 seconds while the page is open.
 
-**Branch:** made from `recon` at `f1e9bb2`. Merge it into `recon`, not `linux-poweruser` or `main`.
+**Branch:** made from `recon` at `f1e9bb2`. Merge it into `recon`.
 
 ## Files
 
