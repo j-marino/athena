@@ -201,7 +201,9 @@ APP = build_app(discover())
 def test_cli_json_report(tmp_path):
     (tmp_path / "a.txt").write_text("flag{cli_one}")
     result = runner.invoke(APP, ["ctf", "analyze", str(tmp_path), "--json"])
-    report = [item for item in json.loads(result.stdout) if item["kind"] != "summary"]
+    data = json.loads(result.stdout)
+    assert data["schema"] == "athena.report/1" and data["command"]["tool"] == "ctf"
+    report = [item for item in data["findings"] if item["kind"] != "summary"]
     assert report[0]["title"] == "flag{cli_one}"
 
 

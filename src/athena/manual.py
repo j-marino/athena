@@ -11,7 +11,6 @@ import sys
 import textwrap
 
 import typer.main
-from typer._click.core import Context
 
 INDENT = "       "
 WIDTH = max(60, min(100, shutil.get_terminal_size((100, 24)).columns - 1))
@@ -67,11 +66,8 @@ def _wrap(text: str, indent: str = INDENT) -> list[str]:
     return lines
 
 
-def _value(param, command) -> str:
-    try:
-        shown = str(param.display_type(Context(command))).strip("<>").upper()
-    except (AttributeError, TypeError):
-        shown = ""
+def _value(param, _command) -> str:
+    shown = str(getattr(getattr(param, "type", None), "name", "")).strip("<>").upper()
     return {"STR": "TEXT", "": "VALUE"}.get(shown, shown)
 
 

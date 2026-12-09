@@ -66,6 +66,13 @@ def lines(report: Report, details: bool = False) -> Iterator[tuple[int, str, str
             reason = _REASONS.get(check.reason, sanitize(check.reason) or "unknown")
             needs_root = needs_root or check.reason == "needs_root"
             yield 1, f"? Not checked: {sanitize(check.id)} ({reason})", "yellow"
+    if report.practice:
+        yield 0, "", ""
+        yield 0, "Practise this", "bold cyan"
+        for item in report.practice:
+            yield 1, f"- {sanitize(item['title'])}", ""
+            yield 3, f"Because: {sanitize(item['because'])}. {sanitize(item['why'])}", "dim"
+            yield 3, sanitize(item["command"]), "cyan"
     yield 0, "", ""
     if needs_root:
         yield 0, ROOT_HINT, "green"
