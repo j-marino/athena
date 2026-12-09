@@ -1,6 +1,6 @@
 format = 1
 id = "git/find-bug"
-revision = 1
+revision = 2
 title = "Find the commit that broke things"
 order = 170
 chapter = "search"
@@ -38,13 +38,25 @@ repo = "shop"
 ref = "refs/tags/broke"
 subject = "Change 11"
 
-[[feedback]]
-when = { type = "git.ref_subject", repo = "shop", ref = "refs/tags/broke", subject = "Change 10" }
-says = "Close. Change 10 still passes: broke should be the first commit that fails."
+[[checks]]
+type = "git.current_branch"
+repo = "shop"
+branch = "main"
 
 [[feedback]]
-when = { type = "any", checks = [{ type = "git.ref_subject", repo = "shop", ref = "refs/tags/broke", subject = "Change 16" }, { type = "git.ref_subject", repo = "shop", ref = "refs/tags/broke", subject = "Change 12" }] }
+when = { type = "git.ref_exists", repo = "shop", ref = "refs/tags/broke" }
+unless = { type = "any", checks = [{ type = "git.ref_subject", repo = "shop", ref = "refs/tags/broke", subject = "Change 11" }, { type = "script", script = "git -C /lab/shop show refs/tags/broke:status.txt | grep -q broken" }] }
+says = "The test still passes on that commit. broke should be the first commit that fails, so look later. git tag -d broke removes the tag."
+
+[[feedback]]
+when = { type = "git.ref_exists", repo = "shop", ref = "refs/tags/broke" }
+unless = { type = "git.ref_subject", repo = "shop", ref = "refs/tags/broke", subject = "Change 11" }
 says = "That commit fails, but it isn't the first to. Delete the tag with git tag -d broke, and look earlier."
+
+[[feedback]]
+when = { type = "git.ref_subject", repo = "shop", ref = "refs/tags/broke", subject = "Change 11" }
+unless = { type = "git.current_branch", repo = "shop", branch = "main" }
+says = "The tag is on the right commit. You're still in the middle of the search, so finish with git bisect reset, which takes you back to main."
 
 [hints]
 steps = [
@@ -58,6 +70,16 @@ why = "Let bisect run the test by itself."
 run = ["git bisect start HEAD good", "git bisect run ./test.sh", "git tag broke refs/bisect/bad", "git bisect reset"]
 
 [[not_solutions]]
+why = "Change 10 is the last good commit, not the first bad one."
+run = ["git tag broke HEAD~6"]
+expect_says = "still passes on that commit"
+
+[[not_solutions]]
+why = "The tag is right, but the search was never finished, so you're not on a branch."
+run = ["git bisect start HEAD good", "git bisect run ./test.sh", "git tag broke refs/bisect/bad"]
+expect_says = "git bisect reset"
+
+[[not_solutions]]
 why = "The latest commit fails too, but it isn't where the failure began."
 run = ["git tag broke HEAD"]
 expect_says = "isn't the first"
@@ -65,3 +87,7 @@ expect_says = "isn't the first"
 [explain]
 what_changed = "Your history is the same, with a new tag on the commit that broke the test."
 bites = "bisect assumes one change from good to bad. A test that fails for other reasons can send it to the wrong commit."
+links = [
+  { title = "git bisect", url = "https://git-scm.com/docs/git-bisect" },
+  { title = "Pro Git: binary search", url = "https://git-scm.com/book/en/v2/Git-Tools-Debugging-with-Git" },
+]

@@ -1,0 +1,131 @@
+format = 1
+id = "git/sign-commit"
+revision = 1
+title = "Sign a commit with an SSH key"
+order = 292
+chapter = "sharing"
+needs = ["git", "ssh-keygen"]
+teaches = ["commit -S", "gpg.format ssh", "verify-commit"]
+goal = "Git should be set to sign with the key at ~/.ssh/id_lab, and the last commit should have a good signature. git verify-commit HEAD should say so. It should stay one commit, with the same message."
+brief = """
+Your team's main branch only accepts signed commits. A signature shows that a commit came from someone
+holding a certain key. Anyone can set any name in user.name, so the name on a commit proves nothing.
+Git can sign with an SSH key, which is simpler than setting up GPG, and it needs git 2.34 or newer. This
+lab has made a key for you, at ~/.ssh/id_lab, and git already knows to trust it. Your last commit isn't
+signed. Nothing has been pushed. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir -p .ssh
+ssh-keygen -q -t ed25519 -N '' -C 'lab key' -f .ssh/id_lab
+echo "sam@example.invalid $(cat .ssh/id_lab.pub)" > .ssh/allowed_signers
+git config --global gpg.ssh.allowedSignersFile /lab/.ssh/allowed_signers
+mkdir shop
+cd shop
+git init -q
+echo 'The Corner Shop' > name.txt
+git add name.txt
+git commit -qm 'Add shop name'
+echo 'We deliver' > delivery.txt
+git add delivery.txt
+git commit -qm 'Add delivery page'
+"""
+
+[[checks]]
+type = "cmd"
+argv = ["git", "-C", "/lab/shop", "log", "-1", "--format=%G?"]
+output = "G"
+
+[[checks]]
+type = "script"
+script = "git -C /lab/shop verify-commit HEAD"
+
+[[checks]]
+type = "cmd"
+argv = ["git", "-C", "/lab/shop", "config", "gpg.format"]
+output = "ssh"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Add delivery page"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/main"
+count = 2
+
+[[feedback]]
+when = { type = "cmd", argv = ["git", "-C", "/lab/shop", "log", "-1", "--format=%G?"], output = "N" }
+unless = { type = "git.commit_count", repo = "shop", ref = "refs/heads/main", count = 2 }
+says = "There's an extra commit now, and the goal is to sign the one you have. git reset --soft HEAD~1 undoes the extra one."
+
+[[feedback]]
+when = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Add delivery page" }
+unless = { type = "cmd", argv = ["git", "-C", "/lab/shop", "config", "gpg.format"], output = "ssh" }
+says = "Git signs with GPG unless you say otherwise. git config gpg.format ssh tells it to use SSH, and git config user.signingkey ~/.ssh/id_lab.pub says which key."
+
+[[feedback]]
+when = { type = "cmd", argv = ["git", "-C", "/lab/shop", "config", "gpg.format"], output = "ssh" }
+unless = { type = "cmd", argv = ["git", "-C", "/lab/shop", "config", "user.signingkey"], exit = 0 }
+says = "Git knows to use SSH, but not which key. git config user.signingkey ~/.ssh/id_lab.pub tells it."
+
+[[feedback]]
+when = { type = "cmd", argv = ["git", "-C", "/lab/shop", "log", "-1", "--format=%G?"], output = "N" }
+says = "Git is set up to sign, but this commit was made before that, and a signature is part of a commit. Replace it with a signed copy: git commit --amend --no-edit -S"
+
+[hints]
+steps = [
+  "There are two parts: tell git which kind of key and which key to sign with, then replace the last commit with a signed copy.",
+  "git config sets gpg.format to ssh, and user.signingkey to the path of the public key. git commit -S signs. --amend replaces the last commit, and --no-edit keeps its message.",
+  "git config gpg.format ssh, git config user.signingkey ~/.ssh/id_lab.pub, git commit --amend --no-edit -S, then git verify-commit HEAD to see it.",
+]
+
+[[solutions]]
+why = "Say how to sign, then replace the last commit with a signed copy."
+run = [
+  "git config gpg.format ssh",
+  "git config user.signingkey ~/.ssh/id_lab.pub",
+  "git commit --amend --no-edit -S",
+]
+
+[[solutions]]
+why = "commit.gpgSign signs every commit from now on, so you don't need -S. Despite the name, it applies to SSH too."
+run = [
+  "git config gpg.format ssh",
+  "git config user.signingkey ~/.ssh/id_lab.pub",
+  "git config commit.gpgSign true",
+  "git commit --amend --no-edit",
+]
+
+[[not_solutions]]
+why = "These settings say how to sign, but no commit has been signed."
+run = ["git config gpg.format ssh", "git config user.signingkey ~/.ssh/id_lab.pub"]
+expect_says = "was made before that"
+
+[[not_solutions]]
+why = "Telling git to use SSH isn't enough: it needs to know which key."
+run = ["git config gpg.format ssh"]
+expect_says = "not which key"
+
+[[not_solutions]]
+why = "An empty signed commit on top leaves the real one unsigned."
+run = [
+  "git config gpg.format ssh",
+  "git config user.signingkey ~/.ssh/id_lab.pub",
+  "git commit --allow-empty -S -m 'Signed'",
+]
+
+[explain]
+what_changed = "The last commit was replaced by a copy with a signature in it, so it has a new hash. Your settings say how to sign in this repository."
+bites = "A signature is only as good as the key. Use a passphrase on a real one, unlike this lab's key. Hosts only show a commit as verified if you've uploaded the public key there as a signing key, which is separate from adding it for login. Amending someone else's commit replaces their signature with yours."
+links = [
+  { title = "GitHub: telling git about your signing key", url = "https://docs.github.com/en/authentication/managing-commit-signature-verification/telling-git-about-your-signing-key" },
+  { title = "GitHub: about commit signature verification", url = "https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification" },
+  { title = "git config: gpg.format and gpg.ssh settings", url = "https://git-scm.com/docs/git-config" },
+  { title = "git verify-commit", url = "https://git-scm.com/docs/git-verify-commit" },
+]

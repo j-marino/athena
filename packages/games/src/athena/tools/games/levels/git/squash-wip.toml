@@ -144,3 +144,7 @@ expect_says = "It's down to one commit"
 [explain]
 what_changed = "feature/hours has a single new commit on top of main, and the final files are the same. The five old commits have no name now."
 bites = "This rewrites history. Do it before you share a branch, or others will have commits your branch no longer has."
+links = [
+  { title = "Pro Git: rewriting history", url = "https://git-scm.com/book/en/v2/Git-Tools-Rewriting-History" },
+  { title = "Pro Git: reset demystified", url = "https://git-scm.com/book/en/v2/Git-Tools-Reset-Demystified" },
+]

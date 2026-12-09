@@ -6,6 +6,7 @@ order = 160
 chapter = "search"
 needs = ["git"]
 teaches = ["log --grep", "log --author"]
+wrong_answer = "That isn't the count. Use both --author=Priya and --grep=refund, because a commit must match both. Then check -i is there: without it, Refund with a capital is missed. Count lines with | wc -l."
 goal = "Count the commits by Priya with the word refund in their message, in capitals or not. Say it with: game answer NUMBER"
 brief = """
 Support is asking how much work has gone into refunds lately, and Priya has done most of it. There are
@@ -74,3 +75,7 @@ run = ['''game answer "$(git log --grep=refund -i --oneline | wc -l)"''']
 [explain]
 what_changed = "Nothing changed. You filtered the history instead of reading it."
 bites = "--author and --grep match part of the text, so --author=Priya also finds Priyanka. Add --all-match if you give --grep more than once and want them all to match."
+links = [
+  { title = "Pro Git: limiting log output", url = "https://git-scm.com/book/en/v2/Git-Basics-Viewing-the-Commit-History" },
+  { title = "git log: commit limiting", url = "https://git-scm.com/docs/git-log" },
+]

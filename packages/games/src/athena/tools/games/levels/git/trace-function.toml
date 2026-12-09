@@ -1,0 +1,87 @@
+format = 1
+id = "git/trace-function"
+revision = 1
+title = "See how one function changed over time"
+order = 155
+chapter = "search"
+needs = ["git"]
+teaches = ["log -L"]
+wrong_answer = "That isn't the count. git log -- shop.py counts every commit to the file, and most of those changed other functions. git log -L :tax:shop.py follows only tax, and it includes the commit that first added it."
+goal = "How many commits changed the function tax in shop.py, counting the one that added it? Say it with: game answer NUMBER"
+brief = """
+The tax on a receipt looks wrong, and you want the story of that one function. shop.py has had a lot of
+commits, and most of them changed other functions. git blame only shows the latest change to each line,
+so it can't give you the whole story. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+cat > shop.py <<'EOF'
+def total():
+    start = 0
+    return start
+
+
+def tax():
+    rate = 10
+    return rate
+
+
+def discount():
+    amount = 0
+    return amount
+EOF
+git add shop.py
+git commit -qm 'Add first version'
+# Random, so the number has to be found.
+changes=$((RANDOM % 4 + 3))
+n=0
+while [ "$n" -lt "$changes" ]; do
+  n=$((n + 1))
+  sed -i "s/start = .*/start = $n/" shop.py
+  git commit -qam "Tidy the shop code ($n)"
+  sed -i "s/rate = .*/rate = 1$n/" shop.py
+  git commit -qam "Adjust the shop code ($n)"
+  sed -i "s/amount = .*/amount = $n/" shop.py
+  git commit -qam "Update the shop code ($n)"
+done
+echo $((changes + 1)) > "$ATHENA_SECRET/answer"
+"""
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "git log can follow a piece of a file back through history, and skip every commit that didn't touch it.",
+  "git log -L :NAME:FILE follows a function by name, and shows each change to it. --no-patch leaves out the changes, so that you only get the commits.",
+  "git log -L :tax:shop.py to read the story, then git log -L :tax:shop.py --oneline --no-patch | wc -l to count it, then game answer with that number.",
+]
+
+[[solutions]]
+why = "Follow the function, leave out the changes, and count the commits."
+run = ['''game answer "$(git log -L :tax:shop.py --oneline --no-patch | wc -l)"''']
+
+[[solutions]]
+why = "Line numbers work too: lines 6 to 8 are the function now, and git follows them as the file changes."
+run = ['''game answer "$(git log -L 6,8:shop.py --oneline --no-patch | wc -l)"''']
+
+[[not_solutions]]
+why = "This counts every commit to the file, whichever function it changed."
+run = ['''game answer "$(git log --oneline -- shop.py | wc -l)"''']
+
+[[not_solutions]]
+why = "blame only shows the latest change to each line, so it can't count them."
+run = ['''game answer "$(git blame -L :tax shop.py --porcelain | grep -c '^author ')"''']
+
+[explain]
+what_changed = "Nothing changed. You read the history of one function, and skipped every commit that didn't touch it."
+bites = "git finds the function by matching the name to the first line that fits, so -L :get: can land on the wrong one. Check the first line it shows. Use a longer pattern, or line numbers, if it does. It's reading all of the history, so it can be slow on a big repository."
+links = [
+  { title = "git log, including -L", url = "https://git-scm.com/docs/git-log" },
+  { title = "Pro Git: line log search", url = "https://git-scm.com/book/en/v2/Git-Tools-Searching" },
+]

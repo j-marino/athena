@@ -76,7 +76,7 @@ repo = "shop"
 
 [[feedback]]
 when = { type = "file.absent", path = "shop/app.log" }
-says = "app.log is gone from your folder too. You only want git to forget it. git reflog and git restore can help, or use game reset."
+says = "app.log is gone from your folder too. You only want git to forget it. Its newest line was never committed, so git can't bring that back. Use game reset to start again."
 
 [[feedback]]
 when = { type = "file.exists", path = "shop/.gitignore" }
@@ -132,3 +132,7 @@ expect_says = "isn't committed yet"
 [explain]
 what_changed = "app.log is still on your disk, and git no longer looks at it. The older commits still contain the old copy."
 bites = "When someone else pulls this commit, git deletes app.log from their folder. It also stays in old history, so this isn't how to remove a secret."
+links = [
+  { title = "gitignore: how the rules work", url = "https://git-scm.com/docs/gitignore" },
+  { title = "Pro Git: ignoring files", url = "https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository" },
+]
