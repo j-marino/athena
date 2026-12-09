@@ -8,6 +8,34 @@ Start here. The full plan is `docs/plan.md`, and its progress list at the top is
 
 Recon is its own part, like ctf, osint and games: `packages/recon/` (`athena-recon`), the `recon` extra, an entry in `data/parts.json`, and its own dependencies (`httpx`, `jeepney`). Architecture tests keep core from importing it, and only `tools/recon/public.py` and `lan_scan.py` may open sockets.
 
+### First: real data still in git history (owner to decide)
+
+A check on 2026-12-09 compared this machine's real identifiers with everything committed that day. Four kinds had been committed. They're replaced with placeholders on `recon` at `803ad5c`, so `recon`'s current files hold none of them, but:
+
+- **`linux-poweruser`'s current files** still hold the owner's home Wi-Fi name, in `docs/agent-harness-plan.md`, around line 64 (the example `"title": "On Wi-Fi: ..."`). The same file names a second local account, around line 440. `803ad5c` has the wording to copy.
+- **Older commits on both branches** still hold the values. Each entered at:
+  - the Wi-Fi name and the account name: `92a6134`, on both branches
+  - two real hardware addresses from the owner's network (router or neighbours), in `tests/recon/test_fixtures.py`: `215e3aa`, `recon` only
+  - a local device address (`192.168.1.x`), in `docs/handoff/recon-network.md`: `b17a2ed`, `recon` only
+
+**Nothing has been pushed,** so the history can still be rewritten. The plan that was offered and not yet approved:
+1. Make backup branches of both.
+2. Add one commit on `linux-poweruser` with the same change as `803ad5c`.
+3. Rewrite both branches' local history to replace those values in every commit, for example with `git filter-repo --replace-text`.
+4. Check with `git log --all -S'<value>'` that none remain.
+
+Commit ids change from where each value first entered. **Ask the owner before doing any of it, and before any push.**
+
+To check again: collect the machine's real identifiers into a file that isn't committed, then search `git diff 13a93d4 <branch>` and `git log --all -S` for each. The identifiers are:
+- hardware addresses from `ip -j link` and `ip -j neigh`, and `/sys/class/bluetooth/hci0/address`
+- USB serials
+- Wi-Fi names from `nmcli`
+- `/etc/machine-id`
+- the owner's name
+- global IPv6 addresses
+
+Don't print the values. Report only which files and commits match. Fixtures keep private addresses like the router's `192.168.1.254` on purpose.
+
 ### What's built
 
 | Command | What it does | Note |
