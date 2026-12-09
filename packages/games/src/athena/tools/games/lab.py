@@ -15,9 +15,8 @@ from functools import partial
 from pathlib import Path
 
 from athena.core import sandbox
-from athena.tools.games import checks, cluster, containers, netlab, progress
+from athena.tools.games import checks, cluster, containers, levels, netlab, progress
 from athena.tools.games.levels import Level
-from athena.tools.games.levels import missing_programs as levels_missing
 
 STALE_DAYS = 30
 SOLUTION_SECONDS = 60
@@ -103,7 +102,7 @@ def why_not(level: Level) -> str:
             "Levels run in a sandbox, and bubblewrap isn't installed. "
             "Install it with your package manager, for example: sudo dnf install bubblewrap"
         )
-    missing = levels_missing(level)
+    missing = levels.missing_programs(level)
     if missing:
         return f"This level needs {', '.join(missing)}. 'athena games needs' says how to get it."
     if level.backend == "netlab" and not netlab.available():
