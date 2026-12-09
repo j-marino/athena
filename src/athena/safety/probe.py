@@ -90,6 +90,9 @@ ALLOWED: frozenset[tuple[str, ...]] = frozenset(
             "authentication failure|incorrect password|NOT in sudoers",
         ),
         ("firewall-cmd", "--get-log-denied"),
+        ("journalctl", "--disk-usage"),
+        ("systemctl", "is-enabled", "fstrim.timer"),
+        ("lsblk", "-dno", "NAME,ROTA,TYPE"),
         (
             "journalctl",
             "-k",

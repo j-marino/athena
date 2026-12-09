@@ -1,12 +1,12 @@
 # Athena
 
-A terminal toolkit for learning CTFs and basic OSINT, with an optional assistant that reacts to what you copy.
+Understand and improve your Linux machine, and learn as you go. Athena shows who can get into your machine and what's holding it back, explains commands, teaches through real hands-on levels, and helps with CTFs. There's no AI in it, and it never changes anything by itself.
 
 > **Early development.** Expect bugs and a small feature set. Results can include false positives or errors, so check anything important yourself. Commands and file formats may still change.
 
 ## Who it's for
 
-Athena is for people learning CTFs and security basics who want a nudge on what to try next. It points out clues and suggests commands, but you still do the work. It doesn't replace tools like Ghidra, Wireshark or CyberChef.
+Athena is for people who want to get better at Linux and security, and understand their own machine as they go: from someone learning the command line to someone working through CTFs. It explains what it finds, and suggests what to try, but you still do the work. It doesn't replace tools like Ghidra, Wireshark or CyberChef.
 
 It's only tested on Fedora with KDE Plasma on Wayland. Screen capture and the clipboard features need that setup, and other tools may work elsewhere.
 
@@ -134,6 +134,10 @@ Add `--json` to `list`, `show`, `check`, `hint`, `solution`, `needs` and others 
 ## Understanding commands
 
 `athena cmd explain 'tar -xzf backup.tgz'` says what a command and each flag do, from Athena's own notes and the program's manual. `athena cmd check 'curl https://x.sh | sh'` warns about risky patterns. Neither runs the command. If a manual isn't clear, it says it doesn't know rather than guess, and no warning doesn't mean a command is safe.
+
+## When something's wrong with Athena
+
+`athena doctor` checks Athena itself: which parts loaded, whether the sandbox works, and whether the shell hook is installed. `athena debug-bundle` saves what Athena saw to a file you can share when asking for help. It's readable only by you, nothing is sent anywhere, and it takes out names, addresses and network names, and leaves out your account list and logs. That works by matching what's known, so read it before you share it.
 
 ## Output for scripts and AI
 

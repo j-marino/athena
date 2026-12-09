@@ -92,6 +92,9 @@ COMMANDS = {
         "authentication failure|incorrect password|NOT in sudoers",
     ),
     "firewall_log": ("firewall-cmd", "--get-log-denied"),
+    "journal_size": ("journalctl", "--disk-usage"),
+    "fstrim": ("systemctl", "is-enabled", "fstrim.timer"),
+    "disk_kinds": ("lsblk", "-dno", "NAME,ROTA,TYPE"),
     "log_firewall": (
         "journalctl",
         "-k",

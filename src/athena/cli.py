@@ -17,8 +17,8 @@ from athena.core.sanitize import sanitize
 
 SCHEMA_FILE = Path(contract_module.__file__).parent / "report.schema.json"
 ROOT_HELP = """\
-A toolkit for learning Linux, CTFs and more. It explains what it finds, and suggests what to try
-next.
+Understand and improve your Linux machine, and learn as you go. Athena explains what it finds and
+suggests what to try next. There's no AI in it, and it changes nothing by itself.
 
 Start here:
 athena                        open the TUI: arrow keys and Enter to choose a tool, q quits
@@ -31,7 +31,19 @@ A opens the assistant. Every command has its own --help, like: athena ctf analyz
 
 
 # Commands that live here rather than in a tool's folder.
-_OWN_COMMANDS = ("assist", "explain", "install", "parts", "remove", "schema", "update", "writeup")
+_OWN_COMMANDS = (
+    "assist",
+    "collect",
+    "debug-bundle",
+    "doctor",
+    "explain",
+    "install",
+    "parts",
+    "remove",
+    "schema",
+    "update",
+    "writeup",
+)
 
 
 def _lessons_data(topic: str | None, library: dict) -> dict:
@@ -189,6 +201,44 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
 
     for provider in parts.providers("commands"):
         provider.add(root, err_console)
+
+    @root.command()
+    def doctor(
+        as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+    ) -> None:
+        """Check that Athena itself is working: its parts, sandbox and shell hook."""
+        import platform
+
+        from athena import __version__
+        from athena.core import sandbox, terminal
+
+        found = parts.installed()
+        data = {
+            "version": __version__,
+            "python": platform.python_version(),
+            "parts": [part.name for part in found.parts],
+            "part_failures": found.failures,
+            "tool_failures": discovery.failures,
+            "sandbox": sandbox.available(),
+            "shell_hook": terminal.installed_shells(),
+        }
+        if as_json:
+            print(json.dumps(data_envelope("doctor", "check", data), indent=2, sort_keys=True))
+            return
+        print(f"Athena {__version__}, on Python {data['python']}")
+        print(f"Parts: {', '.join(data['parts']) or 'none. See: athena parts'}")
+        print(
+            "Sandbox: "
+            + (
+                "working"
+                if data["sandbox"]
+                else "not available. Without it, "
+                + "recipes and game levels can't run: sudo dnf install bubblewrap"
+            )
+        )
+        print(f"Shell hook: {', '.join(data['shell_hook']) or 'not installed'}")
+        for name, reason in {**found.failures, **discovery.failures}.items():
+            err_console.print(Text(f"Problem with {name}: {reason}", "yellow"))
 
     @root.command("schema")
     def schema() -> None:

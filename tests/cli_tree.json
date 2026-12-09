@@ -53,11 +53,18 @@
   "--load",
   "path"
  ],
+ "debug-bundle": [
+  "--output",
+  "-o"
+ ],
  "decode": [],
  "decode auto": [
   "--flag-prefix",
   "--json",
   "text"
+ ],
+ "doctor": [
+  "--json"
  ],
  "explain": [
   "--json",
@@ -199,6 +206,12 @@
   "--stable"
  ],
  "overview health": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
+ "overview improve": [
   "--details",
   "--from-snapshot",
   "--json",

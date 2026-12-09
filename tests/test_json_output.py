@@ -56,6 +56,7 @@ NO_JSON = {
     "assist status": "one line",
     "schema": "prints the schema itself",
     "collect": "has --print",
+    "debug-bundle": "writes a JSON file",
     "writeup": "prints Markdown",
 }
 
