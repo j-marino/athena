@@ -7,7 +7,7 @@ Start here. The full plan is `docs/plan.md`, and its progress list at the top is
 - All work is on `linux-poweruser`. Nothing is pushed, and `main` doesn't have this work.
 - The owner runs Athena with `uv run athena` while developing. The old installed copy was removed.
 - Run `uv sync --extra snip`. A plain `uv sync` removes screen snipping, and its tests then skip.
-- The full test suite takes about 8 minutes. The last full run was before the Typer manual fix and the README commits: 2470 passed, 1 failed (the manual, since fixed and re-tested on its own).
+- The full test suite takes well over 8 minutes (see "make the test suite faster" below).
 
 ## First: finish the two agents' work
 
@@ -67,6 +67,22 @@ Also missing: per-program skill, `tips level`, `tips wrong`, `tips pause`, `--al
 ### 4. Phase 5b: the rest
 
 Permanent rule IDs for the most useful CTF findings first. There are about 140 places that create them, and they all use provisional IDs for now. Then rank by rule ID, not title text (about 30 places match on titles, and rewording a title can change how it ranks). Skip `Domain` and `Tool.domain` unless a real need appears, since parts' `provides` covers most of it.
+
+## Also to do: make the test suite faster
+
+The owner asked for this. The full suite has grown from about 4 minutes to well over 8, and it makes agents and people look stuck while it runs. It was about 7 to 8 minutes before the games and systems work was merged, and that work adds more.
+
+**Why it's slow:** most of the time is real work, because every game and Rust level is played for real to prove it. Per their notes, `kv-server` takes about 100 s and `lock-order` about 35 s, because their wrong answers wait for real timeouts. A Kubernetes level takes about 50 s, though those only run with `ATHENA_GAMES_DOWNLOADS` set.
+
+**Start by measuring:** `uv run pytest -q --durations=30`, then decide. Ideas to try:
+
+- A quick default for everyday work, with the full proof of every level on demand and in CI. Tests shouldn't silently skip in CI.
+- Running tests in parallel with `pytest-xdist`, with a limit so a laptop stays usable. Check first that sandbox, terminal and timing tests can share a machine.
+- Shorter waits for levels whose wrong answers wait on real timeouts, without making them flaky under load.
+- Sharing Rust build output between level proofs, if that can't let one proof affect another.
+- Only re-proving levels whose files, or the engine, have changed.
+
+**Don't lose what the suite proves.** Every level must still be played for real somewhere before a release. A faster suite that stops proving levels is worse than a slow one.
 
 ## Other phases, lower priority
 
