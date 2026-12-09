@@ -51,6 +51,7 @@
   "text"
  ],
  "explain": [
+  "--json",
   "topic"
  ],
  "games": [],
@@ -228,7 +229,9 @@
  "overview trust add": [
   "name"
  ],
- "overview trust list": [],
+ "overview trust list": [
+  "--json"
+ ],
  "overview trust remove": [
   "name"
  ],
@@ -255,6 +258,7 @@
   "section"
  ],
  "recipes diff": [
+  "--json",
   "name",
   "section"
  ],
@@ -267,12 +271,14 @@
   "section"
  ],
  "recipes history": [
+  "--json",
   "--limit",
   "--output",
   "-n",
   "section"
  ],
  "recipes list": [
+  "--json",
   "section"
  ],
  "recipes new": [
@@ -289,15 +295,19 @@
   "section"
  ],
  "recipes show": [
+  "--json",
   "name",
   "section"
  ],
- "recipes where": [],
+ "recipes where": [
+  "--json"
+ ],
  "remove": [
   "--yes",
   "-y",
   "names"
  ],
+ "schema": [],
  "screen": [],
  "screen capture": [
   "--delay",
@@ -389,7 +399,9 @@
  "web scope add": [
   "host"
  ],
- "web scope list": [],
+ "web scope list": [
+  "--json"
+ ],
  "web scope remove": [
   "host"
  ],
@@ -403,15 +415,19 @@
   "names"
  ],
  "wordlists list": [
+  "--json",
   "kind"
  ],
  "wordlists path": [
+  "--json",
   "kind"
  ],
  "wordlists remove": [
   "name"
  ],
- "wordlists where": [],
+ "wordlists where": [
+  "--json"
+ ],
  "writeup": [
   "--output",
   "-o",

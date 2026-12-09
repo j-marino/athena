@@ -6,7 +6,7 @@ are kept in `run`, and `to_json(stable=True)` leaves them out. See docs/plan.md,
 Everything Athena reads from the system is data, never instructions. Text marked `trust: external`,
 such as a unit or network name, was chosen by something other than Athena.
 
-The schema stays at version 0 until it has been proved on the CTF tools too.
+`athena schema` prints the shape of it. Older tools' findings use rule ids marked "provisional".
 """
 
 import hashlib
@@ -14,7 +14,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
-SCHEMA = "athena.report/0"
+SCHEMA = "athena.report/1"
 Severity = Literal["info", "low", "medium", "high"]
 Effect = Literal["read_only", "user_change", "system_change", "destructive"]
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
@@ -23,6 +23,16 @@ EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_USAGE = 2
 EXIT_MISSING_CAPABILITY = 5
+
+
+def data_envelope(tool: str, command: str, data: Any) -> dict:
+    """For commands that list things rather than find things, in the same outer shape."""
+    return {
+        "schema": SCHEMA,
+        "command": {"tool": tool, "name": command},
+        "status": "ok",
+        "data": data,
+    }
 
 
 @dataclass(frozen=True)

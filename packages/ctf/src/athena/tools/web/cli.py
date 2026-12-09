@@ -1,5 +1,6 @@
 """Command-line interface for the web tool."""
 
+import json
 import sys
 from typing import Annotated
 
@@ -7,6 +8,7 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
+from athena.contract import data_envelope
 from athena.core.report import DetailsOption, print_findings, print_json
 from athena.tools.web import scope
 from athena.tools.web.client import DEFAULT_RATE
@@ -83,7 +85,7 @@ def inspect(
     except (InspectError, scope.ScopeError) as exc:
         _fail(str(exc))
     if as_json:
-        print_json(console, findings)
+        print_json(console, findings, "web", "inspect")
     else:
         print_findings(console, findings, details=details)
 
@@ -129,15 +131,18 @@ def discover_paths(
         err_console.print("Stopped.")
     found.sort(key=lambda item: item.order)
     if as_json:
-        print_json(console, found)
+        print_json(console, found, "web", "discover")
     else:
         print_findings(console, found, "Nothing found.", details=details)
 
 
 @scope_app.command("list")
-def scope_list() -> None:
+def scope_list(as_json: JsonOption = False) -> None:
     """List the hosts in your scope."""
     hosts = scope.hosts()
+    if as_json:
+        typer.echo(json.dumps(data_envelope("web", "scope list", list(hosts)), indent=2))
+        return
     if not hosts:
         console.print("Your scope is empty. Add a host with 'athena web scope add HOST'.")
     for host in hosts:
