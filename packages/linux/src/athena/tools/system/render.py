@@ -1,51 +1,47 @@
-"""A report as lines of text, for both the command line and the TUI."""
+"""A system report for a person to read, on the command line and in the TUI.
+
+It uses the same status words and layout as the overview (`domains/system/report_view.py`). What
+was measured comes first, since that's the answer, then problems, worst first, then anything that
+couldn't be checked.
+"""
 
 from collections.abc import Iterator
 
-from athena.contract import Finding, Report
-from athena.core import flag_notes
+from rich.text import Text
+
+from athena.contract import Report
 from athena.core.sanitize import sanitize
-
-_MARKS = {"high": "!!", "medium": "!", "low": "-", "info": ""}
-STYLES = {"high": "bold red", "medium": "bold yellow", "low": "bold", "info": "bold"}
+from athena.domains.system import report_view as view
 
 
-def lines(report: Report) -> Iterator[tuple[int, str, str]]:
-    """Indent, text and style. Everything read from the system goes through sanitize.
-
-    The overview comes first, then problems, worst first. An explanation or lesson that several
-    findings share is only shown once.
-    """
+def renderables(report: Report) -> Iterator:
+    """Everything, with every explanation. Text read from the system goes through sanitize."""
     for error in report.errors:
-        yield 0, sanitize(error), "yellow"
+        yield view.Hanging(Text(sanitize(error), style="yellow"), 0)
     ordered = report.ordered_findings()
     findings = [f for f in ordered if f.severity == "info"]
     findings += [f for f in ordered if f.severity != "info"]
     explained: set[str] = set()
     flags_seen: set = set()
     lessons: dict[str, None] = {}
+    statuses = []
+    blocks = []
     for finding in findings:
-        yield from _finding(finding, explained, flags_seen)
-        lessons.update(dict.fromkeys(finding.lessons))
-    for check in report.checks:
-        if check.status != "ran":
-            yield 0, f"Not checked: {sanitize(check.id)} ({sanitize(check.reason)})", "yellow"
+        item = view.item_from_finding(
+            finding, flags_seen, "info" if finding.severity == "info" else ""
+        )
+        # An explanation several findings share is only shown once.
+        if item.detail in explained:
+            item.detail = ""
+        explained.add(item.detail)
+        lessons.update(dict.fromkeys(item.lessons))
+        blocks.append(item)
+    blocks += [view.item_from_check(check) for check in report.checks if check.status != "ran"]
+    for item in blocks:
+        statuses.append(item.status)
+        yield from view.render_item(item, True)
+        yield Text()
+    if statuses:
+        yield view.legend(statuses)
     for lesson in lessons:
-        yield 0, f"Learn more: athena explain {sanitize(lesson)}", "dim"
-
-
-def _finding(finding: Finding, explained: set[str], flags_seen: set) -> Iterator:
-    mark = _MARKS[finding.severity]
-    title = sanitize(finding.title)
-    yield 0, f"{mark} {title}" if mark else title, STYLES[finding.severity]
-    detail = sanitize(finding.detail)
-    if detail not in explained:
-        explained.add(detail)
-        yield 2, detail, ""
-    for action in finding.actions:
-        command = " ".join(sanitize(word) for word in action.argv)
-        yield 2, f"$ {command}", "cyan"
-        notes = flag_notes.short_line(command, flags_seen) if flag_notes.enabled() else ""
-        if notes:
-            yield 4, sanitize(notes), "dim"
-    yield 0, "", ""
+        yield view.Hanging(Text(f"Learn more: athena explain {lesson}", style="dim"), 0)
