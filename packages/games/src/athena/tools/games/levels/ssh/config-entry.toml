@@ -19,7 +19,7 @@ script = """
 chmod 700 servers servers/web
 ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
 mkdir -m 700 .ssh
-ssh-keygen -q -t ed25519 -N '' -f .ssh/deploy_key
+ssh-keygen -q -t ed25519 -N '' -C learner@laptop -f .ssh/deploy_key
 cp .ssh/deploy_key.pub servers/web/authorized_keys
 chmod 600 servers/web/authorized_keys
 printf '[10.22.0.2]:2222 %s\\n' "$(cut -d' ' -f1,2 servers/web/host_key.pub)" > .ssh/known_hosts
@@ -108,4 +108,7 @@ expect_says = "It needs a HostName line"
 
 [explain]
 what_changed = "~/.ssh/config holds the address, user, port and key for web. Anything that uses ssh picks it up too, including scp, rsync and git."
-bites = "ssh uses the first value it finds for each setting, so a broad Host * at the top beats the entries below it. Put Host * last."
+bites = "ssh uses the first value it finds for each setting, so a broad Host * at the top beats the entries below it. Put Host * last. If a server ever says 'Too many authentication failures', ssh offered it too many keys. IdentitiesOnly yes in the entry makes it offer only the file you named."
+links = [
+  { title = "ssh_config manual", url = "https://man.openbsd.org/ssh_config.5" },
+]

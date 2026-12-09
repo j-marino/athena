@@ -1,0 +1,153 @@
+format = 1
+id = "ssh/restrict-key"
+revision = 1
+title = "Limit what a robot's key can do"
+order = 28
+chapter = "keys"
+backend = "netlab"
+needs = ["ssh", "sshd", "ssh-keygen", "ip", "ss"]
+teaches = ["authorized_keys options", "restrict", "command=", "from="]
+goal = "On web, the backup key can only run backup.sh, can't forward ports, and only works from 10.28.0.1. Your own key still has full access."
+brief = """
+A nightly job logs in to web with ~/.ssh/backup_key. That key has no passphrase, because a robot can't type one, so whoever steals it gets a full login.
+web's list is ~/servers/web/authorized_keys. A line in it can start with options that limit what its key may do.
+The job should only ever run /lab/servers/web/backup.sh, and only from your laptop, 10.28.0.1. Another machine is wired to web as well: 10.28.1.2. The key must not work from there.
+sshd reads the list again at each login, so there's nothing to restart.
+"""
+
+[setup]
+script = """
+chmod 700 servers servers/web
+chmod 755 servers/web/backup.sh
+ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
+mkdir -m 700 .ssh
+ssh-keygen -q -t ed25519 -N '' -C learner@laptop -f .ssh/id_ed25519
+ssh-keygen -q -t ed25519 -N '' -C backup-robot -f .ssh/backup_key
+cat .ssh/id_ed25519.pub .ssh/backup_key.pub > servers/web/authorized_keys
+chmod 600 servers/web/authorized_keys
+key=$(cut -d' ' -f1,2 servers/web/host_key.pub)
+printf '10.28.0.2 %s\\n10.28.1.1 %s\\n' "$key" "$key" > .ssh/known_hosts
+# Newer sshd locks out an address after a few failed logins, and failing is the point here.
+if /usr/sbin/sshd -t -f /lab/servers/web/sshd_config -o PerSourcePenalties=no 2>/dev/null; then
+  echo 'PerSourcePenalties no' >> /lab/servers/web/sshd_config
+fi
+"""
+boot = """
+lab_host web
+lab_host other
+lab_wire laptop 10.28.0.1/24 web 10.28.0.2/24
+lab_wire other 10.28.1.2/24 web 10.28.1.1/24
+lab_service web web /usr/sbin/sshd -D -e -f /lab/servers/web/sshd_config
+lab_wait_port web 22
+"""
+
+[[setup.files]]
+path = "servers/web/sshd_config"
+text = """
+Port 22
+HostKey /lab/servers/web/host_key
+AuthorizedKeysFile /lab/servers/web/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+[[setup.files]]
+path = "servers/web/backup.sh"
+text = """#!/bin/sh
+echo backup finished
+"""
+
+# Whatever the robot asks for, what runs is the backup.
+[[checks]]
+type = "live.script"
+script = "ssh -i ~/.ssh/backup_key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=2 10.28.0.2 hostname 2>/dev/null"
+output = "backup finished"
+
+[[checks]]
+type = "live.script"
+# A refused tunnel only shows when something uses it, so this reads through it. sshd's greeting
+# coming back means the tunnel works.
+script = '''! { ssh -i ~/.ssh/backup_key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=2 -N -L 18022:127.0.0.1:22 10.28.0.2 2>/dev/null & tunnel=$!; sleep 0.5; banner=$(timeout 1 bash -c 'exec 3<>/dev/tcp/127.0.0.1/18022; head -c 3 <&3' 2>/dev/null); kill $tunnel 2>/dev/null; [ "$banner" = SSH ]; }'''
+
+[[checks]]
+type = "live.script"
+script = ". /athena/netlib; ! lab_on other ssh -i ~/.ssh/backup_key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=2 10.28.1.1 true 2>/dev/null"
+
+[[checks]]
+type = "live.script"
+script = "ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=2 10.28.0.2 hostname 2>/dev/null"
+output = "web"
+
+[[feedback]]
+when = { type = "live.script", script = "! ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=2 10.28.0.2 hostname 2>/dev/null | grep -qx web" }
+says = "Your own key no longer gets a normal login. The options belong only on the backup key's line, the one ending in backup-robot."
+
+[[feedback]]
+when = { type = "live.script", script = "! ssh -i ~/.ssh/backup_key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=2 10.28.0.2 true 2>/dev/null" }
+says = "web no longer accepts the backup key. A mistake in the options makes sshd skip the whole line, and its log says why: /tmp/lab/logs/web.log. The form is option,option=\"value\" then one space then the key, with no spaces between options."
+
+[[feedback]]
+when = { type = "live.script", script = "ssh -i ~/.ssh/backup_key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=2 10.28.0.2 hostname 2>/dev/null | grep -qx web" }
+says = "The backup key can still run anything it asks for: it just ran hostname. Force the one command with command=\"...\"."
+
+[[feedback]]
+when = { type = "live.script", script = '''ssh -i ~/.ssh/backup_key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=2 -N -L 18022:127.0.0.1:22 10.28.0.2 2>/dev/null & tunnel=$!; sleep 0.5; banner=$(timeout 1 bash -c 'exec 3<>/dev/tcp/127.0.0.1/18022; head -c 3 <&3' 2>/dev/null); kill $tunnel 2>/dev/null; [ "$banner" = SSH ]''' }
+says = "The command is forced, but the key can still open tunnels through web, which a forced command doesn't stop. Add restrict, which turns off forwarding and more."
+
+[[feedback]]
+when = { type = "live.script", script = ". /athena/netlib; lab_on other ssh -i ~/.ssh/backup_key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=2 10.28.1.1 true 2>/dev/null" }
+says = "The key still works from the other machine, so a stolen copy would work too. Limit where it may come from with from=\"...\"."
+
+[hints]
+steps = [
+  "All of this goes at the start of one line in web's list, before the key type. The key itself doesn't change.",
+  "man sshd, the AUTHORIZED_KEYS FILE FORMAT section. command= forces what runs, from= limits the source address, and restrict turns off forwarding and other extras. Options are joined by commas, with no spaces.",
+  '''Edit the line ending in backup-robot so that it starts: restrict,command="/lab/servers/web/backup.sh",from="10.28.0.1" and then a space and ssh-ed25519 and the rest as before.''',
+]
+
+[[solutions]]
+why = "restrict turns off everything extra, including anything added to sshd in future. command= and from= then narrow it further."
+run = [
+  '''sed -i '/backup-robot$/s|^|restrict,command="/lab/servers/web/backup.sh",from="10.28.0.1" |' ~/servers/web/authorized_keys''',
+]
+
+[[solutions]]
+why = "The same, with each thing named. It works, but restrict is safer, as a list like this can't know about options added later."
+run = [
+  '''sed -i '/backup-robot$/s|^|no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty,command="/lab/servers/web/backup.sh",from="10.28.0.1" |' ~/servers/web/authorized_keys''',
+]
+
+[[not_solutions]]
+why = "Forcing the command doesn't stop the key opening tunnels."
+run = ['''sed -i '/backup-robot$/s|^|command="/lab/servers/web/backup.sh",from="10.28.0.1" |' ~/servers/web/authorized_keys''']
+expect_says = "open tunnels"
+
+[[not_solutions]]
+why = "restrict and a forced command still work from anywhere."
+run = ['''sed -i '/backup-robot$/s|^|restrict,command="/lab/servers/web/backup.sh" |' ~/servers/web/authorized_keys''']
+expect_says = "still works from the other machine"
+
+[[not_solutions]]
+why = "restrict on its own limits extras, and the key can still run anything."
+run = ['''sed -i '/backup-robot$/s|^|restrict,from="10.28.0.1" |' ~/servers/web/authorized_keys''']
+expect_says = "can still run anything"
+
+[[not_solutions]]
+why = "These options went on every line, including yours."
+run = ['''sed -i 's|^|restrict,command="/lab/servers/web/backup.sh",from="10.28.0.1" |' ~/servers/web/authorized_keys''']
+expect_says = "Your own key no longer"
+
+[[not_solutions]]
+why = "A space between options breaks the line, and sshd skips it."
+run = ['''sed -i '/backup-robot$/s|^|restrict, command="/lab/servers/web/backup.sh" |' ~/servers/web/authorized_keys''']
+expect_says = "no longer accepts the backup key"
+
+[explain]
+what_changed = "One line in web's list now has options. Whatever that key asks for, sshd runs backup.sh. It can't forward anything, and it only works from your laptop's address. Your own line didn't change."
+bites = "A forced command is only as safe as the command. If it runs something that reads its input as commands, or lets the caller choose a path, the limit can be walked around. Keep it small. What the caller asked for is in SSH_ORIGINAL_COMMAND, so check that before using it."
+links = [
+  { title = "sshd manual: authorized_keys options", url = "https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT" },
+]

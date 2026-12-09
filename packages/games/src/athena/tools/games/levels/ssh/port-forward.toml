@@ -19,7 +19,7 @@ script = """
 chmod 700 servers servers/web
 ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
 mkdir -m 700 .ssh
-ssh-keygen -q -t ed25519 -N '' -f .ssh/id_ed25519
+ssh-keygen -q -t ed25519 -N '' -C learner@laptop -f .ssh/id_ed25519
 cp .ssh/id_ed25519.pub servers/web/authorized_keys
 chmod 600 servers/web/authorized_keys
 printf '10.25.0.2 %s\\n' "$(cut -d' ' -f1,2 servers/web/host_key.pub)" > .ssh/known_hosts
@@ -105,4 +105,8 @@ expect_says = "on the wrong port of your laptop"
 
 [explain]
 what_changed = "ssh is listening on your laptop's port 8080. Whatever connects there travels inside the ssh connection and comes out on web, which connects to its own 127.0.0.1:9000."
-bites = "A tunnel made with -f keeps running after you've forgotten it, and the next one then fails because the port is taken. Find it with ss -ltnp and stop it with kill. Also, it dies quietly if the connection drops."
+bites = "A tunnel made with -f keeps running after you've forgotten it, and the next one then fails because the port is taken. Find it with ss -ltnp and stop it with kill. Also, it dies quietly if the connection drops. In a script, add -o ExitOnForwardFailure=yes, so ssh stops with an error when it can't open the port."
+links = [
+  { title = "ssh manual: -L", url = "https://man.openbsd.org/ssh.1#L" },
+  { title = "ssh_config manual: ExitOnForwardFailure", url = "https://man.openbsd.org/ssh_config.5#ExitOnForwardFailure" },
+]
