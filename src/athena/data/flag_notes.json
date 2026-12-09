@@ -273,7 +273,8 @@
     "-f": "read commands from this file"
   }},
   "pkill": {"flags": {
-    "-x": "match the exact process name"
+    "-x": "match the exact process name",
+    "-HUP": "send the hangup signal, which many servers read as reload"
   }},
   "ps": {"clusters": true, "flags": {
     "-e": "show every process",
@@ -314,6 +315,7 @@
     "-f": "go to the background before running the command",
     "-J": "connect through this jump host first",
     "-L": "forward a port on your side to the far side",
+    "-R": "forward a port on the far side back to your side",
     "-N": "don't run a remote command, just forward",
     "-o": "set an option, as in the config file",
     "-i": "use this private key file",
@@ -326,7 +328,23 @@
     "-q": "print less",
     "-t": "the type of key to make",
     "-f": "the key file to use",
-    "-F": "find this host in known_hosts"
+    "-F": "find this host in known_hosts",
+    "-lf": "show the fingerprint of this key file",
+    "-p": "change a private key's passphrase",
+    "-P": "the key's current passphrase",
+    "-L": "print what's in a certificate",
+    "-s": "sign a key with this CA key",
+    "-I": "the name a certificate shows in logs",
+    "-n": "the account names a certificate is good for",
+    "-V": "how long a certificate lasts"
+  }},
+  "ssh-add": {"flags": {
+    "-t": "forget the key after this long"
+  }},
+  "sshd": {"flags": {
+    "-t": "test the settings, then exit",
+    "-T": "print the settings it would use, then exit",
+    "-f": "read settings from this file"
   }},
   "ssh-keyscan": {"flags": {
     "-q": "don't print server name and version lines"
