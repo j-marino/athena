@@ -166,7 +166,7 @@ athena games get docker      # download what a subject needs, after asking
 
 There's also a Games page in the TUI. Pressing Enter on a level hands your whole terminal to it, and the TUI comes back when you leave.
 
-There are 117 levels: git (40), Linux (13), regex and text tools (8), bash scripting (8), SSH (11), networking and HTTP (8), SQL (16), security basics (5), systemd unit files (6), and one each so far for Docker and Kubernetes. The systemd levels teach writing unit files, and no service really runs in them, because that can't be done safely in a sandbox. SQL levels work with the `sqlite3` program, or with `python3 -m sqlite3` from Python 3.12 or newer.
+There are 139 levels: git (40), Linux (18), regex and text tools (11), bash scripting (12), SSH (11), networking and HTTP (11), SQL (16), security basics (8), systemd unit files (10), and one each so far for Docker and Kubernetes. The systemd levels teach writing unit files, and no service really runs in them, because that can't be done safely in a sandbox. SQL levels work with the `sqlite3` program, or with `python3 -m sqlite3` from Python 3.12 or newer.
 
 Inside a level, these help:
 
@@ -491,6 +491,8 @@ uv run athena
 uv run pytest
 uv run ruff check .
 ```
+
+`uv run pytest` is the quick run, and leaves out the tests that play every level for real. Run `uv run pytest --full` for those. CI always runs the full set.
 
 `uv run python scripts/trial.py` runs Athena on the challenges in `tests/challenges/` and reports how many it solves while showing the way. A test fails if that drops.
 

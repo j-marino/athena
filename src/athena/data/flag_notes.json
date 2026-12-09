@@ -106,7 +106,7 @@
     "-size": "by size, like +10M for over 10 MB",
     "-perm": "match by permissions; /077 means any of these bits",
     "-type": "only this kind of thing: f is a file, d a folder",
-    "-xtype": "like -type, but for a link, the kind of thing it points at; l there means it leads nowhere",
+    "-xtype": "what a link points at; with l, a link that leads nowhere",
     "-L": "follow symlinks, so -type l is only true for broken ones"
   }},
   "athena ctf": {"flags": {
@@ -315,7 +315,7 @@
   "pkill": {"flags": {
     "-x": "match the exact process name",
     "-HUP": "send the hangup signal, which many servers read as reload",
-    "-KILL": "send SIGKILL, which ends it at once and can't be caught or ignored",
+    "-KILL": "send SIGKILL: it ends at once and can't catch or ignore it",
     "-9": "the same as -KILL"
   }},
   "pgrep": {"flags": {

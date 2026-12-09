@@ -8,7 +8,8 @@ A terminal toolkit (Textual TUI + Typer CLI) for people learning CTFs and basic 
 uv sync --extra snip            # every part, plus screen snipping. Plain `uv sync` removes snipping
 uv run athena                   # the TUI
 uv run athena ctf analyze PATH  # any tool's CLI: athena <tool> --help
-uv run pytest -q                # about 14.5 minutes. Use -x and a path while iterating
+uv run pytest -q                # the quick run, about 1 to 2 minutes. Leaves out level proofs
+uv run pytest -q --full         # everything, with every level played for real, about 3 minutes
 uv run ruff check . && uv run ruff format --check .
 uv run python scripts/trial.py  # how many of tests/challenges Athena solves, showing the way
 ```
@@ -16,7 +17,7 @@ uv run python scripts/trial.py  # how many of tests/challenges Athena solves, sh
 Supported versions are 3.13 to 3.15. To test another version without touching `.venv`:
 
 ```sh
-UV_PROJECT_ENVIRONMENT=/tmp/venv313 uv run --python 3.13 --extra snip pytest -q
+UV_PROJECT_ENVIRONMENT=/tmp/venv313 uv run --python 3.13 --extra snip pytest -q --full
 ```
 
 ## Layout
@@ -65,6 +66,7 @@ These are tested (`tests/test_architecture.py`) or are promises in the README. D
 ## Working on it
 
 - **Picking this up:** read `docs/handoff/next-session.md` first, if it's there.
+- **Tests:** a plain `pytest` leaves out the tests marked `slow`, which play levels for real, and says so. Run `--full` before you finish anything touching levels, the sandbox, the lab or `verify`. CI always runs `--full` and fails if a level proof skips. Tests run on up to 6 workers. Naming one test runs it in this process, and `-n0` forces that. A test that fills the machine on purpose (fork bombs, filling the disk) goes in `xdist_group("stress")`, so it runs alone. Commit on the test run's exit code, never by searching its output for "passed".
 
 - **Trying a change on real files:** `uv run athena ctf analyze DIR -r --flag-prefix PREFIX`. Add `--no-recipes` to see only the Python checks.
 - **Recipes:** these are bash with `# athena:` headers (see the `core/recipes.py` docstring). `{file}` is the challenge file, `{wordlist:kind}` a wordlist, and `{context}` guesses from the challenge. Check one with `uv run athena recipes run SECTION PATH`.
