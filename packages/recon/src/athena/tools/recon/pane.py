@@ -5,12 +5,14 @@ its card without touching this file. Selecting a card shows only its findings; s
 shows them all. The list has the same layout as `athena recon`, through `athena.tui.report_view`:
 counts, then each section's heading and what needs attention, with its INFO items folded. Reading
 runs in a worker thread, so the page never freezes. Text from devices and networks is untrusted:
-it's shown with `Text(...)` and `markup=False`.
+it's shown with `Text(...)` and `markup=False`. Cards and findings can be selected and copied,
+by mouse or key, through `athena.tui.report_view` (docs/handoff/recon-copy.md).
 """
 
 from rich.console import Group
 from rich.text import Text
 from textual import work
+from textual.actions import SkipAction
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Grid, VerticalScroll
@@ -23,15 +25,15 @@ from athena.domains.recon import render, report, section
 from athena.domains.recon.sections import DEFAULT, SECTIONS
 from athena.tools.recon import bluetooth_page, guide, public_page
 from athena.tui.pane import ToolPane
-from athena.tui.report_view import ReportView
+from athena.tui.report_view import COPY_HINT, ReportView, Selectable, copy_text
 
 STATUS = (
     "F5 checks again. Enter on a card shows only its findings. "
-    "u: found a USB stick. p: public lookup (asks stat.ripe.net, after you say yes)."
+    "u: found a USB stick. p: public lookup (asks stat.ripe.net, after you say yes). " + COPY_HINT
 )
 
 
-class ReconCard(Static, can_focus=True):
+class ReconCard(Selectable, can_focus=True):
     """One section's card. Enter or a click selects it."""
 
     BINDINGS = [("enter", "choose", "Choose")]
@@ -42,7 +44,7 @@ class ReconCard(Static, can_focus=True):
             self.section = name
 
     def __init__(self, name: str, title: str) -> None:
-        super().__init__("Reading...", id=f"recon-card-{name}", classes="panel", markup=False)
+        super().__init__("Reading...", id=f"recon-card-{name}", classes="panel")
         self.section = name
         self.border_title = title
 
@@ -54,7 +56,9 @@ class ReconCard(Static, can_focus=True):
         self.post_message(self.Chosen(self.section))
 
     def on_click(self) -> None:
-        self.action_choose()
+        # A drag that selected text is copying, not choosing.
+        if not self.text_selection:
+            self.action_choose()
 
 
 class ReconPane(ToolPane):
@@ -73,6 +77,7 @@ class ReconPane(ToolPane):
         Binding("n", "toggle_names", "Nearby names", show=False),
         # The Radio card names this key too. It transmits, so it always asks first.
         Binding("b", "bluetooth_scan", "Bluetooth search", show=False),
+        Binding("ctrl+c", "copy_selection", "Copy selected text", show=False),
     ]
 
     def __init__(self) -> None:
@@ -89,6 +94,11 @@ class ReconPane(ToolPane):
 
     def action_bluetooth_scan(self) -> None:
         bluetooth_page.ask(self)
+
+    def action_copy_selection(self) -> None:
+        if not (text := self.screen.get_selected_text()):
+            raise SkipAction()
+        copy_text(self, text, "the selected text")
 
     def compose(self) -> ComposeResult:
         with Grid(id="recon-cards"):
