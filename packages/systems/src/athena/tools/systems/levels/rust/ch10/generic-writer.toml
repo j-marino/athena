@@ -1,0 +1,248 @@
+format = 1
+id = "rust/generic-writer"
+revision = 1
+title = "Write a report to anything that can be written to"
+chapter = "ch10"
+order = 10
+book = "https://doc.rust-lang.org/book/ch10-02-traits.html"
+teaches = ["generics", "trait bounds", "impl Trait", "io::Write", "E0277"]
+start_error = "E0277"
+goal = "Make write_report take any writer and any printable items, and pass on any write error."
+brief = """
+This function writes one numbered line per item. As written, it can only print to the terminal, so
+it can't write to a file or a network socket, and a test can't look at what it wrote.
+
+Real Rust libraries solve this by taking any W: std::io::Write. A File, a TcpStream, stdout and even
+a Vec<u8> all have that trait.
+
+Make it:
+
+  pub fn write_report<W: Write, T: Display>(out: &mut W, items: &[T]) -> io::Result<usize>
+
+Each line looks like "1: first item", counting from 1. It returns how many lines it wrote. If a write
+fails, return that error straight away, and don't write anything more. A full disk is a real thing
+that happens.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// Prints one numbered line per item.
+pub fn write_report<T>(items: &[T]) -> usize {
+    for (index, item) in items.iter().enumerate() {
+        println!("{}: {item}", index + 1);
+    }
+    items.len()
+}
+'''
+
+[[hidden]]
+path = "tests/athena_report.rs"
+text = '''
+use level::write_report;
+use std::fmt;
+use std::io::{self, Write};
+
+#[test]
+fn it_writes_to_a_vec_of_bytes() {
+    let mut out: Vec<u8> = Vec::new();
+    let lines = write_report(&mut out, &["first", "second"]).unwrap();
+    assert_eq!(lines, 2);
+    assert_eq!(String::from_utf8(out).unwrap(), "1: first\n2: second\n");
+}
+
+#[test]
+fn it_takes_any_item_that_can_be_shown() {
+    let mut out = Vec::new();
+    write_report(&mut out, &[1.5, 2.5]).unwrap();
+    assert_eq!(out, b"1: 1.5\n2: 2.5\n");
+
+    struct Disk(&'static str);
+    impl fmt::Display for Disk {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "disk {}", self.0)
+        }
+    }
+    let mut out = Vec::new();
+    write_report(&mut out, &[Disk("sda")]).unwrap();
+    assert_eq!(out, b"1: disk sda\n");
+}
+
+#[test]
+fn it_writes_to_a_real_file() {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("athena-report.txt");
+    let mut file = std::fs::File::create(&path).unwrap();
+    write_report(&mut file, &["on disk"]).unwrap();
+    drop(file);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "1: on disk\n");
+}
+
+#[test]
+fn no_items_writes_nothing() {
+    let mut out = Vec::new();
+    let none: [&str; 0] = [];
+    assert_eq!(write_report(&mut out, &none).unwrap(), 0);
+    assert!(out.is_empty());
+}
+
+/// A disk that fills up after a set number of writes.
+struct FullDisk {
+    room: usize,
+    tried: usize,
+}
+
+impl Write for FullDisk {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.tried += 1;
+        if self.room < data.len() {
+            return Err(io::Error::new(io::ErrorKind::StorageFull, "disk full"));
+        }
+        self.room -= data.len();
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_write_error_reaches_the_caller() {
+    let mut disk = FullDisk { room: 0, tried: 0 };
+    let result = write_report(&mut disk, &["a", "b", "c"]);
+    let error = result.expect_err("a full disk should give an error, not a count");
+    assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+}
+
+#[test]
+fn it_stops_at_the_first_error() {
+    let mut disk = FullDisk { room: 0, tried: 0 };
+    let _ = write_report(&mut disk, &["a", "b", "c", "d", "e", "f"]);
+    assert!(disk.tried <= 2, "it kept writing after the disk was full: {} tries", disk.tried);
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0277"
+says = "A generic T could be any type at all, including ones that can't be printed. The bound T: Display promises that it can."
+
+[hints]
+steps = [
+  "The compiler's first complaint is about T. Generic code can only use what its bounds promise.",
+  "Add T: Display first. Then add W: Write and take out: &mut W. writeln!(out, ...) works like println!, and it returns a Result that you have to deal with.",
+  "writeln!(out, \"{}: {item}\", index + 1)?; inside the loop, and Ok(items.len()) at the end. Remember 'use std::fmt::Display; use std::io::{self, Write};'",
+]
+
+[[solutions]]
+why = "Two generic bounds, and ? to pass on the first error."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::fmt::Display;
+use std::io::{self, Write};
+
+/// Writes one numbered line per item, and returns how many it wrote.
+pub fn write_report<W: Write, T: Display>(out: &mut W, items: &[T]) -> io::Result<usize> {
+    for (index, item) in items.iter().enumerate() {
+        writeln!(out, "{}: {item}", index + 1)?;
+    }
+    Ok(items.len())
+}
+'''
+
+[[solutions]]
+why = "A where clause and an iterator pipeline: try_for_each stops at the first error. Taking dyn Write here would also be possible, with a different signature."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::fmt::Display;
+use std::io::{self, Write};
+
+/// Writes one numbered line per item, and returns how many it wrote.
+pub fn write_report<W, T>(out: &mut W, items: &[T]) -> io::Result<usize>
+where
+    W: Write,
+    T: Display,
+{
+    items.iter().zip(1..).try_for_each(|(item, number)| writeln!(out, "{number}: {item}"))?;
+    Ok(items.len())
+}
+'''
+
+[[not_solutions]]
+why = "Ignoring the result compiles with let _ =, and then a full disk loses data while the function reports success."
+expect_says = "a full disk should give an error"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::fmt::Display;
+use std::io::{self, Write};
+
+/// Writes one numbered line per item, and returns how many it wrote.
+pub fn write_report<W: Write, T: Display>(out: &mut W, items: &[T]) -> io::Result<usize> {
+    for (index, item) in items.iter().enumerate() {
+        let _ = writeln!(out, "{}: {item}", index + 1);
+    }
+    Ok(items.len())
+}
+'''
+
+[[not_solutions]]
+why = "Only one concrete type is allowed, so this isn't generic any more."
+expect_error = "E0308"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::io::{self, Write};
+
+/// Writes one numbered line per item, and returns how many it wrote.
+pub fn write_report(out: &mut Vec<u8>, items: &[&str]) -> io::Result<usize> {
+    for (index, item) in items.iter().enumerate() {
+        writeln!(out, "{}: {item}", index + 1)?;
+    }
+    Ok(items.len())
+}
+'''
+
+[explain]
+what_changed = "Your function now works with any writer and any printable item. The compiler makes a separate fast copy for each type you use it with, which is called monomorphization, so this costs nothing at run time."
+bites = "Each type a generic function is used with gets its own compiled copy, and that adds to build time and binary size. If it gets out of hand, &mut dyn Write gives you one copy, at the cost of an indirect call."
+real_world = "This is how std's own functions are written, like io::copy. It's also what makes code testable without mocks: your test passes a Vec<u8>, and the program passes a TcpStream. In C, the same job takes a struct of function pointers, as the kernel's file_operations does."
+links = ["https://doc.rust-lang.org/std/io/trait.Write.html", "https://rust-lang.github.io/api-guidelines/flexibility.html#c-generic", "https://doc.rust-lang.org/error_codes/E0277.html"]
+
+[[visuals]]
+title = "One generic function, several real ones"
+kind = "art"
+[[visuals.steps]]
+note = "You write the function once, in terms of what the types can do."
+art = '''
+  fn write_report<W: Write, T: Display>(..)
+                  │         │
+                  │         └─ can be shown as text
+                  └─ can have bytes written to it
+'''
+[[visuals.steps]]
+note = "At each place it's used, the compiler checks the bounds, and builds a version for those exact types. Each version calls the real write with no extra cost."
+art = '''
+  your calls                        what's compiled
+  ──────────────────────────        ──────────────────────────
+  write_report(&mut vec, ..)   ───▶ write_report::<Vec<u8>, &str>
+  write_report(&mut file, ..)  ───▶ write_report::<File, &str>
+  write_report(&mut sock, ..)  ───▶ write_report::<TcpStream, u32>
+'''
+[[visuals.steps]]
+note = "The other way is dyn Write. There's one compiled version, and it goes through a table of function pointers on each call. Reach for this when you need to choose the writer at run time, or to avoid many copies."
+art = '''
+  fn write_report(out: &mut dyn Write, ..)
+
+  out ──▶ ┌────────────────┐      ┌────────────┐
+          │ data pointer   │─────▶│ File       │
+          │ table pointer  │──┐   └────────────┘
+          └────────────────┘  │   ┌────────────┐
+                              └──▶│ write(..)  │  table of functions
+                                  │ flush(..)  │
+                                  └────────────┘
+'''

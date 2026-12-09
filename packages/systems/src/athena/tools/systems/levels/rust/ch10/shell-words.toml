@@ -1,0 +1,312 @@
+format = 1
+id = "rust/shell-words"
+revision = 1
+title = "A tokenizer that lends you pieces of its input"
+chapter = "ch10"
+order = 20
+book = "https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html"
+teaches = ["lifetimes", "structs holding references", "impl Iterator", "E0106"]
+start_error = "E0106"
+goal = "Make Words split text into words, keep \"quoted text\" as one word, and return slices of the input."
+brief = """
+A struct can hold a reference, as long as it says how long that reference is valid. Parsers do this
+all the time, to avoid copying their input.
+
+Words reads a line the way a shell does, in a simplified way:
+- Words are split by spaces and tabs.
+- Text in double quotes is one word, spaces and all. The quotes aren't part of it.
+- A quote that's never closed runs to the end of the line.
+
+Each word it returns is a slice of the original text. It has to remain valid after the Words itself
+has gone. That's the point of the lifetime: the words borrow from the text, not from the Words.
+
+Implement Iterator for Words. The picture shows how the lifetimes line up.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// Splits a line into words, keeping "quoted text" as one word.
+pub struct Words {
+    rest: &str,
+}
+
+impl Words {
+    pub fn new(text: &str) -> Words {
+        Words { rest: text }
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_words.rs"
+text = '''
+use level::Words;
+
+fn all(text: &str) -> Vec<&str> {
+    Words::new(text).collect()
+}
+
+#[test]
+fn words_are_split_by_spaces_and_tabs() {
+    assert_eq!(all("ls  -l\t/tmp"), ["ls", "-l", "/tmp"]);
+}
+
+#[test]
+fn nothing_gives_no_words() {
+    assert_eq!(all(""), [""; 0]);
+    assert_eq!(all("  \t "), [""; 0]);
+}
+
+#[test]
+fn quoted_text_is_one_word() {
+    assert_eq!(all(r#"grep "two words" file"#), ["grep", "two words", "file"]);
+}
+
+#[test]
+fn a_quote_that_is_never_closed_runs_to_the_end() {
+    assert_eq!(all(r#"echo "no end here"#), ["echo", "no end here"]);
+}
+
+#[test]
+fn an_empty_pair_of_quotes_is_an_empty_word() {
+    assert_eq!(all(r#"a "" b"#), ["a", "", "b"]);
+}
+
+#[test]
+fn words_outlive_the_tokenizer() {
+    let text = String::from(r#"first "second word""#);
+    let first;
+    let second;
+    {
+        let mut words = Words::new(&text);
+        first = words.next().unwrap();
+        second = words.next().unwrap();
+    }
+    assert_eq!(first, "first");
+    assert_eq!(second, "second word");
+}
+
+#[test]
+fn each_word_points_into_the_input() {
+    let text = String::from(r#"ab "c d" ef"#);
+    let range = text.as_bytes().as_ptr_range();
+    let bytes_range = range.start as usize..=range.end as usize;
+    for word in Words::new(&text) {
+        assert!(
+            bytes_range.contains(&(word.as_ptr() as usize)),
+            "{word:?} should be a slice of the input, not a copy"
+        );
+    }
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0106"
+says = "A struct holding a reference has to name how long it's valid: struct Words<'a> { rest: &'a str }. Then impl<'a> Iterator for Words<'a>, with type Item = &'a str."
+
+[hints]
+steps = [
+  "Start with the lifetimes, and get it to compile with a next that returns None. Then make next work.",
+  "struct Words<'a> { rest: &'a str }, with impl<'a> Iterator for Words<'a> and type Item = &'a str. In next: trim the start of self.rest, return None if it's empty, then look at whether it starts with a double quote.",
+  "For quoted text: strip the first quote, use split_once('\"') or find it, and store what's left in self.rest. For a plain word: find the next space or tab with find(|c| c == ' ' || c == '\\t'), and use split_at.",
+]
+
+[[solutions]]
+why = "The struct and the items share 'a, so words borrow from the text, not from the Words."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Splits a line into words, keeping "quoted text" as one word.
+pub struct Words<'a> {
+    rest: &'a str,
+}
+
+impl<'a> Words<'a> {
+    pub fn new(text: &'a str) -> Words<'a> {
+        Words { rest: text }
+    }
+}
+
+impl<'a> Iterator for Words<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        let is_space = |c: char| c == ' ' || c == '\t';
+        let text = self.rest.trim_start_matches(is_space);
+        if text.is_empty() {
+            self.rest = text;
+            return None;
+        }
+        if let Some(quoted) = text.strip_prefix('"') {
+            let (word, rest) = quoted.split_once('"').unwrap_or((quoted, ""));
+            self.rest = rest;
+            return Some(word);
+        }
+        let end = text.find(is_space).unwrap_or(text.len());
+        let (word, rest) = text.split_at(end);
+        self.rest = rest;
+        Some(word)
+    }
+}
+'''
+
+[[solutions]]
+why = "The same by walking offsets by hand, as a C tokenizer would, and without strtok's trick of writing into the input."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Splits a line into words, keeping "quoted text" as one word.
+pub struct Words<'text> {
+    text: &'text str,
+    at: usize,
+}
+
+impl<'text> Words<'text> {
+    pub fn new(text: &'text str) -> Self {
+        Words { text, at: 0 }
+    }
+}
+
+impl<'text> Iterator for Words<'text> {
+    type Item = &'text str;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let bytes = self.text.as_bytes();
+        while self.at < bytes.len() && matches!(bytes[self.at], b' ' | b'\t') {
+            self.at += 1;
+        }
+        if self.at == bytes.len() {
+            return None;
+        }
+        let quoted = bytes[self.at] == b'"';
+        if quoted {
+            self.at += 1;
+        }
+        let start = self.at;
+        while self.at < bytes.len() {
+            let byte = bytes[self.at];
+            if (quoted && byte == b'"') || (!quoted && matches!(byte, b' ' | b'\t')) {
+                break;
+            }
+            self.at += 1;
+        }
+        let word = &self.text[start..self.at];
+        if quoted && self.at < bytes.len() {
+            self.at += 1;
+        }
+        Some(word)
+    }
+}
+'''
+
+[[not_solutions]]
+why = "Owned Strings pass the text checks and cost an allocation per word. The address check shows that it's a copy."
+expect_says = "should be a slice of the input"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Splits a line into words, keeping "quoted text" as one word.
+pub struct Words<'a> {
+    rest: &'a str,
+}
+
+impl<'a> Words<'a> {
+    pub fn new(text: &'a str) -> Words<'a> {
+        Words { rest: text }
+    }
+}
+
+impl Iterator for Words<'_> {
+    type Item = String;
+
+    fn next(&mut self) -> Option<String> {
+        let is_space = |c: char| c == ' ' || c == '\t';
+        let text = self.rest.trim_start_matches(is_space);
+        if text.is_empty() {
+            return None;
+        }
+        if let Some(quoted) = text.strip_prefix('"') {
+            let (word, rest) = quoted.split_once('"').unwrap_or((quoted, ""));
+            self.rest = rest;
+            return Some(word.to_string());
+        }
+        let end = text.find(is_space).unwrap_or(text.len());
+        let (word, rest) = text.split_at(end);
+        self.rest = rest;
+        Some(word.to_string())
+    }
+}
+'''
+
+[[not_solutions]]
+why = "split_whitespace is the obvious shortcut, and it knows nothing about quotes."
+expect_says = "quoted text is one word"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::str::SplitWhitespace;
+
+/// Splits a line into words, keeping "quoted text" as one word.
+pub struct Words<'a> {
+    parts: SplitWhitespace<'a>,
+}
+
+impl<'a> Words<'a> {
+    pub fn new(text: &'a str) -> Words<'a> {
+        Words { parts: text.split_whitespace() }
+    }
+}
+
+impl<'a> Iterator for Words<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        self.parts.next()
+    }
+}
+'''
+
+[explain]
+what_changed = "'a names a relationship: every word lives as long as the text, and no longer. The compiler checks that the text outlives each use of each word. The Words struct itself can be dropped much sooner."
+bites = "A lifetime doesn't change how long anything lives. It only describes it, so the compiler can check. People often add lifetimes to make an error go away and find that it moves somewhere else. If so, ask what really owns the data."
+real_world = "C's strtok does this job by writing zero bytes into your string and keeping hidden state, so it can't be used for two strings at once or across threads. Rust parsers such as serde_json borrow from the input in this way, and the compiler proves that it's safe."
+simplified = "Real shell quoting also has single quotes, backslashes and joined pieces such as a\"b\"c. This has just enough to teach the lifetime."
+links = ["https://doc.rust-lang.org/reference/lifetime-elision.html", "https://doc.rust-lang.org/std/iter/trait.Iterator.html"]
+
+[[visuals]]
+title = "Words borrow from the text, not from the tokenizer"
+kind = "lifetimes"
+source = '''
+let text = String::from("ls -l");
+let first;
+{
+    let mut words = Words::new(&text);
+    first = words.next().unwrap();
+}
+println!("{first}");
+'''
+bars = [
+  { name = "text", kind = "own", from = 1, to = 8 },
+  { name = "words", kind = "shared", from = 4, to = 6 },
+  { name = "first", kind = "shared", from = 5, to = 7 },
+]
+[[visuals.steps]]
+line = 1
+note = "text owns the String, and it lives to the end."
+[[visuals.steps]]
+line = 4
+note = "words borrows from text. The struct holds a &'a str, where 'a is how long that borrow may last."
+[[visuals.steps]]
+line = 5
+note = "next returns a &'a str, with the same 'a. So first borrows from text, and not from words."
+[[visuals.steps]]
+line = 6
+note = "words goes out of scope here. first is still fine, because it isn't borrowing from words."
+[[visuals.steps]]
+line = 7
+note = "first is used after words has gone. Without the separate 'a, this would be an error."

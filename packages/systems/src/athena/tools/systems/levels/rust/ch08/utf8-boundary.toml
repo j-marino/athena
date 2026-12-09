@@ -1,0 +1,196 @@
+format = 1
+id = "rust/utf8-boundary"
+revision = 1
+title = "Cut text to fit, without cutting a character"
+chapter = "ch08"
+order = 20
+book = "https://doc.rust-lang.org/book/ch08-02-strings.html"
+teaches = ["String", "UTF-8", "byte offsets", "char boundaries"]
+goal = "Make fit_bytes return the longest start of the text that fits, never cutting a character."
+brief = """
+A database column holds at most 255 bytes, or a log line must fit in a packet. So you cut text to a
+limit. The obvious code works in every test someone writes in English, and it panics the first time
+a customer called Zoë signs up.
+
+fit_bytes(text, limit) should return the longest start of text that's no more than limit bytes,
+without splitting a character. It's a slice of the input, so nothing is copied.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// The longest start of `text` that fits in `limit` bytes, without splitting a character.
+pub fn fit_bytes(text: &str, limit: usize) -> &str {
+    &text[..limit]
+}
+'''
+
+[[hidden]]
+path = "tests/athena_fit.rs"
+text = '''
+use level::fit_bytes;
+
+#[test]
+fn plain_ascii_is_cut_at_the_limit() {
+    assert_eq!(fit_bytes("hello world", 5), "hello");
+}
+
+#[test]
+fn text_shorter_than_the_limit_is_returned_whole() {
+    assert_eq!(fit_bytes("hi", 200), "hi");
+    assert_eq!(fit_bytes("", 3), "");
+}
+
+#[test]
+fn a_two_byte_character_that_will_not_fit_is_left_out() {
+    // Z o ë is 4 bytes: Z, o, and two for ë.
+    assert_eq!(fit_bytes("Zoë", 3), "Zo");
+    assert_eq!(fit_bytes("Zoë", 4), "Zoë");
+}
+
+#[test]
+fn a_four_byte_emoji_is_never_split() {
+    let text = "ok🙂";
+    assert_eq!(fit_bytes(text, 2), "ok");
+    assert_eq!(fit_bytes(text, 3), "ok");
+    assert_eq!(fit_bytes(text, 5), "ok");
+    assert_eq!(fit_bytes(text, 6), "ok🙂");
+}
+
+#[test]
+fn a_limit_of_zero_gives_nothing() {
+    assert_eq!(fit_bytes("ë", 0), "");
+    assert_eq!(fit_bytes("ë", 1), "");
+}
+
+#[test]
+fn the_result_never_goes_over_the_limit() {
+    let text = "日本語のテキスト and some more ëëë";
+    for limit in 0..=text.len() + 2 {
+        let part = fit_bytes(text, limit);
+        assert!(part.len() <= limit, "{limit} bytes gave {} bytes", part.len());
+        assert!(text.starts_with(part));
+        let next = part.len() + text[part.len()..].chars().next().map_or(0, char::len_utf8);
+        assert!(next > limit || part.len() == text.len(), "limit {limit}: it could fit more");
+    }
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "a_two_byte_character_that_will_not_fit_is_left_out"
+says = "Slicing a &str in the middle of a character panics. str has a method that says whether an offset is safe to cut at."
+
+[hints]
+steps = [
+  "Step through the picture of Zoë's bytes. Where is it safe to cut?",
+  "If limit is past the end, return all of it. Otherwise, walk back from limit until you reach a safe place. str::is_char_boundary says whether a place is safe.",
+  "if text.len() <= limit { return text; } let mut end = limit; while !text.is_char_boundary(end) { end -= 1; } &text[..end]",
+]
+
+[[solutions]]
+why = "Walk back to the nearest safe offset. It takes at most 3 steps, however long the text is."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// The longest start of `text` that fits in `limit` bytes, without splitting a character.
+pub fn fit_bytes(text: &str, limit: usize) -> &str {
+    if text.len() <= limit {
+        return text;
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+'''
+
+[[solutions]]
+why = "Walk forward through the characters until the next would go over. It's simple, and takes longer on long text."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// The longest start of `text` that fits in `limit` bytes, without splitting a character.
+pub fn fit_bytes(text: &str, limit: usize) -> &str {
+    let mut end = 0;
+    for (start, character) in text.char_indices() {
+        if start + character.len_utf8() > limit {
+            break;
+        }
+        end = start + character.len_utf8();
+    }
+    &text[..end]
+}
+'''
+
+[[not_solutions]]
+why = "This counts characters, not bytes. Five characters can be up to twenty bytes, so it goes over the limit."
+expect_says = "a two byte character that will not fit is left out"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// The longest start of `text` that fits in `limit` bytes, without splitting a character.
+pub fn fit_bytes(text: &str, limit: usize) -> &str {
+    match text.char_indices().nth(limit) {
+        Some((end, _)) => &text[..end],
+        None => text,
+    }
+}
+'''
+
+[[not_solutions]]
+why = "This stops the panic only for text shorter than the limit. A character across the limit still panics."
+expect_says = "byte index"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// The longest start of `text` that fits in `limit` bytes, without splitting a character.
+pub fn fit_bytes(text: &str, limit: usize) -> &str {
+    &text[..limit.min(text.len())]
+}
+'''
+
+[explain]
+what_changed = "Your function now only cuts at a character boundary. A &str must always be valid UTF-8, and Rust keeps that true by panicking rather than ever making a broken slice."
+bites = "Things that look like one character can be several: an accented letter may be a base letter plus a combining mark, and many emoji are joined sequences. This keeps UTF-8 valid, but it can still split what a reader sees as one letter. Getting that right needs a Unicode segmentation library."
+real_world = "In C, cutting at a byte limit quietly produces invalid UTF-8, which breaks later on, somewhere else. Bugs like this have reached many real products. Rust's panic points at the cause, in testing, if your tests include non-English text. Always test with some."
+links = ["https://doc.rust-lang.org/std/primitive.str.html#method.is_char_boundary", "https://doc.rust-lang.org/book/ch08-02-strings.html#internal-representation"]
+
+[[visuals]]
+title = "What's inside the String \"Zoë\""
+kind = "art"
+[[visuals.steps]]
+note = "A String holds UTF-8 bytes. Z and o are one byte each, and ë takes two. So \"Zoë\" has 3 characters and 4 bytes, and len() says 4."
+art = '''
+  characters    Z      o          ë
+              ┌────┐ ┌────┐ ┌───────────┐
+  bytes       │ 5A │ │ 6F │ │ C3     AB │
+              └────┘ └────┘ └───────────┘
+  offset        0      1      2      3    4
+'''
+[[visuals.steps]]
+note = "The places marked ok are safe to cut. Offset 3 is in the middle of ë. Cutting there would leave C3 alone, which isn't valid UTF-8."
+art = '''
+  characters    Z      o          ë
+              ┌────┐ ┌────┐ ┌───────────┐
+  bytes       │ 5A │ │ 6F │ │ C3     AB │
+              └────┘ └────┘ └───────────┘
+  offset        0      1      2      3    4
+               ok     ok     ok      ✗    ok
+'''
+[[visuals.steps]]
+note = "So &text[..3] panics, rather than making a broken &str. The fix: go back to the nearest safe place, which is offset 2, and return \"Zo\"."
+art = '''
+  limit = 3
+              ┌────┐ ┌────┐ ┌───────────┐
+              │ 5A │ │ 6F │ │ C3     AB │
+              └────┘ └────┘ └───────────┘
+                                   ▲
+                       3 is not a boundary
+                            ▲
+                       2 is. Return "Zo"
+'''

@@ -1,0 +1,319 @@
+format = 1
+id = "rust/catch-the-bugs"
+revision = 1
+title = "Write tests that catch real bugs"
+chapter = "ch11"
+order = 10
+book = "https://doc.rust-lang.org/book/ch11-01-writing-tests.html"
+teaches = ["#[test]", "assert_eq!", "cargo test", "what makes a test useful", "test organization"]
+goal = "Write tests in tests/duration.rs that pass on this code, and fail when any of four bugs is put in."
+brief = """
+This time the code is right, and your job is the tests. src/duration.rs reads durations such as
+"1h30m" or "45s", the way many config files do, and returns seconds. Anything else gives None.
+
+  parse_duration("90s")    gives Some(90)
+  parse_duration("2m")     gives Some(120)
+  parse_duration("1h30m")  gives Some(5400)
+  parse_duration("1h1m1s") gives Some(3661)
+  parse_duration("")       gives None
+  parse_duration("10")     gives None    (a number needs a unit)
+  parse_duration("5x")     gives None    (an unknown unit)
+
+To check your tests, Athena swaps in four versions of src/duration.rs, each with a different bug that
+real code could have, and runs your tests against each one. Your tests have to fail on every broken
+version, and pass on the real one. This is called mutation testing.
+
+Don't change src/duration.rs. Put your tests in tests/duration.rs. Running 'cargo test' works as usual.
+"""
+open = "tests/duration.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+pub mod duration;
+'''
+
+[[start]]
+path = "src/duration.rs"
+text = '''
+/// Reads text like "1h30m" or "45s", and returns seconds. Anything else gives None.
+pub fn parse_duration(text: &str) -> Option<u64> {
+    if text.is_empty() {
+        return None;
+    }
+    let mut total = 0u64;
+    let mut number = String::new();
+    for character in text.chars() {
+        if character.is_ascii_digit() {
+            number.push(character);
+            continue;
+        }
+        let amount: u64 = number.parse().ok()?;
+        number.clear();
+        total += amount
+            * match character {
+                'h' => 3600,
+                'm' => 60,
+                's' => 1,
+                _ => return None,
+            };
+    }
+    if number.is_empty() { Some(total) } else { None }
+}
+'''
+
+[[start]]
+path = "tests/duration.rs"
+text = '''
+use level::duration::parse_duration;
+
+#[test]
+fn seconds_work() {
+    assert_eq!(parse_duration("90s"), Some(90));
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[checks]]
+type = "catches"
+says = "minutes are counted as seconds"
+[[checks.files]]
+path = "src/duration.rs"
+text = '''
+/// Reads text like "1h30m" or "45s", and returns seconds. Anything else gives None.
+pub fn parse_duration(text: &str) -> Option<u64> {
+    if text.is_empty() {
+        return None;
+    }
+    let mut total = 0u64;
+    let mut number = String::new();
+    for character in text.chars() {
+        if character.is_ascii_digit() {
+            number.push(character);
+            continue;
+        }
+        let amount: u64 = number.parse().ok()?;
+        number.clear();
+        total += amount
+            * match character {
+                'h' => 3600,
+                'm' => 1,
+                's' => 1,
+                _ => return None,
+            };
+    }
+    if number.is_empty() { Some(total) } else { None }
+}
+'''
+
+[[checks]]
+type = "catches"
+says = "only the last part of a duration is kept, so 1h30m gives 1800"
+[[checks.files]]
+path = "src/duration.rs"
+text = '''
+/// Reads text like "1h30m" or "45s", and returns seconds. Anything else gives None.
+pub fn parse_duration(text: &str) -> Option<u64> {
+    if text.is_empty() {
+        return None;
+    }
+    let mut total = 0u64;
+    let mut number = String::new();
+    for character in text.chars() {
+        if character.is_ascii_digit() {
+            number.push(character);
+            continue;
+        }
+        let amount: u64 = number.parse().ok()?;
+        number.clear();
+        total = amount
+            * match character {
+                'h' => 3600,
+                'm' => 60,
+                's' => 1,
+                _ => return None,
+            };
+    }
+    if number.is_empty() { Some(total) } else { None }
+}
+'''
+
+[[checks]]
+type = "catches"
+says = "a number with no unit, like \"10\", is accepted"
+[[checks.files]]
+path = "src/duration.rs"
+text = '''
+/// Reads text like "1h30m" or "45s", and returns seconds. Anything else gives None.
+pub fn parse_duration(text: &str) -> Option<u64> {
+    if text.is_empty() {
+        return None;
+    }
+    let mut total = 0u64;
+    let mut number = String::new();
+    for character in text.chars() {
+        if character.is_ascii_digit() {
+            number.push(character);
+            continue;
+        }
+        let amount: u64 = number.parse().ok()?;
+        number.clear();
+        total += amount
+            * match character {
+                'h' => 3600,
+                'm' => 60,
+                's' => 1,
+                _ => return None,
+            };
+    }
+    if number.is_empty() { Some(total) } else { Some(total + number.parse::<u64>().ok()?) }
+}
+'''
+
+[[checks]]
+type = "catches"
+says = "empty text gives Some(0) rather than None"
+[[checks.files]]
+path = "src/duration.rs"
+text = '''
+/// Reads text like "1h30m" or "45s", and returns seconds. Anything else gives None.
+pub fn parse_duration(text: &str) -> Option<u64> {
+    let mut total = 0u64;
+    let mut number = String::new();
+    for character in text.chars() {
+        if character.is_ascii_digit() {
+            number.push(character);
+            continue;
+        }
+        let amount: u64 = number.parse().ok()?;
+        number.clear();
+        total += amount
+            * match character {
+                'h' => 3600,
+                'm' => 60,
+                's' => 1,
+                _ => return None,
+            };
+    }
+    if number.is_empty() { Some(total) } else { None }
+}
+'''
+
+[hints]
+steps = [
+  "Look at the examples in the goal. Each exists because something could go wrong there. Try to think what bug each one would catch.",
+  "A good set covers each unit on its own, units combined, and each kind of bad input. Bad input is where bugs live and where people forget to test.",
+  "Add tests with: assert_eq!(parse_duration(\"2m\"), Some(120)); assert_eq!(parse_duration(\"1h30m\"), Some(5400)); assert_eq!(parse_duration(\"10\"), None); assert_eq!(parse_duration(\"\"), None);",
+]
+
+[[solutions]]
+why = "One test for each behaviour, so a failure's name says what's broken."
+[[solutions.files]]
+path = "tests/duration.rs"
+text = '''
+use level::duration::parse_duration;
+
+#[test]
+fn each_unit_works_alone() {
+    assert_eq!(parse_duration("90s"), Some(90));
+    assert_eq!(parse_duration("2m"), Some(120));
+    assert_eq!(parse_duration("1h"), Some(3600));
+}
+
+#[test]
+fn units_add_up() {
+    assert_eq!(parse_duration("1h30m"), Some(5400));
+    assert_eq!(parse_duration("1h1m1s"), Some(3661));
+}
+
+#[test]
+fn bad_input_gives_none() {
+    assert_eq!(parse_duration(""), None);
+    assert_eq!(parse_duration("10"), None);
+    assert_eq!(parse_duration("5x"), None);
+    assert_eq!(parse_duration("h"), None);
+}
+'''
+
+[[solutions]]
+why = "A table of cases does the same in fewer lines, though one failure hides the rest."
+[[solutions.files]]
+path = "tests/duration.rs"
+text = '''
+use level::duration::parse_duration;
+
+#[test]
+fn the_table() {
+    let table = [
+        ("90s", Some(90)),
+        ("2m", Some(120)),
+        ("1h30m", Some(5400)),
+        ("", None),
+        ("10", None),
+        ("5x", None),
+    ];
+    for (text, expected) in table {
+        assert_eq!(parse_duration(text), expected, "for {text:?}");
+    }
+}
+'''
+
+[[not_solutions]]
+why = "These tests run the code and assert nothing that matters. They all pass, on every version."
+expect_says = "Your tests still pass with this bug: minutes are counted as seconds"
+[[not_solutions.files]]
+path = "tests/duration.rs"
+text = '''
+use level::duration::parse_duration;
+
+#[test]
+fn it_does_not_panic() {
+    let _ = parse_duration("1h30m");
+    let _ = parse_duration("");
+    let _ = parse_duration("10");
+}
+'''
+
+[[not_solutions]]
+why = "Only the normal cases are tested, so the bad input bugs get through."
+expect_says = "Your tests still pass with this bug: a number with no unit"
+[[not_solutions.files]]
+path = "tests/duration.rs"
+text = '''
+use level::duration::parse_duration;
+
+#[test]
+fn normal_cases() {
+    assert_eq!(parse_duration("90s"), Some(90));
+    assert_eq!(parse_duration("2m"), Some(120));
+    assert_eq!(parse_duration("1h30m"), Some(5400));
+}
+'''
+
+[[not_solutions]]
+why = "A test that doesn't hold for the real code isn't a test of anything."
+expect_says = "1 tests pass, and 1 don't yet"
+[[not_solutions.files]]
+path = "tests/duration.rs"
+text = '''
+use level::duration::parse_duration;
+
+#[test]
+fn right() {
+    assert_eq!(parse_duration("90s"), Some(90));
+}
+
+#[test]
+fn wrong() {
+    assert_eq!(parse_duration("90s"), Some(91));
+}
+'''
+
+[explain]
+what_changed = "Your tests now describe what the code does. Change any of those behaviours, and a test goes red. Athena proved that by breaking the code in four ways, which is a small version of mutation testing."
+bites = "A test that can't fail gives false comfort, and so does a test suite with only happy paths. Every test should be able to fail for a reason you can name. A quick check: change the code, and see whether a test notices."
+real_world = "Real projects run tools for this, like cargo-mutants, which makes hundreds of small changes and reports which ones your tests missed. In this level you also saw the difference between tests in a tests/ folder, which see only public items, and unit tests inside src/."
+simplified = "Real mutation tools generate the bugs. These four were written by hand to teach what different tests catch."
+links = ["https://doc.rust-lang.org/book/ch11-03-test-organization.html", "https://mutants.rs/"]
