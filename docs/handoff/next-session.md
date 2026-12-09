@@ -29,12 +29,11 @@ Start here. The full plan is `docs/plan.md`, and its progress list at the top is
 ## Waiting on the owner's decisions
 
 - **Recon:** decisions 51 to 63 in `docs/recon-plan.md`. Nothing is built.
-- **Agent harness:** decisions 64 to 79 in `docs/agent-harness-plan.md`, starting with 64 (an MCP server, which reverses `docs/plan.md` decision 14). Nothing is built.
+- **Agent harness:** decisions 65 to 79 in `docs/agent-harness-plan.md`. The owner decided it comes after recon is built, and that there's no MCP server for now (decision 64 is no, so decision 14 in `docs/plan.md` stands). Nothing is built.
 - **Lab hostname:** the real `/etc/hostname` and `/etc/machine-id` are readable in every lab, because `/etc` is bound read-only (`games.md`). The fix belongs in `core/sandbox.py`. Check first that nothing a level uses needs the real machine id.
 - **Phase 8:** whether man page meanings, which now pass the zero-wrong table, go into the one-line notes.
 - **CTF:** whether `athena ctf open FOLDER` should turn CTF ideas on, and whether to keep a saved flag prefix for the folder tip.
 - **Rule ids:** whether `family()` keys on rule ids, which would merge two different cookies into one step.
-- **Overview:** whether `NOTE` items show their detail in the normal view. Today they're one line.
 - **Page title:** "Analyze challenge", or "Auto CTF" as the owner first suggested.
 
 ## Worth fixing soon, whatever is decided
@@ -71,6 +70,10 @@ The owner's earlier order was Phases 8, 5b and 10, and all three moved forward o
 
 ## Decided, so don't reopen
 
+- **Next is recon** (`docs/recon-plan.md`), then the agent harness. No MCP server for now.
+- `NOTE` items in the overview stay one line in the normal view.
+- Practice games and Rust practice sit under one "Dev games" sidebar heading (`sidebar_groups` in `data/parts.json`).
+
 - No AI in Athena. `athena ask` matches a written catalogue. (The harness plan's MCP server would make Athena a tool that AI calls, which is decision 64.)
 - Stay on Python.
 - Typer stays below 0.29, since 0.29 loads Pydantic on every run (about 100 ms).
@@ -79,6 +82,14 @@ The owner's earlier order was Phases 8, 5b and 10, and all three moved forward o
 - Login start and tips stay off until a person turns them on.
 - CTF assist ideas start off. A person turns them on.
 - Docker and Kubernetes downloads are approved: pinned, after asking, and only run in the sandbox. Never touch the owner's real Docker.
+
+## TUI speed, measured on 2026-12-09
+
+Headless at 120x40, every page built, keys at 30 a second. Scripts to rerun this are described in the commit `495ae46` message.
+
+- A held arrow key now only moves the highlight, and the page it rests on is drawn after `SETTLE_SECONDS`. One press still shows its page at once (`Sidebar.held`).
+- A theme change restyles only what's shown. Hidden pages are restyled when next shown (`AthenaApp.refresh_css`, `_stale_pages`). About 300 ms became 65 to 105 ms.
+- **Still slow:** drawing a page costs 20 to 150 ms. Decode text, Machine overview and Rust practice are the slowest, and no single widget stands out. Textual re-reads every stylesheet on a theme change, which costs 25 to 60 ms. Not yet checked in a real terminal, where the owner noticed the stutter.
 
 ## Habits that prevented real mistakes
 
