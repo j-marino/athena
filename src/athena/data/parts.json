@@ -128,7 +128,7 @@
   },
   "recon": {
    "title": "Recon",
-   "summary": "What's plugged in, what this machine talks to, and what's around you. Only listens.",
+   "summary": "What's plugged in, what this machine talks to, and what's around you.",
    "tools": [
     "recon"
    ],
