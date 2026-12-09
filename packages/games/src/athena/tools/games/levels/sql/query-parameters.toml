@@ -1,0 +1,142 @@
+format = 1
+id = "sql/query-parameters"
+revision = 1
+title = "Stop building SQL out of strings"
+order = 120
+chapter = "safer changes"
+needs = ["python3"]
+teaches = ["parameters", "SQL injection", "placeholders"]
+goal = "Change lookup.py so a name is passed as a parameter and not pasted into the SQL. Names with an apostrophe must work."
+brief = """
+lookup.py finds a customer by name, like ./lookup.py "Ana Ruiz". It crashes on ./lookup.py "Liam O'Brien", and
+./lookup.py "x' OR '1'='1" prints every customer, because the text becomes part of the SQL. Fix it where the query is run.
+Only a few lines of Python are involved, and the hints show them. The folder is shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir -p shop
+python3 -c '
+import sqlite3
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, email TEXT)")
+db.executemany("INSERT INTO customers (name, email) VALUES (?, ?)", [
+    ("Ana Ruiz", "ana@mail.example"), ("Liam O" + chr(39) + "Brien", "liam@mail.example"), ("Chen Wei", "chen@mail.example"),
+    ("Dita Novak", "dita@mail.example"), ("Ana Ruiz", "ana.r@work.example"),
+])
+db.commit()
+'
+chmod +x shop/lookup.py
+'''
+
+[[setup.files]]
+path = "shop/lookup.py"
+text = '''
+#!/usr/bin/env python3
+"""Print the customers with this exact name."""
+import sqlite3
+import sys
+
+name = sys.argv[1]
+db = sqlite3.connect("shop.db")
+for row in db.execute(f"SELECT name, email FROM customers WHERE name = '{name}'"):
+    print(row[0], row[1], sep=" | ")
+'''
+
+[[checks]]
+type = "script"
+script = '''
+cd /tmp && cp /lab/shop/shop.db shop.db && cp /lab/shop/lookup.py lookup.py || exit 1
+[ "$(python3 lookup.py "Liam O'Brien" 2>&1)" = "Liam O'Brien | liam@mail.example" ] || exit 1
+[ "$(python3 lookup.py "Ana Ruiz" 2>/dev/null | wc -l)" = 2 ] || exit 1
+[ -z "$(python3 lookup.py "x' OR '1'='1" 2>&1)" ] || exit 1
+[ -z "$(python3 lookup.py "%" 2>&1)" ] || exit 1
+python3 - <<'PY'
+import ast, sys
+tree = ast.parse(open("/lab/shop/lookup.py").read())
+fixed = {}
+for node in ast.walk(tree):
+    if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                fixed[target.id] = True
+calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "execute"]
+def plain(arg):
+    return (isinstance(arg, ast.Constant) and isinstance(arg.value, str)) or (isinstance(arg, ast.Name) and arg.id in fixed)
+sys.exit(0 if calls and all(c.args and plain(c.args[0]) and len(c.args) > 1 for c in calls) else 1)
+PY
+'''
+
+[[feedback]]
+says = "The second thing you pass to execute must be a tuple or a list. A plain string counts as one value for each of its letters. For one value, write (name,) with the comma."
+[feedback.when]
+type = "script"
+script = '''
+cd /tmp && cp /lab/shop/shop.db shop.db && cp /lab/shop/lookup.py lookup.py || exit 1
+python3 lookup.py "Ana Ruiz" 2>&1 | grep -q 'number of bindings'
+'''
+
+[[feedback]]
+says = "That works for these names, but the SQL is still built from text. Escaping by hand often goes wrong, and the rules differ from one database to another. Put a ? in the SQL, and pass the name separately."
+[feedback.when]
+type = "script"
+script = '''
+cd /tmp && cp /lab/shop/shop.db shop.db && cp /lab/shop/lookup.py lookup.py || exit 1
+[ "$(python3 lookup.py "Liam O'Brien" 2>&1)" = "Liam O'Brien | liam@mail.example" ] || exit 1
+[ -z "$(python3 lookup.py "x' OR '1'='1" 2>&1)" ]
+'''
+
+[[feedback]]
+says = "A name with an apostrophe still doesn't work. Run ./lookup.py \"Liam O'Brien\" and read the result."
+[feedback.when]
+type = "script"
+script = '''
+cd /tmp && cp /lab/shop/shop.db shop.db && cp /lab/shop/lookup.py lookup.py || exit 1
+! grep -q "\bf\"" lookup.py && [ "$(python3 lookup.py "Liam O'Brien" 2>&1)" != "Liam O'Brien | liam@mail.example" ]
+'''
+
+[hints]
+steps = [
+  "The name is data, and the SQL is code. While they're pasted together into one string, the database can't tell which is which. Send them separately.",
+  "Put a placeholder in the SQL where the value goes. Python's sqlite3 uses ?, and the value goes in a second argument to execute, as a tuple. Note the comma: (name,) is a tuple, and (name) isn't.",
+  "Change the for line to: for row in db.execute(\"SELECT name, email FROM customers WHERE name = ?\", (name,)):",
+]
+
+[[solutions]]
+why = "A ? marks where the value goes, and the value travels separately, so it can't change the SQL."
+run = ['''sed -i "s/^for row in .*/for row in db.execute(\"SELECT name, email FROM customers WHERE name = ?\", (name,)):/" lookup.py''', '''./lookup.py "Liam O'Brien"''']
+
+[[solutions]]
+why = "Named placeholders read better when there are several values."
+run = ['''
+cat > lookup.py <<'END'
+#!/usr/bin/env python3
+"""Print the customers with this exact name."""
+import sqlite3
+import sys
+
+QUERY = "SELECT name, email FROM customers WHERE name = :name"
+db = sqlite3.connect("shop.db")
+for row in db.execute(QUERY, {"name": sys.argv[1]}):
+    print(row[0], row[1], sep=" | ")
+END
+''']
+
+[[not_solutions]]
+why = "Doubling apostrophes by hand is escaping, and it's still building SQL out of text."
+run = ['''sed -i "s/^name = .*/name = sys.argv[1].replace(\"'\", \"''\")/" lookup.py''']
+expect_says = "still built from text"
+
+[[not_solutions]]
+why = "A string isn't a tuple, so each letter counts as a value."
+run = ['''sed -i "s/^for row in .*/for row in db.execute(\"SELECT name, email FROM customers WHERE name = ?\", name):/" lookup.py''']
+expect_says = "(name,) with the comma"
+
+[explain]
+what_changed = "lookup.py now sends the SQL and the name separately. Whatever the name contains, it's only ever compared with the name column, and it can't change what the query does."
+bites = "Parameters only work for values. Table names, column names and ASC or DESC can't be parameters, so choose those from a fixed list in your code, and never paste them in from a user. Every database library has its own placeholder: psycopg uses %s, and that isn't Python string formatting."
+links = [
+  { title = "OWASP: SQL injection prevention", url = "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html" },
+  { title = "Python: how to use placeholders with sqlite3", url = "https://docs.python.org/3/library/sqlite3.html" },
+]

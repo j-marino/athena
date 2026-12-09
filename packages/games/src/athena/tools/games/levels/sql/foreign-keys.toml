@@ -1,0 +1,160 @@
+format = 1
+id = "sql/foreign-keys"
+revision = 1
+title = "Make SQLite enforce its foreign keys"
+order = 130
+chapter = "safer changes"
+needs = ["python3"]
+teaches = ["FOREIGN KEY", "PRAGMA foreign_keys", "PRAGMA foreign_key_check"]
+goal = "Remove the orders that point at customers who don't exist, keep the guest orders, and make store.py refuse new orders like them."
+brief = """
+orders.customer_id has a foreign key to customers, yet some orders point at nobody. SQLite ignores foreign keys unless
+each connection asks for them, and store.py never asked. Try ./store.py add-order 9999 5, then game reset. Guest orders have no customer_id,
+and they're fine. PRAGMA foreign_key_check lists the bad rows. Use python3 -m sqlite3 shop.db "SQL". The folder is shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir -p shop
+python3 -c '
+import sqlite3
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT)")
+db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers (id), amount INTEGER)")
+db.executemany("INSERT INTO customers VALUES (?, ?)", [(1, "Ana"), (2, "Bram"), (3, "Chen")])
+db.executemany("INSERT INTO orders VALUES (?, ?, ?)", [
+    (1, 1, 20), (2, 2, 35), (3, 44, 60), (4, None, 15), (5, 3, 80),
+    (6, 45, 25), (7, None, 40), (8, 1, 55), (9, 44, 10),
+])
+db.commit()
+'
+chmod +x shop/store.py
+'''
+
+[[setup.files]]
+path = "shop/store.py"
+text = '''
+#!/usr/bin/env python3
+"""A piece of the shop's code. Usage: store.py add-order CUSTOMER_ID AMOUNT"""
+import sqlite3
+import sys
+
+
+def connect():
+    return sqlite3.connect("shop.db")
+
+
+db = connect()
+_, customer, amount = sys.argv[1:]
+with db:
+    db.execute("INSERT INTO orders (customer_id, amount) VALUES (?, ?)", (customer, amount))
+print("Added.")
+'''
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "PRAGMA foreign_key_check"
+output = ""
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT group_concat(id) FROM (SELECT id FROM orders WHERE id < 10 ORDER BY id)"
+output = "1,2,4,5,7,8"
+
+[[checks]]
+type = "script"
+script = '''
+cd /tmp && cp /lab/shop/shop.db shop.db && cp /lab/shop/store.py store.py || exit 1
+n() { python3 -c 'import sqlite3; print(sqlite3.connect("shop.db").execute("SELECT COUNT(*) FROM orders").fetchone()[0])'; }
+before=$(n)
+python3 store.py add-order 9999 5 >/dev/null 2>&1
+[ "$(n)" = "$before" ] || exit 1
+python3 store.py add-order 1 5 >/dev/null 2>&1
+[ "$(n)" = "$((before + 1))" ]
+'''
+
+[[feedback]]
+says = "Guest orders have gone too. A NULL customer_id is allowed by a foreign key: it means there's no customer, not a missing one. NOT EXISTS is also true for them, so add customer_id IS NOT NULL. Reset the level first."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'gone' WHERE NOT EXISTS (SELECT 1 FROM orders WHERE id = 4)", contains = "gone" }
+
+[[feedback]]
+says = "A good order has gone. Only remove the rows that PRAGMA foreign_key_check lists. Reset the level first."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'gone' WHERE (SELECT COUNT(*) FROM orders WHERE id IN (1, 2, 5, 8)) < 4", contains = "gone" }
+
+[[feedback]]
+says = "The bad orders are still there. Run PRAGMA foreign_key_check. Each row it prints gives the table, the rowid, the parent table and the number of the foreign key. Turning the check on doesn't clean up what's already there."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'bad' FROM pragma_foreign_key_check LIMIT 1", contains = "bad" }
+
+[[feedback]]
+says = "The data is clean, but store.py can still add an order for a customer who doesn't exist. Running the PRAGMA at a prompt only affects that one connection. store.py has to ask on its own connection, every time, right after connecting."
+[feedback.when]
+type = "script"
+script = '''
+cd /tmp && cp /lab/shop/shop.db shop.db && cp /lab/shop/store.py store.py || exit 1
+n() { python3 -c 'import sqlite3; print(sqlite3.connect("shop.db").execute("SELECT COUNT(*) FROM orders").fetchone()[0])'; }
+before=$(n)
+python3 store.py add-order 9999 5 >/dev/null 2>&1
+[ "$(n)" != "$before" ]
+'''
+
+[[feedback]]
+says = "store.py no longer adds an order for a real customer. Refuse only the bad ones: run ./store.py add-order 1 5 and read the error, then game reset if it changed the data."
+[feedback.when]
+type = "script"
+script = '''
+cd /tmp && cp /lab/shop/shop.db shop.db && cp /lab/shop/store.py store.py || exit 1
+n() { python3 -c 'import sqlite3; print(sqlite3.connect("shop.db").execute("SELECT COUNT(*) FROM orders").fetchone()[0])'; }
+before=$(n)
+python3 store.py add-order 1 5 >/dev/null 2>&1
+[ "$(n)" = "$before" ]
+'''
+
+[hints]
+steps = [
+  "Two things to do. Clear out what's already wrong, and fix the code so it can't happen again. Neither does the other's job.",
+  "A customer_id that isn't NULL and isn't in customers is a bad row. NOT IN happens to be right here, as customers.id is never NULL and a NULL customer_id gives no match. In store.py, connect() is the place: run PRAGMA foreign_keys = ON on the new connection, before anything else.",
+  "DELETE FROM orders WHERE customer_id NOT IN (SELECT id FROM customers). In store.py, change connect() to: db = sqlite3.connect(\"shop.db\"), then db.execute(\"PRAGMA foreign_keys = ON\"), then return db.",
+]
+
+[[solutions]]
+why = "Delete what the check would list, then have every new connection turn enforcement on."
+run = [
+  '''python3 -m sqlite3 shop.db "DELETE FROM orders WHERE customer_id NOT IN (SELECT id FROM customers)"''',
+  '''sed -i 's/^    return sqlite3.connect("shop.db")/    db = sqlite3.connect("shop.db")\n    db.execute("PRAGMA foreign_keys = ON")\n    return db/' store.py''',
+  "./store.py add-order 9999 5 || true",
+]
+
+[[solutions]]
+why = "NOT EXISTS says the same, as long as it leaves the NULLs alone."
+run = [
+  '''python3 -m sqlite3 shop.db "DELETE FROM orders WHERE customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = orders.customer_id)"''',
+  '''sed -i 's/^db = connect()/db = connect()\ndb.execute("PRAGMA foreign_keys = ON")/' store.py''',
+]
+
+[[not_solutions]]
+why = "NOT EXISTS without the NULL test also deletes the guest orders."
+run = [
+  '''python3 -m sqlite3 shop.db "DELETE FROM orders WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = orders.customer_id)"''',
+]
+expect_says = "Guest orders have gone"
+
+[[not_solutions]]
+why = "Enforcement doesn't touch rows that are already there."
+run = ['''sed -i 's/^db = connect()/db = connect()\ndb.execute("PRAGMA foreign_keys = ON")/' store.py''']
+expect_says = "still there"
+
+[[not_solutions]]
+why = "Clean data alone doesn't stop the next bad order."
+run = ['''python3 -m sqlite3 shop.db "DELETE FROM orders WHERE customer_id NOT IN (SELECT id FROM customers)"''']
+expect_says = "only affects that one connection"
+
+[explain]
+what_changed = "Three orders that pointed at nobody are gone, and the guest orders stayed. store.py now turns enforcement on for its connection, so SQLite refuses an order for a customer who doesn't exist."
+bites = "This setting belongs to the connection, and isn't saved in the file. Every program that opens the database has to set it, and doing it inside a transaction silently does nothing. PostgreSQL and MySQL's InnoDB always enforce foreign keys, so this is mostly a SQLite trap. A column that must have a value also needs NOT NULL, since a foreign key allows NULL."
+links = [
+  { title = "SQLite: foreign key support", url = "https://www.sqlite.org/foreignkeys.html" },
+  { title = "SQLite: PRAGMA foreign_key_check", url = "https://www.sqlite.org/pragma.html" },
+]
