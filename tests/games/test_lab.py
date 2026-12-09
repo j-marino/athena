@@ -170,6 +170,29 @@ def test_playing_a_level_end_to_end_in_a_real_terminal():
     assert "Ctrl" not in terminal.seen
 
 
+def test_after_a_fork_bomb_you_can_still_leave_at_once():
+    """The machine is safe either way. The shell must also take 'exit' without starting anything."""
+    terminal = Terminal("games", "play", "git/first-commit")
+    terminal.wait_for("first-commit] ~/shop (main) $")
+    terminal.type("b() { b | b & }; b 2>/dev/null\n")
+    time.sleep(1.5)
+    started = time.monotonic()
+    terminal.type("exit\n")
+    assert terminal.finish() == 0, terminal.seen[-800:]
+    assert time.monotonic() - started < 10
+
+
+def test_the_prompt_shows_the_branch_without_starting_a_program():
+    terminal = Terminal("games", "play", "git/wrong-branch")
+    terminal.wait_for("wrong-branch] ~/shop (main) $")
+    terminal.type("git switch -q -c other\n")
+    terminal.wait_for("wrong-branch] ~/shop (other) $")
+    terminal.type("cd /tmp\n")
+    terminal.wait_for("wrong-branch] /tmp $")
+    terminal.type("exit\n")
+    assert terminal.finish() == 0, terminal.seen[-800:]
+
+
 def test_ctrl_c_stays_in_the_level_and_work_is_kept():
     terminal = Terminal("games", "play", "git/first-commit")
     terminal.wait_for("first-commit] ~/shop (main) $")

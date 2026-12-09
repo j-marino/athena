@@ -223,6 +223,21 @@ def _answer(run, check):
     return done.exit_code == 0 and done.output.strip() == run.given.strip()
 
 
+_SQL_RUNNER = """
+import sqlite3, sys
+# immutable, because the folder is read-only here and sqlite would otherwise want to lock the file.
+db = sqlite3.connect(f"file:{sys.argv[1]}?immutable=1", uri=True)
+for row in db.execute(sys.argv[2]):
+    print("|".join("" if value is None else str(value) for value in row))
+"""
+
+
+def _sql_query(run, check):
+    """Ask a database something, with rows printed as a|b, the way the sqlite3 program does."""
+    done = run(["python3", "-c", _SQL_RUNNER, _in_lab(check["db"]), check["sql"]])
+    return _output_matches(done, check)
+
+
 def _output_matches(done: sandbox.RunResult | None, check: dict) -> bool:
     if done is None or done.exit_code != check.get("exit", 0):
         return False
@@ -289,7 +304,7 @@ def _any(run, check):
     return any(evaluate(run, item) for item in check["checks"])
 
 
-_PATHS = ("repo", "path", "other")
+_PATHS = ("repo", "path", "other", "db")
 _REFS = ("ref", "branch", "ancestor", "of")
 _TYPES: dict[str, tuple[Callable, tuple[str, ...]]] = {
     "git.branch_exists": (_branch_exists, ("repo", "branch")),
@@ -318,6 +333,7 @@ _TYPES: dict[str, tuple[Callable, tuple[str, ...]]] = {
     "file.same": (_same_file, ("path", "other")),
     "file.executable": (_executable, ("path",)),
     "answer": (_answer, ()),
+    "sql.query": (_sql_query, ("db", "sql")),
     "cmd": (_cmd, ("argv",)),
     "script": (_script, ("script",)),
     "live.script": (_live_script, ("script",)),
@@ -342,6 +358,8 @@ def _validate_values(check: dict) -> None:
         isinstance(check["script"], str) and len(check["script"]) <= MAX_CHECK_SCRIPT
     ):
         raise CheckError(f"A script check needs 'script', up to {MAX_CHECK_SCRIPT} characters.")
+    if kind == "sql.query" and not (isinstance(check["sql"], str) and len(check["sql"]) <= 4000):
+        raise CheckError("A sql.query check needs 'sql', up to 4000 characters.")
     if "timeout" in check and (
         not isinstance(check["timeout"], int) or not 1 <= check["timeout"] <= MAX_CHECK_SECONDS
     ):
