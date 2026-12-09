@@ -14,10 +14,11 @@ from textual.screen import ModalScreen
 from textual.widgets import DataTable, Input, Label, OptionList, Static
 from textual.widgets.option_list import Option as ListOption
 
-from athena.core import clipboard, learning, wordlists
+from athena.core import clipboard, learning
 from athena.core.findings import KIND_LABELS, Finding
 from athena.core.sanitize import sanitize
 from athena.core.suggestion import OPEN_URL, Suggestion
+from athena.domains.ctf import wordlists
 from athena.tools.web import scope
 from athena.tools.web.client import RequestError, normalise_url
 from athena.tools.web.discover import DiscoverError, discover, folder_of

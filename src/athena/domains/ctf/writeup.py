@@ -7,10 +7,11 @@ from pathlib import Path
 
 import yaml
 
-from athena.core import history, learning, next_steps, progress
+from athena.core import history, learning
 from athena.core.findings import Finding
-from athena.core.progress import Progress, ProgressError
 from athena.core.sanitize import sanitize
+from athena.domains.ctf import next_steps, progress
+from athena.domains.ctf.progress import Progress, ProgressError
 
 MAX_STEPS = 12
 MAX_DETAIL_LINES = 4

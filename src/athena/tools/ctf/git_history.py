@@ -9,10 +9,11 @@ import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
-from athena.core import layers, sandbox
+from athena.core import sandbox
 from athena.core.findings import Finding
-from athena.core.flags import find_flags
 from athena.core.sanitize import sanitize, strip_ansi
+from athena.domains.ctf import layers
+from athena.domains.ctf.flags import find_flags
 
 MAX_LINES = 600
 SECRET = re.compile(r"(?i)pass(word)?|secret|token|api[_-]?key|private|credential|flag|admin")

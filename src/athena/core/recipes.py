@@ -18,7 +18,7 @@ A recipe is ordinary bash, with `{file}` where the challenge file goes. Comment 
     # athena: replaces = flags
     stegseek {file} {wordlist:passwords}
 
-`{wordlist:passwords}` is the chosen list of that kind (see athena.core.wordlists). A recipe whose
+`{wordlist:passwords}` is the chosen list of that kind (supplied by the CTF part). A recipe whose
 wordlist isn't installed is skipped, with a tip saying how to get one.
 
 `replaces` names checks of Athena's own that the recipe does instead, faster, when it can run.
@@ -39,9 +39,17 @@ import shutil
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from athena.core import filetypes, sandbox, settings, wordlists
+from athena.core import filetypes, parts, sandbox, settings
 
 BUILTIN_DIR = Path(__file__).resolve().parent.parent / "recipes"
+
+
+def part_recipe_dirs() -> list[Path]:
+    """The recipe folders of installed parts."""
+    found = (part.root / "recipes" for part in parts.installed().parts)
+    return [folder for folder in found if folder.is_dir()]
+
+
 SUFFIX = ".sh"
 DISABLED_SUFFIX = ".disabled"
 MAX_RECIPE_BYTES = 64 * 1024
@@ -67,6 +75,17 @@ _RUNS_FILE = re.compile(
     rf"""(?:(?:\S*/)?(?:(?:{_INTERPRETERS})\s+(?:-\S+\s+)*|(?:{_WRAPPERS})\s+(?:\S+\s+)*))?"""
     r"""["']?(?:\S*/)?\{file\}"""
 )
+
+
+_WORDLIST = re.compile(r"\{wordlist:([a-z0-9_-]+)\}")
+
+
+def _fill(body: str, inside_sandbox: bool) -> tuple[str, list[str]]:
+    """Put in the wordlists. Without the part that has them, those recipes can't run."""
+    provider = parts.provider("recipe_text")
+    if provider:
+        return provider.fill(body, inside_sandbox)
+    return body, sorted(set(_WORDLIST.findall(body)))
 
 
 class RecipeError(Exception):
@@ -112,7 +131,7 @@ class Recipe:
 
     def missing_wordlists(self) -> list[str]:
         """Kinds of wordlist the recipe uses, like passwords, that none is installed for."""
-        return wordlists.fill(self.body, inside_sandbox=True)[1]
+        return _fill(self.body, True)[1]
 
     @property
     def keeps_files(self) -> bool:
@@ -125,7 +144,7 @@ class Recipe:
 
     def script_for(self, file: Path) -> str:
         """The script to run in the sandbox, where the file has a fixed, safe name."""
-        body = wordlists.fill(self.body, inside_sandbox=True)[0]
+        body = _fill(self.body, True)[0]
         body = body.replace(_CONTEXT, f"{sandbox.CONTEXT_DIR}/words.txt")
         return body.replace(_PLACEHOLDER, shlex.quote(sandbox.inside_path(file)))
 
@@ -134,12 +153,11 @@ class Recipe:
 
         The sandbox's scratch folder, /work, becomes athena-work in the current folder.
         """
-        body = wordlists.fill(self.body, inside_sandbox=False)[0]
+        body = _fill(self.body, False)[0]
         body = body.replace(_PLACEHOLDER, shlex.quote(str(file)))
         if self.uses_context:
-            from athena.core import context_words
-
-            words = "\n".join(context_words.words_for(file)[:60])
+            provider = parts.provider("recipe_text")
+            words = "\n".join(provider.words_for(file)[:60]) if provider else ""
             body = (
                 f"# Words from the challenge to try:\ncat > athena-work/words.txt <<'WORDS'\n"
                 f"{words}\nWORDS\n" + body.replace(_CONTEXT, "athena-work/words.txt")
@@ -153,7 +171,7 @@ class Recipe:
     def commands_for(self, file: Path) -> tuple[str, ...]:
         """The recipe's commands for this file, to show or copy."""
         quoted = shlex.quote(str(file))
-        body = wordlists.fill(self.body, inside_sandbox=False)[0].replace(_CONTEXT, "words.txt")
+        body = _fill(self.body, False)[0].replace(_CONTEXT, "words.txt")
         joined = re.search(r"\\\n", body) or any(line.count("'") % 2 for line in body.splitlines())
         if joined or _BLOCKS.search(body) or self.uses_context or f"{sandbox.WORK_DIR}/" in body:
             # Loops and ifs only make sense together, and the sandbox's folders don't exist
@@ -201,7 +219,8 @@ def section_title(name: str) -> str:
 
 def section_names(builtin_dir: Path | None = None, user: Path | None = None) -> list[str]:
     names: set[str] = set()
-    for root in (builtin_dir or BUILTIN_DIR, user or user_dir()):
+    builtin = [builtin_dir] if builtin_dir else [BUILTIN_DIR, *part_recipe_dirs()]
+    for root in (*builtin, user or user_dir()):
         try:
             names |= {
                 entry.name
@@ -217,10 +236,11 @@ def load_section(name: str, builtin_dir: Path | None = None, user: Path | None =
     section = Section(name)
     if not _SECTION_NAME.fullmatch(name):
         return section
-    builtin_dir = builtin_dir or BUILTIN_DIR
+    builtin_dirs = [builtin_dir] if builtin_dir else [BUILTIN_DIR, *part_recipe_dirs()]
     user_folder = (user or user_dir()) / name
     found: dict[str, Recipe] = {}
-    for folder, builtin in ((builtin_dir / name, True), (user_folder, False)):
+    folders = [*((folder / name, True) for folder in builtin_dirs), (user_folder, False)]
+    for folder, builtin in folders:
         for file in _recipe_files(folder):
             try:
                 recipe = parse(file.read_text(encoding="utf-8"), file, name, builtin)

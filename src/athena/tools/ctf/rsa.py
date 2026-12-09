@@ -7,8 +7,8 @@ import re
 from dataclasses import dataclass, field
 from itertools import combinations
 
-from athena.core.flags import find_flags
 from athena.core.sanitize import sanitize
+from athena.domains.ctf.flags import find_flags
 
 _SECTION = re.compile(r"^\s*(?:\[([^\]]+)\]|#+\s*(.+?)\s*:?\s*$)")
 _VALUE = re.compile(r"(?i)^\s*([a-z_][\w]*)\s*[=:]\s*(0x[0-9a-f]+|\d+)\s*$")

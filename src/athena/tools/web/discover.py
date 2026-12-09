@@ -12,10 +12,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, urljoin, urlsplit
 
-from athena.core import wordlists
 from athena.core.findings import Finding
-from athena.core.flags import find_flags
 from athena.core.sanitize import sanitize
+from athena.domains.ctf import wordlists
+from athena.domains.ctf.flags import find_flags
 from athena.tools.web.client import (
     DEFAULT_RATE,
     Client,

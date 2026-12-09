@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from athena.core import flags
+from athena.domains.ctf import flags
 
 BODY = r"\{[^\s{}%\x00-\x1f\x7f-\xff]{2,120}\}"
 OLD_KNOWN = re.compile(("(?i)(?:" + "|".join(flags.KNOWN_PREFIXES) + ")" + BODY).encode())

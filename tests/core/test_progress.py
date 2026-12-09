@@ -3,7 +3,7 @@ import stat
 import pytest
 
 from athena.core.findings import Finding
-from athena.core.progress import (
+from athena.domains.ctf.progress import (
     Progress,
     ProgressError,
     default_progress_file,
@@ -126,7 +126,7 @@ def test_missing_file_is_explained(tmp_path):
 
 
 def test_oversized_file_is_refused(tmp_path, monkeypatch):
-    monkeypatch.setattr("athena.core.progress.MAX_FILE_BYTES", 5)
+    monkeypatch.setattr("athena.domains.ctf.progress.MAX_FILE_BYTES", 5)
     file = tmp_path / "p.md"
     file.write_text("x" * 50)
     with pytest.raises(ProgressError, match="too large"):

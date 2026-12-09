@@ -11,9 +11,9 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from athena.core.layers import FLAG_SHAPE
-from athena.core.media import walk_png
 from athena.core.sanitize import sanitize
+from athena.domains.ctf.layers import FLAG_SHAPE
+from athena.domains.ctf.media import walk_png
 from athena.tools.ctf.findings import Finding
 
 MAX_LISTED = 200

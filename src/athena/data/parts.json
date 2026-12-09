@@ -3,13 +3,16 @@
  "parts": {
   "ctf": {
    "title": "CTF",
-   "summary": "Find flags and clues in challenge files, decode text and test websites you're allowed to.",
+   "summary": "Find flags and clues in challenge files, decode text, and test sites you may test.",
    "tools": [
     "ctf",
     "steg",
     "decode",
     "web",
     "wordlists"
+   ],
+   "commands": [
+    "writeup"
    ]
   },
   "osint": {

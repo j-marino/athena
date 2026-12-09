@@ -17,3 +17,4 @@ def isolated_athena_folders(tmp_path_factory, monkeypatch):
     # Tests never read or change your real shell startup files.
     monkeypatch.setenv("HOME", str(root / "home"))
     monkeypatch.setattr(recipes, "BUILTIN_DIR", root / "builtin-recipes")
+    monkeypatch.setattr(recipes, "part_recipe_dirs", lambda: [])

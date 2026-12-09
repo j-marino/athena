@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from athena.core.flags import find_flags
+from athena.domains.ctf.flags import find_flags
 
 MAX_BITS = 4_000_000
 MIN_TEXT = 24

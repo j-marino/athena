@@ -14,7 +14,7 @@ from pathlib import Path
 from athena.core.findings import Finding
 from athena.core.sanitize import sanitize
 
-HINTS_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "brief_hints.json"
+HINTS_FILE = Path(__file__).resolve().parent.parent.parent / "parts" / "ctf" / "brief_hints.json"
 MAX_BYTES = 32 * 1024
 _STATED_FORMAT = re.compile(
     r"(?i)flag(?:s)?\s*(?:format|looks? like|is|are|will be)?\s*[:=]?\s*[`'\"]?"

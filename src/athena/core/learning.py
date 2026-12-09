@@ -8,12 +8,10 @@ import functools
 import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 from athena.core import parts
 from athena.core.findings import Finding
 
-DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "learning.json"
 MAX_RESOURCES = 3
 
 
@@ -25,51 +23,32 @@ class Resource:
     why: str
 
 
-# Checked in order against a finding's title and detail. The first few topics that match are used.
-_TOPICS = (
-    (r"^It's really|magic bytes|first bytes|isn't what it seems", "magic-bytes"),
-    (r"\bcanary\b", "no-canary"),
-    (r"\bPIE\b|fixed addresses|position.independent", "no-pie"),
-    (r"\bNX\b|shellcode|stack can run code", "nx-disabled"),
-    (r"\blibc\b|ret2libc", "ret2libc"),
-    (r"format string|printf", "format-string"),
-    (r"\bROP\b|gadget|\bGOT\b|RELRO", "rop"),
-    (r"buffer overflow|\bgets\b|overflow", "buffer-overflow"),
-    (r"\bJWT\b|JSON Web Token", "jwt"),
-    (r"\bSQL|login form", "sql-injection"),
-    (r"robots\.txt", "robots-txt"),
-    (r"git repository|\.git\b", "git-exposure"),
-    (r"steghide|stegseek|passphrase", "steghide-stegseek"),
-    (r"lowest bits?|\bLSB\b|alpha channel", "lsb-steganography"),
-    (r"\bCRC\b|IHDR|PNG structure|\bchunk", "png-chunks-crc"),
-    (r"spectrogram|\baudio\b|\bWAV\b|\bMP3\b", "audio-spectrogram"),
-    (r"encrypted (entry|archive|zip)|zip password", "archives-zip-passwords"),
-    (r"capture|\bpcap|tshark|wireshark|plain-text protocol", "pcap-analysis"),
-    (r"metadata|\bEXIF\b|exiftool|\bGPS\b|comment", "metadata-exif"),
-    (r"embedded|binwalk|hidden at offset|after the end|signature", "file-carving"),
-    (r"\bRSA\b|modulus|public key", "rsa"),
-    (r"\bXOR\b", "xor"),
-    (r"caesar|vigen[eè]re|substitution|\bROT13\b|cipher", "classical-ciphers"),
-    (r"\bhash(es)?\b|\bMD5\b|\bSHA-?\d", "hashes"),
-    (r"base64|\bhex\b|encod|decod", "encodings"),
-)
-_CATEGORIES = {
-    "pwn": "pwn-general",
-    "rev": "rev-general",
-    "crypto": "crypto-general",
-    "web": "web-general",
-    "forensics": "forensics-general",
-    "stego": "stego-general",
-    "steg": "stego-general",
-    "osint": "osint-general",
-}
-_COMPILED = tuple((re.compile(pattern, re.IGNORECASE), topic) for pattern, topic in _TOPICS)
+def _tables() -> tuple[tuple, dict]:
+    """Which topics fit which findings. Each part knows its own."""
+    topics: tuple = ()
+    categories: dict[str, str] = {}
+    for provider in parts.providers("learning_topics"):
+        topics += provider.TOPICS
+        categories = {**categories, **provider.CATEGORIES}
+    return topics, categories
+
+
+@functools.cache
+def _compiled() -> tuple:
+    return tuple((re.compile(pattern, re.IGNORECASE), topic) for pattern, topic in _tables()[0])
+
+
+def _merged_links() -> dict:
+    merged: dict = {}
+    for file in parts.data_files("learning.json"):
+        merged.update(json.loads(file.read_text(encoding="utf-8")))
+    return merged
 
 
 @functools.cache
 def _library() -> dict[str, tuple[Resource, ...]]:
     try:
-        data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+        data = _merged_links()
     except (OSError, ValueError):
         return {}
     library = {}
@@ -89,8 +68,8 @@ def _library() -> dict[str, tuple[Resource, ...]]:
 def topics_for(finding: Finding) -> list[str]:
     """The topics a finding is about, most specific first, ending with its category's guides."""
     text = f"{finding.title}\n{finding.detail}"
-    topics = [topic for pattern, topic in _COMPILED if pattern.search(text)]
-    general = _CATEGORIES.get(finding.category)
+    topics = [topic for pattern, topic in _compiled() if pattern.search(text)]
+    general = _tables()[1].get(finding.category)
     if general:
         topics.append(general)
     return list(dict.fromkeys(topics))
@@ -115,14 +94,11 @@ def resources_for(finding: Finding, limit: int = MAX_RESOURCES) -> list[Resource
     return chosen
 
 
-LESSONS_FILE = DATA_FILE.parent / "lessons.json"
-
-
 @functools.cache
 def lessons() -> dict[str, tuple[str, str]]:
     """Short built-in lessons by topic: (title, text). They work offline."""
     found: dict[str, tuple[str, str]] = {}
-    for file in (LESSONS_FILE, *parts.data_files("lessons.json")):
+    for file in parts.data_files("lessons.json"):
         try:
             data = json.loads(file.read_text(encoding="utf-8"))["lessons"]
         except (OSError, ValueError, KeyError):

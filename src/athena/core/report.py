@@ -15,7 +15,7 @@ from rich.padding import Padding
 from rich.table import Table
 from rich.text import Text
 
-from athena.core import flag_notes, next_steps
+from athena.core import flag_notes, ranking
 from athena.core.disclaimer import DISCLAIMER
 from athena.core.findings import Finding, command_is_available
 from athena.core.learning import resources_for
@@ -76,8 +76,8 @@ def print_json(console: Console, findings: Iterable[Finding]) -> None:
 
 
 def _print_summary(console: Console, findings: list[Finding]) -> None:
-    plan = next_steps.plan(findings)
-    guide_only = [f for f in findings if f.kind == "summary" and f.title == next_steps.TITLE]
+    plan = ranking.current().plan(findings)
+    guide_only = [f for f in findings if f.kind == "summary" and f.title == ranking.TITLE]
     rest = [f for f in findings if f not in guide_only]
     guesses = [f for f in rest if f.kind == "summary" and f.title.startswith(_GUESS_PREFIX)]
     console.print(Text(_counts(rest, plan), style="bold"))
@@ -94,7 +94,7 @@ def _print_summary(console: Console, findings: list[Finding]) -> None:
     )
 
 
-def _counts(findings: list[Finding], plan: next_steps.Plan) -> str:
+def _counts(findings: list[Finding], plan: ranking.Plan) -> str:
     def count(number: int, one: str, many: str) -> str:
         return f"{number} {one if number == 1 else many}"
 
@@ -107,7 +107,7 @@ def _counts(findings: list[Finding], plan: next_steps.Plan) -> str:
     return "Found " + ", ".join(parts) + "."
 
 
-def _print_flags(console: Console, plan: next_steps.Plan, findings: list[Finding]) -> None:
+def _print_flags(console: Console, plan: ranking.Plan, findings: list[Finding]) -> None:
     if not plan.flags and not plan.examples:
         return
     _heading(console, "Flags", "green")
@@ -120,7 +120,7 @@ def _print_flags(console: Console, plan: next_steps.Plan, findings: list[Finding
     for flag in fitting[:MAX_FLAGS]:
         _exact(console, sanitize(flag.title), 2, _FLAG)
         where = f"{flag.path}: " if flag.path else ""
-        _note(console, f"{where}{next_steps.route(flag, findings)}", 4)
+        _note(console, f"{where}{ranking.current().route(flag, findings)}", 4)
     if len(fitting) > MAX_FLAGS:
         _note(console, f"And {len(fitting) - MAX_FLAGS} more. Add --details to see them.")
     _print_flag_list(console, "Not in that format", [f for f in plan.flags if f not in fitting])
@@ -159,7 +159,7 @@ def _print_steps(console: Console, steps: list[Finding]) -> None:
                 _note(console, flags, 7)
 
 
-def _print_others(console: Console, findings: list[Finding], plan: next_steps.Plan) -> None:
+def _print_others(console: Console, findings: list[Finding], plan: ranking.Plan) -> None:
     """Everything not already shown, one line each, with similar clues merged into one."""
     clues = [f for f in findings if f.kind == "clue" and f not in plan.steps]
     _bullets(console, "Other clues", "blue", _merged(clues))
@@ -199,12 +199,12 @@ def _saved_lines(saved: list[str]) -> list[str]:
 def _merged(clues: list[Finding]) -> list[str]:
     groups: dict[str, list[Finding]] = {}
     for clue in clues:
-        groups.setdefault(next_steps.family(clue.title), []).append(clue)
+        groups.setdefault(ranking.current().family(clue.title), []).append(clue)
     lines = []
     for name, group in groups.items():
         if len(group) == 1:
             lines.append(_one_line(group[0]))
-        elif name == next_steps.HINT_PREFIX:
+        elif name == ranking.HINT_PREFIX:
             topics = "; ".join(
                 sanitize(f.title.removeprefix(name).strip().removeprefix("at ")) for f in group
             )

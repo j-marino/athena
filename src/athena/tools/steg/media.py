@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from PIL import ExifTags, Image, UnidentifiedImageError
 
 from athena.core.findings import Finding
-from athena.core.flags import DELEGATE_MIN_BYTES, find_flags
-from athena.core.media import walk_png
 from athena.core.sanitize import sanitize
+from athena.domains.ctf.flags import DELEGATE_MIN_BYTES, find_flags
+from athena.domains.ctf.media import walk_png
 from athena.tools.steg.bits import bits_to_bytes, inspect, lsb_bytes
 
 CATEGORY = "stego"

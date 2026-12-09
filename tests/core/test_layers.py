@@ -1,7 +1,7 @@
 import base64
 import codecs
 
-from athena.core import layers
+from athena.domains.ctf import layers
 from athena.tools.decode.detect import suggest
 
 

@@ -351,7 +351,7 @@ async def test_save_and_load_round_trip_through_the_page(tmp_path):
 
 
 async def test_loading_never_starts_an_analysis(tmp_path):
-    from athena.core.progress import Progress, save
+    from athena.domains.ctf.progress import Progress, save
 
     file = tmp_path / "p.md"
     save(Progress("ctf", "/evil/path", findings=[FLAG]), file)
@@ -410,7 +410,7 @@ async def test_done_mark_toggles(tmp_path):
 
 
 def test_cli_save_then_load_file_is_valid(tmp_path):
-    from athena.core.progress import load
+    from athena.domains.ctf.progress import load
 
     (tmp_path / "a.txt").write_text("flag{saved_one}")
     file = tmp_path / "out" / "p.md"

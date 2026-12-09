@@ -1,0 +1,8 @@
+{
+ "lessons": {
+  "boot-phases": {
+   "title": "What happens when Linux boots",
+   "text": "A boot runs in stages, one after another. Firmware (BIOS or UEFI) checks the hardware. The boot loader, usually GRUB, starts Linux. The kernel finds your hardware. The initrd, a small early system, finds and mounts your real disk. Then userspace: systemd starts your services.\nsystemd-analyze time shows how long each stage took. systemd-analyze blame lists how long each unit took to start, but that's elapsed time, not work done. Units start side by side, so a slow one may only be waiting for another, and removing it may not help.\nTry: systemd-analyze critical-chain shows what the boot really waited for."
+  }
+ }
+}

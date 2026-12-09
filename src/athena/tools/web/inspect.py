@@ -16,8 +16,8 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
 from athena.core.findings import Finding
-from athena.core.flags import find_flags
 from athena.core.sanitize import sanitize
+from athena.domains.ctf.flags import find_flags
 from athena.tools.web.client import (
     DEFAULT_RATE,
     Client,

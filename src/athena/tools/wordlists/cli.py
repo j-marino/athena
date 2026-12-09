@@ -6,8 +6,8 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from athena.core import wordlists
-from athena.core.wordlists import WordlistError
+from athena.domains.ctf import wordlists
+from athena.domains.ctf.wordlists import WordlistError
 
 EXAMPLES = """\
 Examples:

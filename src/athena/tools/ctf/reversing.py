@@ -10,9 +10,10 @@ from collections.abc import Iterator
 from itertools import permutations
 from pathlib import Path
 
-from athena.core import layers, sandbox
+from athena.core import sandbox
 from athena.core.findings import Finding
 from athena.core.sanitize import sanitize
+from athena.domains.ctf import layers
 
 MAX_TABLE = 128
 MAX_KEY = 4

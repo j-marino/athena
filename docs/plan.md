@@ -4,7 +4,7 @@ This is the working plan, kept in the repo so it changes with the code. Measurem
 
 **The call:** stay Python. "Starts at login" needs no resident process. Rust only enters for something that truly must stay resident, or under the other gates in 1.4.
 
-**Progress:** Phases 0 to 3b and G1 are done on `linux-poweruser`. In G1, these were left for later: limits on processes and memory in a lab (only core and file size are limited so far), removing old unsolved runs, `games forget`, `clean`, `needs`, `new` and `--json`, and a person finishing the 8 levels without help, which G1's definition of done asks for. The owner chose games and modularity first, so the order is section 7.8's: G1, G2, M1, M2, M3, then Phase 4.
+**Progress:** Phases 0 to 3b, G1, M1 and M2 are done on `linux-poweruser`. G2 and G3 are with a separate agent. M3, the physical move into packages, waits for that work to land, since moving folders under active edits would only cause conflicts. The machine overview (6b), questions (6c) and system checks (6) come next, because they already use the new contract and are what the owner wants most. Phase 4 then brings the older tools onto that contract. In G1, these were left for later: limits on processes and memory in a lab, removing old unsolved runs, `games forget`, `clean`, `needs`, `new` and `--json`, and a person finishing the 8 levels without help.
 
 **Measured after Phase 3, on the benchmark in `scripts/bench.py`:** the flag search went from 1,591 ms to 248 ms on 4 MiB (the plan's estimate of 590x was for two patterns alone, and the other steps remain), and `athena decode auto` from about 360 ms to about 120 ms. The bash hook went from about 900 µs to 30 µs per prompt.
 

@@ -7,9 +7,9 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from athena.core.progress import Progress, ProgressError, save
 from athena.core.recipe_scan import RecipeScanError, collect
 from athena.core.report import DetailsOption, print_findings, print_json
+from athena.domains.ctf.progress import Progress, ProgressError, save
 from athena.tools.ctf.scan import ScanError, analyze_path
 
 EXAMPLES = """\
