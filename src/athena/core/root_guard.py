@@ -17,6 +17,7 @@ _SAFE_WITHOUT_SANDBOX = {
     "explain",
     "indicators",
     "osint",
+    "cmd",
     "overview",
     "packages",
     "system",
@@ -42,6 +43,8 @@ def _only_shows_text(arguments: list[str]) -> bool:
     Help has to be last with no other options before it, since `--flag-prefix --help` would read
     --help as the prefix and run the scan.
     """
+    if arguments[:1] == ["schema"]:
+        return True
     if arguments[:1] == ["collect"]:
         return True  # What it's for. It only reads, and it's the one command made for root.
     if arguments[:1] == ["explain"]:

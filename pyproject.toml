@@ -7,7 +7,8 @@ requires-python = ">=3.13"
 dependencies = [
     "rich>=13",
     "textual>=1.0",
-    "typer>=0.15",
+    # 0.29 made Pydantic required and loads it on every run, adding about 100 ms to each command.
+    "typer>=0.28,<0.29",
 ]
 
 # Each part of Athena is installed by its own name, like: uv tool install '.[games]'

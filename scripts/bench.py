@@ -12,6 +12,7 @@ import time
 from athena.domains.ctf.flags import find_flags
 
 SIZE_MIB = 4
+REPEATS = 4
 
 
 def timed(label: str, work) -> None:
@@ -21,7 +22,13 @@ def timed(label: str, work) -> None:
 
 
 def process(label: str, *command: str) -> None:
-    timed(label, lambda: subprocess.run(command, capture_output=True, check=False))
+    # check=True, so a command failing straight away can't pass for one that's fast.
+    best = []
+    for _ in range(REPEATS):
+        start = time.perf_counter()
+        subprocess.run(command, capture_output=True, check=True)
+        best.append(time.perf_counter() - start)
+    print(f"{label:<32} {min(best) * 1000:10.1f} ms")
 
 
 def main() -> None:
@@ -34,7 +41,10 @@ def main() -> None:
     timed(f"find_flags on {SIZE_MIB} MiB", lambda: find_flags(data))
     process("python -c pass", sys.executable, "-c", "pass")
     process("import athena.cli", sys.executable, "-c", "import athena.cli")
-    process("athena decode auto", sys.executable, "-m", "athena.cli", "decode", "auto", "aGk=")
+    # app() has to be called: `python -m athena.cli` only imports it, and never runs the command.
+    run = "import sys; sys.argv = ['athena', *sys.argv[1:]]; from athena.cli import app; app()"
+    process("athena parts", sys.executable, "-c", run, "parts")
+    process("athena decode auto", sys.executable, "-c", run, "decode", "auto", "aGk=")
 
 
 if __name__ == "__main__":

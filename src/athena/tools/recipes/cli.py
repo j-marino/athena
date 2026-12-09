@@ -1,11 +1,14 @@
 """Command-line interface for recipes. In the TUI, press r and h on a section's page instead."""
 
+import json
+from dataclasses import asdict
 from typing import Annotated
 
 import typer
 from rich.console import Console
 from rich.text import Text
 
+from athena.contract import data_envelope
 from athena.core import history, recipes, sandbox
 from athena.core.recipe_scan import RecipeScanError, collect
 from athena.core.report import DetailsOption, print_findings, print_json
@@ -38,6 +41,33 @@ def _fail(message: str) -> None:
     raise typer.Exit(1)
 
 
+JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
+
+
+def _emit(command: str, data: object) -> None:
+    typer.echo(json.dumps(data_envelope("recipes", command, data), indent=2, sort_keys=True))
+
+
+def _recipe_data(recipe: recipes.Recipe) -> dict:
+    return {
+        "name": recipe.name,
+        "title": recipe.title,
+        "about": recipe.about,
+        "enabled": recipe.enabled,
+        "origin": recipe.origin,
+        "needs": list(recipe.needs),
+        "missing_programs": recipe.missing_programs(),
+        "missing_wordlists": recipe.missing_wordlists(),
+    }
+
+
+def _section_data(loaded: recipes.Section) -> dict:
+    return {
+        "recipes": [_recipe_data(recipe) for recipe in loaded.recipes],
+        "problems": {str(file): problem for file, problem in loaded.problems.items()},
+    }
+
+
 def _section(name: str) -> recipes.Section:
     if not recipes.valid_section_name(name):
         _fail(f"{sanitize(name)} isn't a valid section name. Use lowercase letters, - and _.")
@@ -47,9 +77,13 @@ def _section(name: str) -> recipes.Section:
 @app.command("list")
 def list_recipes(
     section: Annotated[str | None, typer.Argument(help="Only this section.")] = None,
+    as_json: JsonOption = False,
 ) -> None:
     """List each section's recipes, and whether they're on."""
     names = [section] if section else recipes.section_names()
+    if as_json:
+        _emit("list", {name: _section_data(_section(name)) for name in names})
+        return
     if not names:
         console.print("There are no recipes yet.", markup=False)
     for name in names:
@@ -72,11 +106,15 @@ def list_recipes(
 
 
 @app.command()
-def show(section: SectionArgument, name: NameArgument) -> None:
+def show(section: SectionArgument, name: NameArgument, as_json: JsonOption = False) -> None:
     """Print a recipe."""
     recipe = _section(section).get(name)
     if recipe is None:
         _fail(f"There's no recipe called {sanitize(name)} in {sanitize(section)}.")
+    if as_json:
+        data = {**_recipe_data(recipe), "body": recipe.body}
+        _emit("show", data)
+        return
     console.print(Text(f"# {recipe.path} ({recipe.origin})", style="dim"))
     console.print(Text(recipe.path.read_text(encoding="utf-8", errors="replace")))
 
@@ -94,7 +132,7 @@ def copy(section: SectionArgument, name: NameArgument) -> None:
 
 
 @app.command()
-def diff(section: SectionArgument, name: NameArgument) -> None:
+def diff(section: SectionArgument, name: NameArgument, as_json: JsonOption = False) -> None:
     """Show how your copy of a recipe differs from Athena's current version."""
     import difflib
 
@@ -109,6 +147,9 @@ def diff(section: SectionArgument, name: NameArgument) -> None:
         f"yours ({recipe.path})",
     )
     text = "".join(lines)
+    if as_json:
+        _emit("diff", {"same": not text, "diff": sanitize(text)})
+        return
     console.print(Text(sanitize(text) if text else "They're the same."))
 
 
@@ -132,7 +173,7 @@ def run(
     except RecipeScanError as exc:
         _fail(str(exc))
     if as_json:
-        print_json(console, findings)
+        print_json(console, findings, "recipes", "run")
     else:
         print_findings(console, findings, "No recipe found anything.", details=details)
 
@@ -144,9 +185,16 @@ def show_history(
     output: Annotated[
         bool, typer.Option("--output", help="Include what each one printed.")
     ] = False,
+    as_json: JsonOption = False,
 ) -> None:
     """What a section's recipes ran, newest first."""
     entries = history.load(section, max(1, limit))
+    if as_json:
+        rows = [{**asdict(entry), "status": entry.status} for entry in entries]
+        if not output:
+            rows = [{key: value for key, value in row.items() if key != "output"} for row in rows]
+        _emit("history", rows)
+        return
     if not entries:
         console.print("Nothing has run in this section yet.", markup=False)
     for entry in entries:
@@ -198,6 +246,9 @@ def disable(section: SectionArgument, name: NameArgument) -> None:
 
 
 @app.command()
-def where() -> None:
+def where(as_json: JsonOption = False) -> None:
     """Print the folder your recipes go in."""
+    if as_json:
+        _emit("where", {"folder": str(recipes.user_dir())})
+        return
     typer.echo(str(recipes.user_dir()))
