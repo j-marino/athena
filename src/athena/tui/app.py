@@ -261,6 +261,8 @@ class AthenaApp(App[None]):
                     for command in watcher.read():
                         suggestions = cli_assist.suggest(command, self._session)
                         suggestions += self._collect_suggestions(command.text)
+                        # Last, so a tip never takes a real idea's place.
+                        suggestions += cli_assist.folder_hints(command, self._session)
                         source = f"Ran (exit {command.exit_code})" if command.failed else "Ran"
                         self.call_from_thread(
                             self._show_terminal, command.text, source, suggestions

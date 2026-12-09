@@ -1,13 +1,19 @@
 import pytest
 from textual.widgets import Button, Label, Static
 
-from athena.core import sandbox
+from athena.core import cli_assist, sandbox
 from athena.core.registry import Discovery
 from athena.core.terminal import Command
 from athena.tools.ctf import TOOL as CTF
 from athena.tui.app import AthenaApp
 from athena.tui.assistant import RunDialog
 from athena.tui.suggestions import SuggestionList
+
+
+@pytest.fixture(autouse=True)
+def ctf_ideas_on():
+    """CTF ideas start off. These tests use CTF ideas, so they turn them on, as a person would."""
+    cli_assist.set_ideas("ctf", True)
 
 
 def text_of(suggestions):
@@ -110,3 +116,21 @@ async def test_nothing_runs_until_a_person_presses_run(tmp_path, monkeypatch):
         shown = app.query_one("#assistant-suggestions", SuggestionList)
         assert await wait_for(pilot, lambda: bool(shown._suggestions))
         await pilot.pause(0.5)
+
+
+async def test_a_challenge_folder_gets_the_ctf_tip_last_while_ctf_ideas_are_off(tmp_path_factory):
+    cli_assist.set_ideas("ctf", False)
+    folder = tmp_path_factory.mktemp("place")
+    (folder / "flag.txt").write_text("")
+    app = _app([Command("1", 0, str(folder), "ls"), Command("1", 0, str(folder), "ls -l")])
+    async with app.run_test(size=(140, 40)) as pilot:
+        shown = app.query_one("#assistant-suggestions", SuggestionList)
+        text = app.query_one("#assistant-text", Static)
+        assert await wait_for(pilot, lambda: "ls -l" in str(text.content))
+        # The second ls in the same folder doesn't repeat it.
+        assert all("Tip" not in item.title for item in shown._suggestions)
+    app = _app([Command("1", 0, str(folder), "ls")])
+    async with app.run_test(size=(140, 40)) as pilot:
+        shown = app.query_one("#assistant-suggestions", SuggestionList)
+        assert await wait_for(pilot, lambda: bool(shown._suggestions))
+        assert shown._suggestions[-1].payload == "athena assist ideas ctf on"
