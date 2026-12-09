@@ -2,6 +2,17 @@
 
 Start here. The full plan is `docs/plan.md`, and its progress list at the top is the short version. Each piece of work from 2026-12-09 has its own note in `docs/handoff/`, listed below.
 
+## Recon: first full version, on the `recon` branch
+
+Built on 2026-12-09 from `docs/recon-plan.md`, phases R0 to R5. The owner asked for it on its own branch: `recon`, made from `linux-poweruser` at `2162164`. `uv run pytest -q --full` passed there with 3740 passed and 6 skipped at `cc910b3`, and `scripts/trial.py` solves 6 of 6. Not merged into `linux-poweruser` yet: ask the owner.
+
+- **Notes:** `docs/handoff/recon-r0.md` to `recon-r5.md`, one per phase, each with what's left.
+- **The owner will test it on their own network next.** `recon-r5.md` has the steps for the public lookup, including a `tcpdump` check. No real request to `stat.ripe.net` has been sent yet.
+- **Not tried with real hardware:** every plug-in case is a synthetic sysfs tree. The found-stick guide's steps a to f, per-interface authorisation and `blockdev --setro` need a real stick.
+- **Left:** R6 (the opt-in USB baseline and background warnings). Merging R2's `guide_checks.py` sysfs reader with R1's `hardware.devices()`. The Connections card's live `w` toggle. Whether a network without IPv6 makes the public check `skipped` instead of `failed`.
+- **Fixed on this branch only:** `athena debug-bundle` no longer saves BlueZ's raw reply, which held nearby devices' names. `linux-poweruser` still has that leak until `recon` is merged.
+- **Flaky under parallel load, each seen once:** `tests/test_assist_ui.py::test_the_run_button_runs_a_script_in_the_sandbox` and `tests/test_themes.py::test_holding_a_key_in_the_theme_list_previews_only_where_it_stops`. Both pass alone.
+
 ## Where things stand
 
 - All work is on `linux-poweruser`. Nothing is pushed, and `main` doesn't have this work. Ask the owner before pushing or merging to `main`.
