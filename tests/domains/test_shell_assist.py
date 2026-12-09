@@ -64,8 +64,16 @@ def test_a_typing_slip_suggests_the_real_command(tmp_path, monkeypatch):
     bin_dir.mkdir()
     (bin_dir / "python3").write_text("")
     monkeypatch.setenv("PATH", str(bin_dir))
+    (bin_dir / "top").write_text("")
+    (bin_dir / "git").write_text("")
     first = linux("pyhton3 x.py", 127)[0]
     assert first.title == "Did you mean python3?" and first.payload == "python3"
+    assert linux("gti status", 127)[0].payload == "git"
+    assert all(i.payload != "top" for i in linux("htop", 127)), "htop is a different program."
+
+
+def test_tar_without_f_uses_your_file_name():
+    assert linux("tar xz backup.tgz", 2)[0].payload == "tar -xf backup.tgz"
 
 
 # ---- running a file
@@ -201,7 +209,7 @@ def test_a_key_others_can_read(tmp_path):
 
 def test_tar_without_f():
     [item] = linux("tar -xz archive.tgz", 2)
-    assert "-f" in item.title and item.payload == "tar -xf archive.tar.gz"
+    assert "-f" in item.title and item.payload == "tar -xf archive.tgz"
 
 
 def test_tar_on_a_zip_or_a_web_page(tmp_path):
