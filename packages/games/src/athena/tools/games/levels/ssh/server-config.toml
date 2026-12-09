@@ -1,0 +1,199 @@
+format = 1
+id = "ssh/server-config"
+revision = 1
+title = "Change a server's ssh settings without locking yourself out"
+order = 58
+chapter = "server"
+backend = "netlab"
+needs = ["ssh", "sshd", "ssh-keygen", "ip", "ss", "pkill", "pgrep"]
+teaches = ["sshd -t", "sshd -T", "Include and first value wins", "reloading sshd"]
+goal = "The running sshd on web (10.30.0.2) offers only key logins and doesn't allow root, and your key still logs in."
+brief = """
+An audit says web still offers password logins. Its main file, ~/servers/web/sshd_config, says PasswordAuthentication no, so someone is confused. It also still allows root to log in, which should stop.
+Someone edited that file last week and never reloaded the server, so what's in it now hasn't been tried.
+All of this happens through the file and a reload. On a real server, a mistake there can lock you out, so check before you reload.
+Here, pkill -HUP -x sshd reloads the server, like sudo systemctl reload sshd. If it stops, ~/servers/web/start-sshd starts it.
+To see what the running server offers, ask it without a key: ssh -o PubkeyAuthentication=no -o BatchMode=yes 10.30.0.2 true
+"""
+
+[setup]
+script = """
+chmod 700 servers servers/web
+chmod 755 servers/web/start-sshd
+ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
+mkdir -m 700 .ssh
+ssh-keygen -q -t ed25519 -N '' -C learner@laptop -f .ssh/id_ed25519
+cp .ssh/id_ed25519.pub servers/web/authorized_keys
+chmod 600 servers/web/authorized_keys
+printf '10.30.0.2 %s\\n' "$(cut -d' ' -f1,2 servers/web/host_key.pub)" > .ssh/known_hosts
+# Newer sshd locks out an address after a few failed logins, and failing is the point here.
+if /usr/sbin/sshd -t -f /lab/servers/web/last-good-config -o PerSourcePenalties=no 2>/dev/null; then
+  sed -i '/^Port 22/a PerSourcePenalties no' /lab/servers/web/last-good-config /lab/servers/web/sshd_config
+fi
+"""
+# The main file has a mistake from the start, and may have another when you come back to this level.
+# So the server starts from a copy that works, and the real file goes back straight after.
+boot = """
+config=/lab/servers/web/sshd_config
+lab_host web
+lab_wire laptop 10.30.0.1/24 web 10.30.0.2/24
+if ! /usr/sbin/sshd -t -f "$config" 2>/dev/null; then
+  cp "$config" /tmp/lab/config-as-found
+  cp /lab/servers/web/last-good-config "$config"
+fi
+lab_service web web /usr/sbin/sshd -D -e -f "$config"
+lab_wait_port web 22
+if [ -f /tmp/lab/config-as-found ]; then
+  cp /tmp/lab/config-as-found "$config"
+fi
+"""
+
+[[setup.files]]
+path = "servers/web/sshd_config"
+text = """
+Port 22
+Include /lab/servers/web/sshd_config.d/*.conf
+HostKey /lab/servers/web/host_key
+AuthorizedKeysFile /lab/servers/web/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin yes
+MaxAuthTrys 4
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+[[setup.files]]
+path = "servers/web/sshd_config.d/50-cloud-init.conf"
+text = """
+# Written when this machine was first installed.
+PasswordAuthentication yes
+"""
+
+[[setup.files]]
+path = "servers/web/last-good-config"
+text = """
+Port 22
+HostKey /lab/servers/web/host_key
+AuthorizedKeysFile /lab/servers/web/authorized_keys
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+PermitRootLogin yes
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+[[setup.files]]
+path = "servers/web/start-sshd"
+text = """#!/bin/bash
+# On a real server this would be: sudo systemctl start sshd
+config=/lab/servers/web/sshd_config
+/usr/sbin/sshd -t -f "$config" || exit 1
+. /athena/netlib
+lab_service web web /usr/sbin/sshd -D -e -f "$config"
+lab_wait_port web 22
+"""
+
+# What the running server says it accepts, so a reload is needed as well as the right file.
+[[checks]]
+type = "live.script"
+script = "ssh -o PubkeyAuthentication=no -o BatchMode=yes -o ConnectTimeout=2 10.30.0.2 true 2>&1 | grep -q 'Permission denied (publickey)'"
+
+[[checks]]
+type = "live.script"
+script = "/usr/sbin/sshd -T -f ~/servers/web/sshd_config 2>/dev/null | grep -qix 'permitrootlogin no'"
+
+[[checks]]
+type = "live.script"
+script = "ssh -o BatchMode=yes -o ConnectTimeout=2 10.30.0.2 hostname 2>/dev/null"
+output = "web"
+
+[[feedback]]
+when = { type = "live.script", script = "! pgrep -x sshd >/dev/null && ! /usr/sbin/sshd -t -f ~/servers/web/sshd_config >/dev/null 2>&1" }
+says = "sshd has stopped: it tried to reload a file with a mistake in it. On a real server, that's how you lose your way in. Run /usr/sbin/sshd -t -f ~/servers/web/sshd_config, fix what it names, then ~/servers/web/start-sshd."
+
+[[feedback]]
+when = { type = "live.script", script = "! pgrep -x sshd >/dev/null" }
+says = "sshd isn't running. Start it with ~/servers/web/start-sshd."
+
+[[feedback]]
+when = { type = "live.script", script = "! /usr/sbin/sshd -t -f ~/servers/web/sshd_config >/dev/null 2>&1" }
+says = "The file still has a mistake. Run /usr/sbin/sshd -t -f ~/servers/web/sshd_config and read what it names, before you reload."
+
+[[feedback]]
+when = { type = "live.script", script = "/usr/sbin/sshd -T -f ~/servers/web/sshd_config 2>/dev/null | grep -qix 'passwordauthentication yes'" }
+says = "sshd -T still shows passwordauthentication yes, even though the main file says no. sshd keeps the first value it reads, and the Include line comes first. Look at what it pulls in."
+
+[[feedback]]
+when = { type = "live.script", script = "/usr/sbin/sshd -T -f ~/servers/web/sshd_config 2>/dev/null | grep -qix 'permitrootlogin yes'" }
+says = "Passwords are off in the file, but root can still log in. Change PermitRootLogin."
+
+[[feedback]]
+when = { type = "live.script", script = "ssh -o PubkeyAuthentication=no -o BatchMode=yes -o ConnectTimeout=2 10.30.0.2 true 2>&1 | grep -q 'Permission denied (publickey.*password'" }
+says = "The file is right now, but the running server hasn't read it. sshd only reads its settings when it starts or reloads."
+
+[hints]
+steps = [
+  "Don't trust what the file says. Ask sshd what it makes of all its files together, and fix the mistake it reports before you reload anything.",
+  "/usr/sbin/sshd -t -f FILE tests the settings and names any mistake. -T prints the settings it would really use. Compare that with the main file: sshd keeps the first value it finds, and Include pulls in other files at that point.",
+  "Correct MaxAuthTrys to MaxAuthTries. Set PermitRootLogin no. Delete PasswordAuthentication yes from ~/servers/web/sshd_config.d/50-cloud-init.conf. Check with sshd -t and sshd -T, then pkill -HUP -x sshd.",
+]
+
+[[solutions]]
+why = "Fix each thing where it's set, test the result, and only then reload."
+run = [
+  "sed -i 's/^MaxAuthTrys/MaxAuthTries/; s/^PermitRootLogin yes/PermitRootLogin no/' ~/servers/web/sshd_config",
+  "sed -i '/^PasswordAuthentication yes/d' ~/servers/web/sshd_config.d/50-cloud-init.conf",
+  "/usr/sbin/sshd -t -f ~/servers/web/sshd_config",
+  "/usr/sbin/sshd -T -f ~/servers/web/sshd_config | grep -Ei '^(passwordauthentication|permitrootlogin)'",
+  "pkill -HUP -x sshd",
+  "sleep 0.5",
+  "ssh -o BatchMode=yes 10.30.0.2 hostname",
+]
+
+[[solutions]]
+why = "Files in the .d folder load in name order, and the first value wins. So a file named to come first beats the cloud-init one, without changing a file that an update might write again."
+run = [
+  "printf 'PasswordAuthentication no\\nPermitRootLogin no\\n' > ~/servers/web/sshd_config.d/00-hardening.conf",
+  "sed -i 's/^MaxAuthTrys/MaxAuthTries/' ~/servers/web/sshd_config",
+  "/usr/sbin/sshd -t -f ~/servers/web/sshd_config",
+  "pkill -HUP -x sshd",
+  "sleep 0.5",
+]
+
+[[not_solutions]]
+why = "Reloading with the mistake still in the file stops the server."
+run = ["pkill -HUP -x sshd", "sleep 0.5"]
+expect_says = "it tried to reload a file with a mistake"
+
+[[not_solutions]]
+why = "The mistake is fixed, but the first value still comes from the Include."
+run = ["sed -i 's/^MaxAuthTrys/MaxAuthTries/' ~/servers/web/sshd_config"]
+expect_says = "the Include line comes first"
+
+[[not_solutions]]
+why = "Passwords are off, but root isn't."
+run = [
+  "sed -i 's/^MaxAuthTrys/MaxAuthTries/' ~/servers/web/sshd_config",
+  "rm ~/servers/web/sshd_config.d/50-cloud-init.conf",
+]
+expect_says = "Change PermitRootLogin"
+
+[[not_solutions]]
+why = "The files are right, but nothing has read them."
+run = [
+  "sed -i 's/^MaxAuthTrys/MaxAuthTries/; s/^PermitRootLogin yes/PermitRootLogin no/' ~/servers/web/sshd_config",
+  "rm ~/servers/web/sshd_config.d/50-cloud-init.conf",
+]
+expect_says = "hasn't read it"
+
+[explain]
+what_changed = "The running sshd now offers only public key logins and refuses root. The file has no mistakes, and the setting that was winning from the .d folder is gone."
+bites = "Keep one ssh session open while you change this, and try a new login in a second window before you close the first. A running session survives a reload, so it's your way back. On Debian and Ubuntu, the service is called ssh, not sshd."
+links = [
+  { title = "sshd manual: -t and -T", url = "https://man.openbsd.org/sshd.8#T" },
+  { title = "sshd_config manual: Include", url = "https://man.openbsd.org/sshd_config.5#Include" },
+  { title = "sshd_config manual: PermitRootLogin", url = "https://man.openbsd.org/sshd_config.5#PermitRootLogin" },
+]

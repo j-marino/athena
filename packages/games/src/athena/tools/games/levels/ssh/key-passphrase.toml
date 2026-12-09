@@ -1,0 +1,143 @@
+format = 1
+id = "ssh/key-passphrase"
+revision = 1
+title = "Protect a key with a passphrase, and use ssh-agent"
+order = 25
+chapter = "keys"
+backend = "netlab"
+needs = ["ssh", "sshd", "ssh-keygen", "ssh-agent", "ssh-add", "ip", "ss", "pgrep"]
+teaches = ["ssh-keygen -p", "ssh-agent", "ssh-add"]
+goal = "Your key file has a passphrase, ssh-agent holds the key, and ssh -o BatchMode=yes 10.27.0.2 hostname logs in with no prompt."
+brief = """
+Your laptop's key has no passphrase, so anyone who copies the file can use it. Add one, and keep the same key: web already lists it.
+Typing a passphrase for every login gets old quickly. ssh-agent is a small program that holds an unlocked key in memory, so you type it once.
+BatchMode=yes makes ssh fail instead of asking for anything, which is how you can tell the agent is doing the work.
+"""
+
+[setup]
+script = """
+chmod 700 servers servers/web
+ssh-keygen -q -t ed25519 -N '' -C web-host -f servers/web/host_key
+mkdir -m 700 .ssh
+ssh-keygen -q -t ed25519 -N '' -C learner@laptop -f .ssh/id_ed25519
+cp .ssh/id_ed25519.pub servers/web/authorized_keys
+chmod 600 servers/web/authorized_keys
+printf '10.27.0.2 %s\\n' "$(cut -d' ' -f1,2 servers/web/host_key.pub)" > .ssh/known_hosts
+# Newer sshd locks out an address after a few failed logins, and failing is the point here.
+if /usr/sbin/sshd -t -f /lab/servers/web/sshd_config -o PerSourcePenalties=no 2>/dev/null; then
+  echo 'PerSourcePenalties no' >> /lab/servers/web/sshd_config
+fi
+"""
+boot = """
+lab_host web
+lab_wire laptop 10.27.0.1/24 web 10.27.0.2/24
+lab_service web web /usr/sbin/sshd -D -e -f /lab/servers/web/sshd_config
+lab_wait_port web 22
+"""
+
+[[setup.files]]
+path = "servers/web/sshd_config"
+text = """
+Port 22
+HostKey /lab/servers/web/host_key
+AuthorizedKeysFile /lab/servers/web/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PidFile none
+Subsystem sftp internal-sftp
+"""
+
+# With an empty passphrase, a locked key can't be read.
+[[checks]]
+type = "live.script"
+script = "[ -f ~/.ssh/id_ed25519 ] && ! ssh-keygen -y -P '' -f ~/.ssh/id_ed25519 >/dev/null 2>&1"
+
+# The agent's address is in the learner's shell, not here, so look for it. Newer versions keep it
+# under ~/.ssh/agent, and older ones under /tmp. Then log in through whichever one holds the key.
+[[checks]]
+type = "live.script"
+script = '''
+wanted=$(ssh-keygen -lf ~/.ssh/id_ed25519.pub | cut -d' ' -f2)
+for socket in $(find /tmp ~/.ssh/agent -type s 2>/dev/null); do
+  if SSH_AUTH_SOCK=$socket ssh-add -l 2>/dev/null | grep -qF "$wanted"; then
+    found=$(SSH_AUTH_SOCK=$socket ssh -o BatchMode=yes -o ConnectTimeout=2 10.27.0.2 hostname 2>/dev/null)
+    [ "$found" = web ] && exit 0
+  fi
+done
+exit 1
+'''
+
+[[feedback]]
+when = { type = "live.script", script = '''! grep -qF "$(cut -d' ' -f2 ~/.ssh/id_ed25519.pub)" ~/servers/web/authorized_keys''' }
+says = "web doesn't list this key. If you made a new one, web still only knows the old one. ssh-keygen -p adds a passphrase to the key you already have."
+
+[[feedback]]
+when = { type = "live.script", script = "[ -f ~/.ssh/id_ed25519 ] && ssh-keygen -y -P '' -f ~/.ssh/id_ed25519 >/dev/null 2>&1 && pgrep -x ssh-agent >/dev/null" }
+says = "The agent is running, but the key file still has no passphrase. Anyone who copies the file can use it. Add one with ssh-keygen -p."
+
+[[feedback]]
+when = { type = "live.script", script = "! pgrep -x ssh-agent >/dev/null && ! ssh-keygen -y -P '' -f ~/.ssh/id_ed25519 >/dev/null 2>&1" }
+says = "The key has a passphrase now, so ssh would ask for it each time. Start an agent to hold it: eval \"$(ssh-agent)\""
+
+[[feedback]]
+when = { type = "live.script", script = "pgrep -x ssh-agent >/dev/null && ! ssh-keygen -y -P '' -f ~/.ssh/id_ed25519 >/dev/null 2>&1" }
+says = "An agent is running, but it doesn't hold your key. Give it the key with ssh-add. If ssh-add says it can't connect, your shell doesn't know the agent's address: start it with eval \"$(ssh-agent)\", and not just ssh-agent."
+
+[hints]
+steps = [
+  "This takes two steps. Lock the file with a passphrase, then start the program that keeps it unlocked in memory.",
+  "man ssh-keygen: -p changes a key's passphrase and keeps the same key. ssh-agent prints shell commands that say where it is, so run it inside eval. ssh-add gives it a key, and ssh-add -l lists what it holds.",
+  '''ssh-keygen -p -f ~/.ssh/id_ed25519, then eval "$(ssh-agent)", then ssh-add ~/.ssh/id_ed25519, then ssh -o BatchMode=yes 10.27.0.2 hostname''',
+]
+
+# -N and SSH_ASKPASS are only here because a proof has nobody at the keyboard. Type yours at the prompt.
+[[solutions]]
+why = "Lock the file, start an agent, and give it the key. This has the passphrase on the command line only because nobody is here to type it. Let the prompts ask you, so it stays out of your shell history. -t 1h makes the agent forget the key after an hour."
+run = [
+  "ssh-keygen -p -q -P '' -N 'a long phrase for this level' -f ~/.ssh/id_ed25519",
+  '''eval "$(ssh-agent -s)"''',
+  '''printf '#!/bin/sh\necho "a long phrase for this level"\n' > /tmp/askpass''',
+  "chmod 700 /tmp/askpass",
+  "export SSH_ASKPASS=/tmp/askpass SSH_ASKPASS_REQUIRE=force",
+  "ssh-add -t 1h ~/.ssh/id_ed25519",
+  "ssh -o BatchMode=yes 10.27.0.2 hostname",
+]
+
+[[not_solutions]]
+why = "A passphrase alone means ssh asks every time."
+run = ["ssh-keygen -p -q -P '' -N 'a long phrase for this level' -f ~/.ssh/id_ed25519"]
+expect_says = "Start an agent to hold it"
+
+[[not_solutions]]
+why = "An agent holding a key doesn't protect the file on disk."
+run = [
+  '''eval "$(ssh-agent -s)"''',
+  "ssh-add ~/.ssh/id_ed25519",
+]
+expect_says = "still has no passphrase"
+
+[[not_solutions]]
+why = "An agent that hasn't been given the key can't help."
+run = [
+  "ssh-keygen -p -q -P '' -N 'a long phrase for this level' -f ~/.ssh/id_ed25519",
+  '''eval "$(ssh-agent -s)"''',
+]
+expect_says = "doesn't hold your key"
+
+[[not_solutions]]
+why = "A new key is locked, but web doesn't list it."
+run = [
+  "rm -f ~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub",
+  "ssh-keygen -q -t ed25519 -N 'a long phrase for this level' -f ~/.ssh/id_ed25519",
+]
+expect_says = "web doesn't list this key"
+
+[explain]
+what_changed = "The key file on disk is encrypted with your passphrase, and it's still the same key, so web's list didn't change. The agent holds the unlocked key in memory, and ssh asks it to sign each login. The key never leaves the agent."
+bites = "An agent keeps your key until it ends, so anyone who gets into your session can log in as you. Use ssh-add -t to set a time limit, and ssh-add -D to clear it when you step away. Don't turn on agent forwarding (ssh -A) for a server you don't fully trust: use ssh -J instead."
+links = [
+  { title = "ssh-agent manual", url = "https://man.openbsd.org/ssh-agent.1" },
+  { title = "ssh-add manual", url = "https://man.openbsd.org/ssh-add.1" },
+  { title = "ssh-keygen manual: -p", url = "https://man.openbsd.org/ssh-keygen.1#p" },
+]
