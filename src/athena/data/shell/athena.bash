@@ -2,7 +2,8 @@
 # run (never its output) to Athena, on this machine only. If you've turned on tips, it also writes
 # commands to a private file in memory, and Athena reduces them to shapes when this terminal closes,
 # then deletes the file. A command starting with a space, or that looks like it holds a secret, isn't
-# written. Remove it with: athena assist uninstall
+# written. If you've turned on athena background, its warnings appear above your first prompt.
+# Remove it with: athena assist uninstall
 case ":${HISTCONTROL:-}:" in
   *:ignorespace:*|*:ignoreboth:*) ;;
   *) HISTCONTROL="${HISTCONTROL:+$HISTCONTROL:}ignorespace" ;;
@@ -11,8 +12,17 @@ _athena_last=""
 _athena_tips_on="${XDG_CONFIG_HOME:-$HOME/.config}/athena/tips-on"
 _athena_tips_dir="${XDG_RUNTIME_DIR:-}/athena-tips"
 _athena_tips_count=0
+_athena_warn() {
+  [[ -z "$_athena_warned" ]] || return 0
+  _athena_warned=1
+  local file="${XDG_DATA_HOME:-$HOME/.local/share}/athena/background/next-warning"
+  [[ -s "$file" && -z "$SSH_CONNECTION" && "$EUID" != 0 && "$TERM" != dumb && -t 1 ]] || return 0
+  printf '%s\n' "$(<"$file")"
+  rm -f "$file"
+}
 _athena_prompt() {
   local code=$?
+  _athena_warn
   local line number command dir="${XDG_RUNTIME_DIR:-}/athena-assist"
   local tips=""
   [[ -n "$XDG_RUNTIME_DIR" && -e "$_athena_tips_on" && "${ATHENA_TIPS:-1}" != 0 ]] && tips=1

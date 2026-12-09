@@ -25,6 +25,36 @@
  "assist uninstall": [
   "shell"
  ],
+ "background": [],
+ "background history": [
+  "--json"
+ ],
+ "background notifications": [
+  "state"
+ ],
+ "background off": [
+  "--purge"
+ ],
+ "background on": [
+  "--yes",
+  "-y"
+ ],
+ "background status": [
+  "--json"
+ ],
+ "background warnings": [
+  "--clear",
+  "--json"
+ ],
+ "cmd": [],
+ "cmd check": [
+  "--json",
+  "command"
+ ],
+ "cmd explain": [
+  "--json",
+  "command"
+ ],
  "collect": [
   "--forget",
   "--print"
@@ -44,13 +74,21 @@
   "--load",
   "path"
  ],
+ "debug-bundle": [
+  "--output",
+  "-o"
+ ],
  "decode": [],
  "decode auto": [
   "--flag-prefix",
   "--json",
   "text"
  ],
+ "doctor": [
+  "--json"
+ ],
  "explain": [
+  "--json",
   "topic"
  ],
  "games": [],
@@ -194,6 +232,12 @@
   "--json",
   "--stable"
  ],
+ "overview improve": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
  "overview network": [
   "--details",
   "--from-snapshot",
@@ -228,7 +272,9 @@
  "overview trust add": [
   "name"
  ],
- "overview trust list": [],
+ "overview trust list": [
+  "--json"
+ ],
  "overview trust remove": [
   "name"
  ],
@@ -255,6 +301,7 @@
   "section"
  ],
  "recipes diff": [
+  "--json",
   "name",
   "section"
  ],
@@ -267,12 +314,14 @@
   "section"
  ],
  "recipes history": [
+  "--json",
   "--limit",
   "--output",
   "-n",
   "section"
  ],
  "recipes list": [
+  "--json",
   "section"
  ],
  "recipes new": [
@@ -289,15 +338,19 @@
   "section"
  ],
  "recipes show": [
+  "--json",
   "name",
   "section"
  ],
- "recipes where": [],
+ "recipes where": [
+  "--json"
+ ],
  "remove": [
   "--yes",
   "-y",
   "names"
  ],
+ "schema": [],
  "screen": [],
  "screen capture": [
   "--delay",
@@ -332,6 +385,13 @@
   "--json",
   "--save-snapshot",
   "--stable"
+ ],
+ "system bottlenecks": [
+  "--from-snapshot",
+  "--json",
+  "--save-snapshot",
+  "--stable",
+  "--window"
  ],
  "tips": [
   "--all"
@@ -389,7 +449,9 @@
  "web scope add": [
   "host"
  ],
- "web scope list": [],
+ "web scope list": [
+  "--json"
+ ],
  "web scope remove": [
   "host"
  ],
@@ -403,15 +465,19 @@
   "names"
  ],
  "wordlists list": [
+  "--json",
   "kind"
  ],
  "wordlists path": [
+  "--json",
   "kind"
  ],
  "wordlists remove": [
   "name"
  ],
- "wordlists where": [],
+ "wordlists where": [
+  "--json"
+ ],
  "writeup": [
   "--output",
   "-o",

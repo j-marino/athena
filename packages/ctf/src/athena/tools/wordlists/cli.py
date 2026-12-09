@@ -1,11 +1,13 @@
 """Command-line interface for wordlists."""
 
+import json
 from typing import Annotated
 
 import typer
 from rich.console import Console
 from rich.text import Text
 
+from athena.contract import data_envelope
 from athena.domains.ctf import wordlists
 from athena.domains.ctf.wordlists import WordlistError
 
@@ -31,6 +33,39 @@ def main() -> None:
     """
 
 
+JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
+
+
+def _emit(command: str, data: object) -> None:
+    typer.echo(json.dumps(data_envelope("wordlists", command, data), indent=2, sort_keys=True))
+
+
+def _list_data(kind, have, downloaded) -> dict:
+    data = {}
+    for category, about in wordlists.CATEGORIES.items():
+        if kind and category != kind:
+            continue
+        chosen = wordlists.chosen(category)
+        data[category] = {
+            "about": about,
+            "chosen": str(chosen) if chosen else None,
+            "catalogue": [
+                {
+                    "name": entry.name,
+                    "title": entry.title,
+                    "lines": entry.lines,
+                    "bytes": entry.bytes,
+                    "default": entry.default,
+                    "installed": entry.name in downloaded,
+                }
+                for entry in wordlists.catalogue()
+                if entry.category == category
+            ],
+            "yours": [str(i.path) for i in have if i.category == category and i.entry is None],
+        }
+    return data
+
+
 def _fail(message: str) -> None:
     err_console.print(Text(f"Error: {message}", style="red"))
     raise typer.Exit(1)
@@ -42,10 +77,14 @@ size = wordlists.human_size
 @app.command("list")
 def list_wordlists(
     kind: Annotated[str | None, typer.Argument(help="Only this kind, like passwords.")] = None,
+    as_json: JsonOption = False,
 ) -> None:
     """List the wordlists Athena can download, and the ones you have."""
     have = wordlists.installed()
     downloaded = {item.entry.name: item for item in have if item.entry}
+    if as_json:
+        _emit("list", _list_data(kind, have, downloaded))
+        return
     for category, about in wordlists.CATEGORIES.items():
         if kind and category != kind:
             continue
@@ -116,15 +155,24 @@ def default(
 
 
 @app.command()
-def path(kind: Annotated[str, typer.Argument(help="A kind, like passwords.")]) -> None:
+def path(
+    kind: Annotated[str, typer.Argument(help="A kind, like passwords.")],
+    as_json: JsonOption = False,
+) -> None:
     """Print the path of the list recipes use for a kind, for your own commands."""
     chosen = wordlists.chosen(kind)
     if chosen is None:
         _fail(f"There's no {kind} wordlist yet. Try 'athena wordlists get --kind {kind}'.")
+    if as_json:
+        _emit("path", {"kind": kind, "path": str(chosen)})
+        return
     typer.echo(str(chosen))
 
 
 @app.command()
-def where() -> None:
+def where(as_json: JsonOption = False) -> None:
     """Print the folder wordlists are kept in."""
+    if as_json:
+        _emit("where", {"folder": str(wordlists.root())})
+        return
     typer.echo(str(wordlists.root()))

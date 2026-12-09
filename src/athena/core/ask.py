@@ -251,7 +251,12 @@ def _flag_question(question: str) -> list:
     match = _DOES_FLAG.match(question.strip())
     if not match or " -" not in f" {match[1]}":
         return []
-    return flag_notes.notes_for(match[1])
+    notes = flag_notes.notes_for(match[1])
+    if notes:
+        return notes
+    # Not in Athena's notes, so try the program's manual, if a part can read those.
+    provider = parts.provider("command_help")
+    return provider.notes_for(match[1]) if provider else []
 
 
 def answer(question: str) -> Answer:

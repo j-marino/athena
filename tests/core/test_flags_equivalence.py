@@ -72,3 +72,41 @@ def test_it_finds_exactly_the_same_flags_as_the_patterns(seed):
 def test_edge_cases_match(data):
     assert flags._known_flags(data) == OLD_KNOWN.findall(data)
     assert flags._generic_flags(data) == OLD_GENERIC.findall(data)
+
+
+OLD_HEX = re.compile(rb"\b(?:[0-9a-fA-F]{2}){8,}\b")
+HEX_PIECES = [
+    b"0123456789abcdef",
+    b"0123456789ABCDEF",
+    b"ab",
+    b"a",
+    b"f" * 15,
+    b"f" * 16,
+    b"f" * 17,
+    b"f" * 18,
+    b"g",
+    b"_",
+    b"Z",
+    b" ",
+    b"\n",
+    b"-",
+    b".",
+    b"\xff",
+    b"\x00",
+]
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_it_finds_the_same_hex_tokens_as_the_old_pattern(seed):
+    source = random.Random(seed)
+    data = b"".join(source.choice(HEX_PIECES) for _ in range(4000))
+    assert list(flags._hex_tokens(data)) == OLD_HEX.findall(data)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [b"", b"0123456789abcdef", b"0123456789abcde", b"_0123456789abcdef", b"0123456789abcdef_"]
+    + [b"g0123456789abcdef", b"0123456789abcdefg", b"-0123456789abcdef-", b"\xff" + b"a" * 16],
+)
+def test_hex_edge_cases_match(data):
+    assert list(flags._hex_tokens(data)) == OLD_HEX.findall(data)

@@ -1,6 +1,7 @@
 """Top-level commands from the Linux part."""
 
 import json
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -31,3 +32,20 @@ def add(root: typer.Typer, err_console) -> None:
             print(json.dumps(data, indent=1, sort_keys=True))
             return
         print(f"Saved to {file}. It's only readable by you. Now run: athena overview")
+
+    @root.command("debug-bundle")
+    def debug_bundle(
+        output: Annotated[Path, typer.Option("--output", "-o", help="Where to save it.")] = Path(
+            "athena-debug.json"
+        ),
+    ) -> None:
+        """Save what Athena saw, with personal details taken out, to share when asking for help."""
+        from athena.domains.system.overview import bundle
+
+        try:
+            file = bundle.write(output.expanduser())
+        except FileExistsError as exc:
+            err_console.print(Text(f"{output} already exists, so it wasn't changed.", "red"))
+            raise typer.Exit(1) from exc
+        print(f"Saved to {file}. Only you can read it, and nothing was sent anywhere.")
+        print("Personal details are taken out by matching what's known, so read it before sharing.")

@@ -60,10 +60,13 @@
     "system",
     "overview",
     "packages",
-    "tips"
+    "tips",
+    "cmd",
+    "background"
    ],
    "commands": [
-    "collect"
+    "collect",
+    "debug-bundle"
    ],
    "topics": [
     "ssh",

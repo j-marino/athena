@@ -1,0 +1,172 @@
+{
+ "_about": "Which levels help with which findings from athena overview. Only the first unsolved level of each link is suggested.",
+ "links": [
+  {
+   "rules": [
+    "ssh.reachable",
+    "ssh.running",
+    "ssh.password_login",
+    "activity.ssh_failed",
+    "activity.ssh_outside_password"
+   ],
+   "levels": [
+    "ssh/first-key",
+    "ssh/config-entry",
+    "ssh/key-permissions"
+   ],
+   "why": "Logging in with a key is what lets you turn passwords off."
+  },
+  {
+   "rules": [
+    "ssh.your_keys",
+    "ssh.other_keys"
+   ],
+   "levels": [
+    "ssh/key-permissions",
+    "ssh/first-key"
+   ],
+   "why": "Learn how SSH keys work, and which files decide who gets in."
+  },
+  {
+   "rules": [
+    "ssh.root_login"
+   ],
+   "levels": [
+    "ssh/config-entry",
+    "ssh/first-key"
+   ],
+   "why": "Practise the settings that control how people log in."
+  },
+  {
+   "rules": [
+    "ports.listening",
+    "activity.port_scan"
+   ],
+   "levels": [
+    "networking/whats-listening",
+    "networking/bind-address",
+    "networking/firewall-rule"
+   ],
+   "why": "Find what's listening, keep it off the network, and let the firewall decide the rest."
+  },
+  {
+   "rules": [
+    "sec.firewall"
+   ],
+   "levels": [
+    "networking/firewall-rule",
+    "networking/whats-listening"
+   ],
+   "why": "Write a firewall rule yourself, somewhere it's safe to get wrong."
+  },
+  {
+   "rules": [
+    "net.wifi.open",
+    "net.wifi.weak",
+    "net.wifi.trusted_open"
+   ],
+   "levels": [
+    "security/read-certificate",
+    "networking/read-redirects"
+   ],
+   "why": "On an open network, encryption by the site is what protects you. See how to check it."
+  },
+  {
+   "rules": [
+    "accounts.docker_group",
+    "accounts.libvirt_group",
+    "accounts.lxd_group",
+    "accounts.disk_group",
+    "accounts.passwordless_sudo"
+   ],
+   "levels": [
+    "linux/share-report",
+    "security/lock-down-secrets"
+   ],
+   "why": "Practise permissions, so you can tell what each group really allows."
+  },
+  {
+   "rules": [
+    "accounts.empty_passwords",
+    "ssh.who_may"
+   ],
+   "levels": [
+    "security/lock-down-secrets",
+    "ssh/config-entry"
+   ],
+   "why": "Practise deciding who can read and do what."
+  },
+  {
+   "rules": [
+    "updates.security",
+    "updates.available",
+    "updates.replaced",
+    "updates.stale_data"
+   ],
+   "levels": [
+    "security/verify-signature",
+    "security/verify-checksums"
+   ],
+   "why": "Updates are only as good as your trust in them. See how that trust is checked."
+  },
+  {
+   "rules": [
+    "health.memory",
+    "health.memory_pressure",
+    "health.oom_system",
+    "health.cpu_pressure",
+    "health.power_saver",
+    "bottleneck.cpu",
+    "bottleneck.memory"
+   ],
+   "levels": [
+    "linux/stop-cpu-hog"
+   ],
+   "why": "Practise finding what's using your machine, and stopping it properly."
+  },
+  {
+   "rules": [
+    "health.disk_full",
+    "health.io_pressure",
+    "bottleneck.io",
+    "bottleneck.disk_busy"
+   ],
+   "levels": [
+    "linux/disk-hog",
+    "linux/tidy-logs"
+   ],
+   "why": "Practise finding what's filling a disk, and clearing it without breaking anything."
+  },
+  {
+   "rules": [
+    "health.failed_system",
+    "health.failed_user"
+   ],
+   "levels": [
+    "systemd/crash-restart",
+    "systemd/bad-values"
+   ],
+   "why": "Practise reading why a service failed, and fixing it."
+  },
+  {
+   "rules": [
+    "rec.none"
+   ],
+   "levels": [
+    "linux/pack-release",
+    "systemd/nightly-job"
+   ],
+   "why": "Practise making an archive, and running a job on a schedule: the parts of a backup."
+  },
+  {
+   "rules": [
+    "updates.long_uptime",
+    "updates.reboot_kernel"
+   ],
+   "levels": [
+    "systemd/nightly-job"
+   ],
+   "why": "Practise how scheduled maintenance works on your system."
+  }
+ ]
+}

@@ -9,7 +9,7 @@ import pytest
 from athena.core import root_guard
 
 TREE = json.loads((Path(__file__).parent / "cli_tree.json").read_text())
-ALLOWED_COMMANDS = {"explain", "collect"}
+ALLOWED_COMMANDS = {"explain", "collect", "schema"}
 
 
 @pytest.fixture

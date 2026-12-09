@@ -5,6 +5,7 @@ that is. Other package managers report that they're not supported yet, rather th
 """
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,6 +19,7 @@ DOMAIN = "system"
 CACHE_DIR = Path("/var/cache/libdnf5")
 STALE_DAYS = 7
 MAX_LISTED = 8
+MAX_AT_ONCE = 3
 FAST = ("security", "upgrades")
 EVERYTHING = (*FAST, "unneeded", "extras", "duplicates")
 _SEVERE = {"Critical": "high", "Important": "medium"}
@@ -29,18 +31,25 @@ _UNDO = ("sudo", "dnf", "history", "undo", "last")
 
 
 def collect_sources(names: tuple[str, ...] = EVERYTHING) -> dict:
-    """Ask dnf, only from its cache. A slow one, like `check`, is only run if you ask."""
-    sources = {}
-    for name in names:
-        result = probe.run_dnf(name)
-        sources[name] = {
+    """Ask dnf, only from its cache, several at once since most of the time is spent waiting.
+
+    Each is a separate dnf, about 200 MB for a moment, so `check`, the slow one, runs last.
+    """
+    quick = [name for name in names if name != "check"]
+    with ThreadPoolExecutor(max_workers=MAX_AT_ONCE) as pool:
+        results = dict(zip(quick, pool.map(probe.run_dnf, quick), strict=True))
+    if "check" in names:
+        results["check"] = probe.run_dnf("check")
+    return {
+        name: {
             "argv": list(result.argv),
             "exit_code": result.exit_code,
             "failure": result.failure,
             "stdout": result.stdout,
             "truncated": result.truncated,
         }
-    return sources
+        for name, result in results.items()
+    }
 
 
 def cache_updated() -> str:
