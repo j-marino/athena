@@ -277,7 +277,8 @@ def _stego_tip(ctx: FileContext, tool: str) -> Finding:
     return ctx.tip(
         "stego",
         "Check metadata and hidden data",
-        "Try these, or use Athena's Steg page, which also reads hidden bits directly.",
+        "Try these, or use Athena's Hidden data (steg) page, which also reads hidden bits "
+        "directly.",
         ctx.command("exiftool {file}"),
         ctx.command(tool),
         ctx.command("binwalk {file}"),
@@ -322,7 +323,7 @@ def analyze_video(ctx: FileContext) -> list[Finding]:
         ctx.tip(
             "stego",
             "Video file",
-            "Use Athena's Steg page for a closer look at its structure and metadata.",
+            "Use Athena's Hidden data (steg) page for a closer look at its structure and metadata.",
             ctx.command("ffprobe {file}"),
         )
     ]

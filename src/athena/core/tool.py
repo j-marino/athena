@@ -26,7 +26,9 @@ class Tool:
     """
 
     name: str  # Must match the tool's folder name. Also its CLI command.
-    title: str  # Shown in the TUI sidebar.
+    # Shown in the TUI sidebar, so it must fit there. It is only for display: anything saved or
+    # looked up, like folded groups, progress files and suggestions, uses `name`.
+    title: str
     description: str  # Shown in CLI help.
     cli: Callable[[], typer.Typer] | None = None
     pane: Callable[[], ToolPane] | None = None
