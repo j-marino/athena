@@ -1,0 +1,16 @@
+[project]
+name = "athena-systems"
+version = "0.1.0"
+description = "Learn systems programming by writing real code, with pictures of what memory is doing."
+requires-python = ">=3.13"
+dependencies = ["athena==0.1.0"]
+
+[tool.uv.sources]
+athena = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/athena"]

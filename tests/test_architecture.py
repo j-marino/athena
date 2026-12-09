@@ -133,7 +133,8 @@ BLOCKED = (
     "athena.tools.osint", "athena.tools.indicators", "athena.parts.screen", "athena.tools.screen",
     "athena.parts.games", "athena.tools.games", "athena.parts.linux", "athena.tools.system",
     "athena.tools.overview", "athena.tools.packages", "athena.tools.tips",
-    "athena.domains.system", "athena.domains.shell",
+    "athena.domains.system", "athena.domains.shell", "athena.parts.systems",
+    "athena.tools.systems",
 )
 
 class Block:
