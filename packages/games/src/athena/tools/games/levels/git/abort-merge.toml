@@ -112,3 +112,7 @@ expect_says = "still under way"
 [explain]
 what_changed = "No commit was made. main and your files are as they were, and git is no longer in the middle of a merge."
 bites = "If you had uncommitted changes when the merge started, git's manual warns that --abort may not be able to rebuild them. Commit or stash first."
+links = [
+  { title = "git merge, including --abort", url = "https://git-scm.com/docs/git-merge" },
+  { title = "Pro Git: advanced merging", url = "https://git-scm.com/book/en/v2/Git-Tools-Advanced-Merging" },
+]

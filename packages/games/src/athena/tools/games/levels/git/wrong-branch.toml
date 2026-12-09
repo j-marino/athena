@@ -92,3 +92,7 @@ expect_says = "try git reflog"
 [explain]
 what_changed = "main moved back one commit. The login commit didn't change: it now has the name feature/login."
 bites = "reset --hard throws away uncommitted changes in tracked files. Check git status first."
+links = [
+  { title = "Pro Git: reset demystified", url = "https://git-scm.com/book/en/v2/Git-Tools-Reset-Demystified" },
+  { title = "git branch names and switching", url = "https://git-scm.com/docs/git-switch" },
+]

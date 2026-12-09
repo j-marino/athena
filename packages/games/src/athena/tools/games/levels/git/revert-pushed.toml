@@ -67,7 +67,7 @@ says = "Your main has the old prices back, but the remote doesn't yet, so push i
 steps = [
   "Don't remove the mistake. Add a new commit that does the opposite. History then shows the mistake and its fix.",
   "git revert takes a commit and makes a new one that undoes it. git log --oneline finds the one you want.",
-  "git revert HEAD~1, then git push",
+  "git revert HEAD~1, which opens nano for the message: Ctrl+X keeps it. Then git push.",
 ]
 
 [[solutions]]
@@ -104,3 +104,7 @@ expect_says = "so push it"
 [explain]
 what_changed = "main has one more commit, which undoes the price rise. The mistake is still in the history, along with what fixed it."
 bites = "Reverting a merge commit needs -m, and it's harder to bring that work back later. Read the git revert manual before you try it."
+links = [
+  { title = "git revert", url = "https://git-scm.com/docs/git-revert" },
+  { title = "Pro Git: undoing merges", url = "https://git-scm.com/book/en/v2/Git-Tools-Advanced-Merging" },
+]

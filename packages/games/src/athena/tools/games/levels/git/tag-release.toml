@@ -105,3 +105,7 @@ expect_says = "only on your machine"
 [explain]
 what_changed = "The remote has a tag object for v2.3, pointing at the release commit. main didn't move, and anyone who fetches gets the tag."
 bites = "Don't move a tag once it's shared. People who already fetched it keep the old one, and git won't update it for them unless they force it."
+links = [
+  { title = "Pro Git: tagging", url = "https://git-scm.com/book/en/v2/Git-Basics-Tagging" },
+  { title = "git tag", url = "https://git-scm.com/docs/git-tag" },
+]

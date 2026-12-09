@@ -6,6 +6,7 @@ order = 150
 chapter = "search"
 needs = ["git"]
 teaches = ["blame", "log -S"]
+wrong_answer = "That isn't who chose the price. Write the name just as git prints it, with its capital. git log -S 12.50 -- rates.txt finds the commit where 12.50 first appeared."
 goal = "Find who set the delivery price to 12.50 in rates.txt, and say their name with: game answer NAME"
 brief = """
 A customer is asking why delivery costs 12.50, and you want to ask the person who chose that price.
@@ -48,6 +49,10 @@ echo "$second" > "$ATHENA_SECRET/answer"
 [[checks]]
 type = "answer"
 
+[[feedback]]
+when = { type = "answer.matches", pattern = "format ?bot" }
+says = "Format Bot is the last to touch the line, but it only changed the spacing. Look past it with git blame -w."
+
 [hints]
 steps = [
   "git blame names the last commit to touch each line. Here that's the bot, for every line. You need to look past commits that only change spaces.",
@@ -66,7 +71,12 @@ run = ['''game answer "$(git log -S 12.50 --format=%an -- rates.txt)"''']
 [[not_solutions]]
 why = "Plain blame only sees the last commit to touch the line, and that was the bot."
 run = ['''game answer "Format Bot"''']
+expect_says = "only changed the spacing"
 
 [explain]
 what_changed = "Nothing changed. You read the history, and found the person behind the line and not the last one to touch it."
-bites = "blame names who made the commit, not who had the idea. If someone committed for a colleague, or a file moved, the name can mislead you. Read the commit too."
+bites = "blame names who made the commit, not who had the idea. If someone committed for a colleague, or a file moved, the name can mislead you, so read the commit too. A team with a big reformatting commit can list it in a file for git blame --ignore-revs-file, so it's skipped every time."
+links = [
+  { title = "git blame", url = "https://git-scm.com/docs/git-blame" },
+  { title = "Pro Git: file annotation", url = "https://git-scm.com/book/en/v2/Git-Tools-Debugging-with-Git" },
+]
