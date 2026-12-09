@@ -56,7 +56,14 @@ def test_a_bad_finding_from_the_worker_is_refused(bad):
 
 @pytest.mark.parametrize(
     "name",
-    ["os:system", "builtins:Exception", "subprocess:Popen", "athena.core.flags:find_flags", 7, ""],
+    [
+        "os:system",
+        "builtins:Exception",
+        "subprocess:Popen",
+        "athena.core.parts:provider",
+        7,
+        "",
+    ],
 )
 def test_a_worker_cannot_choose_what_gets_called_through_an_error(name):
     error = isolated.error_from(name, "hello")

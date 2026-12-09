@@ -2,10 +2,10 @@ import io
 
 from rich.console import Console
 
-from athena.core import next_steps
 from athena.core.findings import Finding
-from athena.core.flags import is_placeholder_flag
 from athena.core.report import print_findings
+from athena.domains.ctf import next_steps
+from athena.domains.ctf.flags import is_placeholder_flag
 
 
 def printed(findings, **options):

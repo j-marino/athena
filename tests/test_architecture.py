@@ -2,6 +2,7 @@
 
 import ast
 import pkgutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -34,12 +35,14 @@ def test_tools_do_not_import_each_other(folder):
 
 
 def test_core_and_shell_do_not_import_specific_tools():
-    for folder in ("core", "tui"):
+    forbidden = ("athena.tools.", "athena.domains.", "athena.parts.")
+    for folder in ("core", "tui", "contract", "safety"):
         for path in (SRC / folder).rglob("*.py"):
             for module in imported_modules(path):
-                assert not module.startswith("athena.tools."), f"{path}: {module}"
-    for module in imported_modules(SRC / "cli.py"):
-        assert not module.startswith("athena.tools."), module
+                assert not module.startswith(forbidden), f"{path}: {module}"
+    for name in ("cli.py", "assist_cli.py", "manual.py"):
+        for module in imported_modules(SRC / name):
+            assert not module.startswith(forbidden), module
 
 
 def test_all_shipped_tools_load():
@@ -64,7 +67,7 @@ def test_the_contract_only_uses_the_standard_library():
 
 def test_system_checks_cannot_reach_the_network_or_start_programs_themselves():
     """Everything they run goes through safety.probe, which has a fixed list of commands."""
-    for path in (SRC / "domains").rglob("*.py"):
+    for path in (SRC / "domains" / "system").rglob("*.py"):
         for module in imported_modules(path):
             name = module.split(".")[0]
             assert name not in ("subprocess", "socket", "httpx", "requests"), f"{path}: {module}"
@@ -105,3 +108,73 @@ def test_games_only_uses_a_few_core_modules_so_it_can_be_split_out():
                 name = module.removeprefix("athena.")
                 fits = name == "core" or any(name == a or name.startswith(f"{a}.") for a in allowed)
                 assert fits, f"{path}: {module}"
+
+
+WITHOUT_OTHER_PARTS = """
+import sys
+
+BLOCKED = (
+    "athena.domains.ctf", "athena.parts.ctf", "athena.tools.ctf", "athena.tools.steg",
+    "athena.tools.decode", "athena.tools.web", "athena.tools.wordlists", "athena.parts.osint",
+    "athena.tools.osint", "athena.tools.indicators", "athena.parts.screen", "athena.tools.screen",
+    "athena.parts.games", "athena.tools.games", "athena.parts.linux", "athena.tools.system",
+    "athena.domains.system",
+)
+
+class Block:
+    def find_spec(self, name, path=None, target=None):
+        if name.startswith(BLOCKED):
+            raise ImportError(f"{name} isn't installed")
+
+sys.meta_path.insert(0, Block())
+"""
+WITH_CORE_ONLY = r"""
+import asyncio
+from pathlib import Path
+from rich.console import Console
+from typer.testing import CliRunner
+from athena.cli import build_app
+from athena.core import cli_assist, learning, parts, ranking, recipes, recipe_scan, report
+from athena.core.findings import Finding
+from athena.core.registry import Discovery, discover
+from athena.core.terminal import Command
+from athena.tui.app import AthenaApp
+
+assert parts.installed().parts == []
+found = discover()
+assert sorted(tool.name for tool in found.tools) == ["recipes"], found.tools
+app = build_app(found)
+runner = CliRunner()
+result = runner.invoke(app, ["parts"])
+assert result.exit_code == 0 and "[ ] ctf" in result.stdout, result.stdout
+assert runner.invoke(app, ["explain"]).exit_code == 0
+assert ranking.current().build([]) is None
+assert learning.lessons() == {}
+assert cli_assist.suggest(Command("1", 0, "/tmp", "strings a")) == []
+text = "# athena: title = W\nstegseek {file} {wordlist:passwords}\n"
+recipe = recipes.parse(text, Path("w.sh"), "x")
+assert recipe.missing_wordlists() == ["passwords"]
+assert recipe_scan.wordlist_tip(recipe).detail.endswith("athena install ctf")
+console = Console(file=open("/dev/null", "w"))
+report.print_findings(console, [Finding("a", "clue", "misc", "T", "D.")])
+
+async def tui():
+    async with AthenaApp(Discovery(tools=[])).run_test():
+        pass
+
+asyncio.run(tui())
+for name in sys.modules:
+    assert not name.startswith(BLOCKED), name
+print("ok")
+"""
+
+
+def test_core_works_with_no_parts_installed():
+    """Parts only add to it. Core must start and work on its own, with all of them absent."""
+    done = subprocess.run(
+        [sys.executable, "-c", WITHOUT_OTHER_PARTS + WITH_CORE_ONLY],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.stdout.strip().endswith("ok"), done.stdout[-500:] + done.stderr[-1500:]

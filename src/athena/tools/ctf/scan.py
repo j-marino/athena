@@ -7,8 +7,8 @@ from collections.abc import Iterator
 from pathlib import Path, PurePath
 
 from athena.core.findings import only_child, scanned_inside, skipped_subfolders_in
-from athena.core.flags import DELEGATE_MIN_BYTES, find_flags
 from athena.core.sanitize import sanitize
+from athena.domains.ctf.flags import DELEGATE_MIN_BYTES, find_flags
 from athena.tools.ctf import brief, bytecode, deeper, git_history, reversing, rsa
 from athena.tools.ctf.analyzers import ANALYZERS, RSA_VALUES, FileContext, embedded_data
 from athena.tools.ctf.findings import Finding, summarise

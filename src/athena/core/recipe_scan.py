@@ -12,18 +12,8 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 
-from athena.core import (
-    context_words,
-    filetypes,
-    history,
-    isolated,
-    next_steps,
-    sandbox,
-    settings,
-    wordlists,
-)
+from athena.core import filetypes, history, isolated, parts, ranking, sandbox, settings
 from athena.core.findings import Finding, only_child, scanned_inside, skipped_subfolders_in
-from athena.core.flags import find_flags, is_known_flag
 from athena.core.recipes import Recipe, Section, load_section
 from athena.core.sanitize import sanitize, strip_ansi
 
@@ -32,8 +22,6 @@ MAX_DEPTH = 8
 SKIPPED_FOLDERS = {".git", "__pycache__", "node_modules", ".venv", "venv"}
 MAX_DETAIL_CHARS = 12 * 1024
 MAX_CLUES_PER_RUN = 10
-# More flag-shaped strings than this from one run, without a known prefix, are summarised.
-MAX_LOOSE_FLAGS = 5
 WORKERS = max(1, min(4, (os.cpu_count() or 2) // 2))
 NO_SANDBOX = (
     "Athena runs recipes itself only inside a sandbox, and bubblewrap isn't installed. "
@@ -123,9 +111,7 @@ def run_jobs(
                 yield from _collect(section, running, flag_prefix)
             if stop.is_set():
                 break
-            extra = (
-                {"words.txt": context_words.as_file(job.file)} if job.recipe.uses_context else None
-            )
+            extra = _context_words(job)
             keep = artifacts_dir(section, job) if job.recipe.keeps_files else None
             future = pool.submit(
                 sandbox.run,
@@ -189,31 +175,8 @@ def findings_for(
         )
     if result.exit_code is None and not result.timed_out:
         return  # Stopped.
-    hits = find_flags(output.encode(), prefix, try_xor=False)
-    loose = [hit for hit in hits if not is_known_flag(hit.value, prefix)]
-    if len(loose) > MAX_LOOSE_FLAGS:
-        # Many flag-shaped strings with unknown prefixes means a wordlist or data, not flags.
-        hits = [hit for hit in hits if is_known_flag(hit.value, prefix)]
-        examples = ", ".join(sanitize(hit.value) for hit in loose[:10])
-        yield Finding(
-            job.relative,
-            "clue",
-            "misc",
-            f"{len(loose)} flag-like strings",
-            f"The '{recipe.title}' recipe found many strings shaped like flags, such as "
-            f"{examples}. That usually means a wordlist or data rather than flags. If "
-            "you know this competition's prefix, set it to list matching ones.",
-            commands,
-        )
-    for hit in hits:
-        yield Finding(
-            job.relative,
-            "flag",
-            "misc",
-            sanitize(hit.value),
-            f"Found by the '{recipe.title}' recipe, as {hit.how}. Check it before submitting.",
-            commands,
-        )
+    for inspector in parts.providers("recipe_text"):
+        yield from inspector.inspect_output(job, output, commands, prefix)
     clues = 0
     for line in output.splitlines():
         for pattern, title in recipe.clues:
@@ -260,21 +223,23 @@ def findings_for(
 
 
 def wordlist_tip(recipe: Recipe) -> Finding:
-    kinds = recipe.missing_wordlists()
-    defaults = [
-        entry.name for entry in wordlists.catalogue() if entry.default and entry.category in kinds
-    ]
-    get = f"athena wordlists get {' '.join(defaults)}" if defaults else "athena wordlists list"
-    folders = ", ".join(str(wordlists.root() / kind) for kind in kinds)
+    provider = parts.provider("recipe_text")
+    if provider:
+        return provider.wordlist_tip(recipe)
     return Finding(
         "",
         "tip",
         recipe.section,
-        f"{recipe.title} needs a {' and '.join(kinds)} wordlist",
-        f"It didn't run because no {' or '.join(kinds)} wordlist is installed. Download one with "
-        f"'{get}', or put your own in {folders}.",
-        (get,),
+        f"{recipe.title} needs a wordlist",
+        "It didn't run, because wordlists come with the CTF part. To add it: athena install ctf",
     )
+
+
+def _context_words(job: "Job") -> dict[str, bytes] | None:
+    provider = parts.provider("recipe_text")
+    if not job.recipe.uses_context or provider is None:
+        return None
+    return {"words.txt": provider.words_file(job.file)}
 
 
 def artifacts_root() -> Path:
@@ -422,5 +387,5 @@ def collect(
             seen.add(finding.key)
             unique.append(finding)
     ordered = sorted(unique, key=lambda finding: finding.order)
-    guide = next_steps.build(ordered)
+    guide = ranking.current().build(ordered)
     return [guide, *ordered] if guide else ordered

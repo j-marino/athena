@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from athena.core.flags import find_flags
+from athena.domains.ctf.flags import find_flags
 
 SIZE_MIB = 4
 

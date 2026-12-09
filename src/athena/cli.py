@@ -2,7 +2,6 @@
 
 import json
 import sys
-from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -14,22 +13,13 @@ from athena.core import parts, root_guard
 from athena.core.registry import Discovery, discover
 
 ROOT_HELP = """\
-A toolkit for learning CTFs and basic OSINT. It reads challenge files for flags and clues,
-shows how it found them, and suggests what to try next. Challenge files are never run.
+A toolkit for learning Linux, CTFs and more. It explains what it finds, and suggests what to try
+next.
 
 Start here:
-athena                       open the TUI: arrow keys and Enter to choose a tool, q quits
-athena ctf analyze FOLDER    scan a challenge and get a short summary
-athena ctf open FOLDER       the same, in the TUI with the assistant on
-athena explain               short lessons on CTF techniques, like magic bytes or RSA
-
-More:
-athena steg analyze FILE      hidden data in images, audio and video
-athena decode auto TEXT       decode base64, hex and more, through every layer
-athena web inspect URL        clues on a website you're allowed to test
-athena wordlists get rockyou  download a wordlist
-athena assist install         let the assistant suggest commands for your terminal
-athena writeup PROGRESS.md    turn saved progress into a write-up"""
+athena                        open the TUI: arrow keys and Enter to choose a tool, q quits
+athena explain                short lessons, like how a boot works
+athena parts                  the parts of Athena, and what's installed"""
 ROOT_EPILOG = """\
 In the TUI: p sets the path, R scans subfolders, y copies, c copies a file's path,
 o shows a lesson, w writes a write-up, h shows what recipes ran, T changes colours,
@@ -41,9 +31,11 @@ _OWN_COMMANDS = ("assist", "explain", "parts", "update", "writeup")
 
 
 def _root_help() -> str:
-    """The help, naming parts that aren't installed. It never pushes them any harder than that."""
+    """The help, from what's installed, naming other parts without pushing them."""
+    lines = [part.help for part in parts.installed().parts if part.help]
+    text = ROOT_HELP + "".join(f"\n{line}" for line in lines)
     absent = parts.absent()
-    return ROOT_HELP + (f"\n\nAlso available: {', '.join(absent)} (athena parts)" if absent else "")
+    return text + (f"\n\nAlso available: {', '.join(absent)} (athena parts)" if absent else "")
 
 
 def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
@@ -173,27 +165,8 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
             for item in links:
                 print(f"  {item.title} ({item.site}): {item.url}")
 
-    @root.command()
-    def writeup(
-        progress_file: Annotated[Path, typer.Argument(help="A progress file you saved.")],
-        output: Annotated[
-            Path | None, typer.Option("--output", "-o", help="Save it here instead of printing.")
-        ] = None,
-    ) -> None:
-        """Turn saved progress into a Markdown write-up: the flag, how, the steps and notes."""
-        from athena.core import writeup as writer
-        from athena.core.progress import ProgressError
-
-        try:
-            text = writer.from_file(progress_file.expanduser())
-        except ProgressError as exc:
-            err_console.print(Text(f"Error: {exc}", "red"))
-            raise typer.Exit(1) from exc
-        if output is None:
-            print(text, end="")
-            return
-        output.expanduser().write_text(text, encoding="utf-8")
-        typer.echo(f"Saved to {output}")
+    for provider in parts.providers("commands"):
+        provider.add(root, err_console)
 
     @root.command("parts")
     def list_parts(

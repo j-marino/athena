@@ -25,7 +25,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from athena.core import wordlists
+from athena.core import parts
 
 CHALLENGE_DIR = "/challenge"
 WORK_DIR = "/work"
@@ -369,8 +369,10 @@ def _bwrap_arguments(file: Path | None) -> list[str]:
         "--chdir",
         WORK_DIR,
     ]
-    # Wordlists are data the recipes may read, so they're there too, read-only.
-    arguments += ["--ro-bind-try", str(wordlists.root()), wordlists.SANDBOX_DIR]
+    # Data recipes may read, like wordlists, read-only.
+    for provider in parts.providers("recipe_text"):
+        for source, target in provider.sandbox_binds():
+            arguments += ["--ro-bind-try", source, target]
     if file is not None:
         arguments += ["--dir", CHALLENGE_DIR, "--ro-bind", str(file), inside_path(file)]
     return arguments

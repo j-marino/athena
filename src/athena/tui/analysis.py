@@ -20,8 +20,8 @@ from athena.core import (
     history,
     isolated,
     learning,
-    next_steps,
-    progress,
+    parts,
+    ranking,
     recipe_scan,
     recipes,
 )
@@ -35,7 +35,6 @@ from athena.core.findings import (
     only_child,
 )
 from athena.core.paths import match_label
-from athena.core.progress import Progress, ProgressError
 from athena.core.sanitize import sanitize
 from athena.core.suggestion import OPEN_URL, Suggestion
 from athena.tui.pane import RunSuggestion, ToolPane
@@ -414,8 +413,8 @@ class AnalysisPane(ToolPane):
 
     def _update_next_steps(self) -> None:
         """Put a fresh 'Next steps' guide at the top, built from everything found so far."""
-        kept = [f for f in self._findings if f.title != next_steps.TITLE]
-        guide = next_steps.build(kept)
+        kept = [f for f in self._findings if f.title != ranking.TITLE]
+        guide = ranking.current().build(kept)
         if guide is None and len(kept) == len(self._findings):
             return
         self._findings = [guide, *kept] if guide else kept
@@ -456,7 +455,7 @@ class AnalysisPane(ToolPane):
         if finding is None:
             self._status("There's nothing to copy yet.")
             return
-        if finding.title == next_steps.TITLE:
+        if finding.title == ranking.TITLE:
             # The guide sits at the top, where the cursor starts, so y there copies the first flag.
             finding = next((f for f in self._findings if f.kind == "flag"), finding)
         text = finding.title if finding.kind == "flag" else "\n".join(finding.commands)
@@ -493,12 +492,14 @@ class AnalysisPane(ToolPane):
 
     def action_writeup(self) -> None:
         """Write a Markdown write-up of this challenge, beside its progress file."""
-        from athena.core import writeup
-
+        saving = self._saving()
+        writeup = parts.provider("writeup")
+        if saving is None or writeup is None:
+            return
         if self._scan_active or not self._findings:
             self._status("Analyse something first, and let it finish.")
             return
-        base = self._progress_file or progress.default_progress_file(
+        base = self._progress_file or saving.default_progress_file(
             self.TOOL_NAME, self._part("path", PathInput).value
         )
         target = base.with_name(base.stem + ".writeup.md")
@@ -657,7 +658,7 @@ class AnalysisPane(ToolPane):
         if finding is None:
             self._status("There's nothing to mark yet.")
             return
-        if finding.title == next_steps.TITLE:
+        if finding.title == ranking.TITLE:
             self._status("Mark the findings below as done. This guide updates by itself.")
             return
         self._done ^= {finding.key}
@@ -675,8 +676,15 @@ class AnalysisPane(ToolPane):
             self._show_selected()
             self._status("Note added. Press s to save.")
 
-    def _current_progress(self) -> Progress:
-        return Progress(
+    def _saving(self):
+        """What saves progress, which comes with the CTF part. Other pages can do without it."""
+        saving = parts.provider("progress")
+        if saving is None:
+            self._status("Saving progress comes with the CTF part: athena install ctf")
+        return saving
+
+    def _current_progress(self):
+        return parts.provider("progress").Progress(
             self.TOOL_NAME,
             self._part("path", PathInput).value,
             self._flag_prefix(),
@@ -686,10 +694,13 @@ class AnalysisPane(ToolPane):
         )
 
     def action_save(self) -> None:
+        saving = self._saving()
+        if saving is None:
+            return
         if self._scan_active:
             self._status("Wait for the analysis to finish, or press x, before saving.")
             return
-        default = self._progress_file or progress.default_progress_file(
+        default = self._progress_file or saving.default_progress_file(
             self.TOOL_NAME, self._part("path", PathInput).value
         )
         self.app.push_screen(
@@ -710,19 +721,23 @@ class AnalysisPane(ToolPane):
         self._write(file)
 
     def _write(self, file: Path) -> None:
+        saving = parts.provider("progress")
         try:
-            progress.save(self._current_progress(), file)
-        except ProgressError as exc:
+            saving.save(self._current_progress(), file)
+        except saving.ProgressError as exc:
             self._status(str(exc))
             return
         self._progress_file = file
         self._status(f"Saved to {sanitize(str(file))}")
 
     def action_load(self) -> None:
+        saving = self._saving()
+        if saving is None:
+            return
         if self._scan_active:
             self._status("Wait for the analysis to finish, or press x, before loading.")
             return
-        default = self._progress_file or progress.default_progress_file(self.TOOL_NAME, "x").parent
+        default = self._progress_file or saving.default_progress_file(self.TOOL_NAME, "x").parent
         self.app.push_screen(
             PromptDialog(
                 "Load progress from this Markdown file. Tab completes:",
@@ -734,9 +749,10 @@ class AnalysisPane(ToolPane):
 
     def _load_from(self, answer: str) -> None:
         file = Path(answer).expanduser()
+        saving = parts.provider("progress")
         try:
-            loaded = progress.load(file, self.TOOL_NAME)
-        except ProgressError as exc:
+            loaded = saving.load(file, self.TOOL_NAME)
+        except saving.ProgressError as exc:
             self._status(str(exc))
             return
         self._findings = loaded.findings

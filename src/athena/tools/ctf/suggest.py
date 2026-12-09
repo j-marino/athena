@@ -3,8 +3,8 @@
 import re
 from pathlib import Path
 
-from athena.core.flags import find_flags
 from athena.core.suggestion import COPY, Suggestion
+from athena.domains.ctf.flags import find_flags
 
 TOOL_NAME = "ctf"
 ANALYZE = "analyze"

@@ -1,0 +1,40 @@
+"""Which lessons and links fit which CTF findings."""
+
+# Checked in order against a finding's title and detail. The first few topics that match are used.
+TOPICS = (
+    (r"^It's really|magic bytes|first bytes|isn't what it seems", "magic-bytes"),
+    (r"\bcanary\b", "no-canary"),
+    (r"\bPIE\b|fixed addresses|position.independent", "no-pie"),
+    (r"\bNX\b|shellcode|stack can run code", "nx-disabled"),
+    (r"\blibc\b|ret2libc", "ret2libc"),
+    (r"format string|printf", "format-string"),
+    (r"\bROP\b|gadget|\bGOT\b|RELRO", "rop"),
+    (r"buffer overflow|\bgets\b|overflow", "buffer-overflow"),
+    (r"\bJWT\b|JSON Web Token", "jwt"),
+    (r"\bSQL|login form", "sql-injection"),
+    (r"robots\.txt", "robots-txt"),
+    (r"git repository|\.git\b", "git-exposure"),
+    (r"steghide|stegseek|passphrase", "steghide-stegseek"),
+    (r"lowest bits?|\bLSB\b|alpha channel", "lsb-steganography"),
+    (r"\bCRC\b|IHDR|PNG structure|\bchunk", "png-chunks-crc"),
+    (r"spectrogram|\baudio\b|\bWAV\b|\bMP3\b", "audio-spectrogram"),
+    (r"encrypted (entry|archive|zip)|zip password", "archives-zip-passwords"),
+    (r"capture|\bpcap|tshark|wireshark|plain-text protocol", "pcap-analysis"),
+    (r"metadata|\bEXIF\b|exiftool|\bGPS\b|comment", "metadata-exif"),
+    (r"embedded|binwalk|hidden at offset|after the end|signature", "file-carving"),
+    (r"\bRSA\b|modulus|public key", "rsa"),
+    (r"\bXOR\b", "xor"),
+    (r"caesar|vigen[eè]re|substitution|\bROT13\b|cipher", "classical-ciphers"),
+    (r"\bhash(es)?\b|\bMD5\b|\bSHA-?\d", "hashes"),
+    (r"base64|\bhex\b|encod|decod", "encodings"),
+)
+CATEGORIES = {
+    "pwn": "pwn-general",
+    "rev": "rev-general",
+    "crypto": "crypto-general",
+    "web": "web-general",
+    "forensics": "forensics-general",
+    "stego": "stego-general",
+    "steg": "stego-general",
+    "osint": "osint-general",
+}

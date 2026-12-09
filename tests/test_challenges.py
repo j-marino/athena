@@ -15,7 +15,7 @@ spec.loader.exec_module(trial)
 
 @pytest.fixture
 def athenas_recipes(monkeypatch):
-    builtin = Path(recipes.__file__).resolve().parent.parent / "recipes"
+    builtin = Path(recipes.__file__).resolve().parent.parent / "parts" / "ctf" / "recipes"
     monkeypatch.setattr(recipes, "BUILTIN_DIR", builtin)
     sandbox.available.cache_clear()
 

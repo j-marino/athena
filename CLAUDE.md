@@ -24,17 +24,19 @@ UV_PROJECT_ENVIRONMENT=/tmp/venv313 uv run --python 3.13 --extra snip pytest -q
 - `src/athena/tools/<name>/` holds one tool per folder, each defining `TOOL = Tool(...)` in `__init__.py` (see `core/tool.py`). They're found automatically by `core/registry.py`. `decode/` is the simplest example.
 - `src/athena/contract/` is the JSON output format, standard library only. `src/athena/safety/probe.py` runs the fixed list of read-only commands that system checks use. `src/athena/domains/<name>/` holds knowledge for one area, like `system`: collect a snapshot, then judge it with pure functions.
 - `src/athena/tools/games/levels/<subject>/*.toml` holds game levels. Adding a level means adding a file, and `athena games verify FILE` proves it works.
-- `src/athena/core/` holds everything shared: findings, flags, the sandbox, recipes, wordlists, the terminal assistant's engine, settings.
+- `src/athena/core/` holds what every part needs: findings, the sandbox, recipes, the terminal assistant's engine, settings. It must work with no parts installed (`tests/test_architecture.py`).
+- `src/athena/parts/<name>/__init__.py` says what one installable part owns and provides. Its data files sit beside it, like `lessons.json` and `recipes/`. `core/parts.py` finds them, and core only reaches a part's code through `parts.provider(kind)`.
+- `src/athena/domains/ctf/` holds flags, wordlists, ranking and what else the CTF tools share.
 - `src/athena/tui/` holds the TUI shell and shared pages. `tui/analysis.py` is the page CTF, Steg and recipe-only sections use.
-- `src/athena/recipes/<section>/*.sh` holds Athena's own recipes. Users' recipes go in `~/.config/athena/recipes/<section>/`, and a new folder there becomes a new section.
-- `src/athena/data/` holds data files: learning links, the wordlist catalogue (pinned URLs with SHA-256), and the shell hooks.
+- `src/athena/parts/ctf/recipes/<section>/*.sh` holds Athena's own recipes. Users' recipes go in `~/.config/athena/recipes/<section>/`, and a new folder there becomes a new section.
+- `src/athena/data/` holds core's data: the parts catalogue, flag notes and the shell hooks. Learning links and the wordlist catalogue are in `parts/ctf/`.
 - `tests/` mirrors `src/`. `tests/conftest.py` points every XDG folder, `HOME` and the runtime folder at temporary directories, so tests never touch your real config, history, recipes or shell files.
 
 ## Rules
 
 These are tested (`tests/test_architecture.py`) or are promises in the README. Don't break them.
 
-- **Tools never import each other.** `core/` and `tui/` never import from `athena.tools`. Anything two tools need goes in `core/`.
+- **Tools never import each other.** `core/` and `tui/` never import from `athena.tools`, `athena.domains` or `athena.parts`. Anything two tools in a part need goes in its domain. Anything every part needs goes in `core/`.
 - **Challenge files are never run.** Athena's Python checks only read them. Archives are read in memory, never extracted to disk, with size caps.
 - **The CTF Python checks start no processes unless asked.** `analyze_path(..., sandboxed=True)` adds the sandboxed steps (git history, objdump, Python's dis). The CLI and TUI pass it when recipes are on. `tests/tools/ctf/test_analysis.py` checks the default.
 - **Anything that runs a tool on a challenge file goes through `core/sandbox.py`** (bubblewrap: no network, no home folder, read-only system and file, time, memory and output limits). Without bubblewrap, recipes are only shown, never run. `core/recipes.py` also refuses recipes that would execute `{file}`.

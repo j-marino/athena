@@ -8,9 +8,9 @@ from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import DataTable, Static
 
-from athena.core import wordlists
 from athena.core.sanitize import sanitize
-from athena.core.wordlists import WordlistError
+from athena.domains.ctf import wordlists
+from athena.domains.ctf.wordlists import WordlistError
 from athena.tui.pane import ToolPane
 from athena.tui.widgets import ConfirmDialog
 

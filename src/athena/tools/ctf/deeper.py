@@ -13,9 +13,9 @@ import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import PurePath
 
-from athena.core import layers
 from athena.core.findings import Finding
 from athena.core.sanitize import sanitize
+from athena.domains.ctf import layers
 
 # What an extension promises, against what identify() found.
 EXPECTED = {

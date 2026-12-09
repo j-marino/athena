@@ -22,7 +22,7 @@ from pathlib import Path
 
 from athena.core import settings
 
-CATALOGUE_FILE = Path(__file__).resolve().parent.parent / "data" / "wordlists.json"
+CATALOGUE_FILE = Path(__file__).resolve().parent.parent.parent / "parts" / "ctf" / "wordlists.json"
 CATEGORIES = {
     "passwords": "Passwords, for cracking hashes, archives and steghide",
     "usernames": "Usernames, for logins and account guessing",

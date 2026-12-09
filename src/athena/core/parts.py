@@ -12,6 +12,7 @@ import functools
 import importlib
 import json
 import pkgutil
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,6 +31,12 @@ class Part:
     api: int = PART_API
     requires: tuple[str, ...] = ()
     tools: tuple[str, ...] = ()
+    # Top-level commands it adds, like writeup, and lines for the main help.
+    commands: tuple[str, ...] = ()
+    help: str = ""
+    # What it supplies to the shared engine: a kind of provider, and the module that does it.
+    # They're only imported when first used, so an unused part costs nothing.
+    provides: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -75,6 +82,21 @@ def installed() -> PartDiscovery:
     return discover_parts()
 
 
+def providers(kind: str) -> list:
+    """The modules every installed part supplies for this, like "assist" handlers."""
+    return [
+        importlib.import_module(part.provides[kind])
+        for part in installed().parts
+        if kind in part.provides
+    ]
+
+
+def provider(kind: str):
+    """The module that supplies this, or None when no installed part does."""
+    found = providers(kind)
+    return found[0] if found else None
+
+
 def data_files(name: str) -> list[Path]:
     """A data file of this name from every installed part, in a fixed order."""
     found = (part.root / name for part in installed().parts)
@@ -93,11 +115,11 @@ def catalogue() -> dict[str, dict]:
 
 def missing_part_for(command: str) -> str | None:
     """Which part to install for this command, or None if that's not what's wrong."""
-    available = {tool for part in installed().parts for tool in part.tools}
+    available = {word for part in installed().parts for word in (*part.tools, *part.commands)}
     if command in available:
         return None
     for name, entry in catalogue().items():
-        if command in entry.get("tools", []):
+        if command in (*entry.get("tools", []), *entry.get("commands", [])):
             return name
     return None
 

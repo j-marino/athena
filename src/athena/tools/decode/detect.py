@@ -6,8 +6,8 @@ import json
 import re
 from urllib.parse import unquote
 
-from athena.core import layers
 from athena.core.suggestion import COPY, Suggestion
+from athena.domains.ctf import layers
 
 TOOL_NAME = "decode"
 MIN_BASE64_LENGTH = 16

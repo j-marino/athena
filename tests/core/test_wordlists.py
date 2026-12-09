@@ -7,8 +7,9 @@ import tarfile
 import httpx
 import pytest
 
-from athena.core import recipe_scan, recipes, sandbox, wordlists
-from athena.core.wordlists import Entry, WordlistError
+from athena.core import recipe_scan, recipes, sandbox
+from athena.domains.ctf import wordlists
+from athena.domains.ctf.wordlists import Entry, WordlistError
 
 needs_sandbox = pytest.mark.skipif(not sandbox.available(), reason="needs bubblewrap")
 

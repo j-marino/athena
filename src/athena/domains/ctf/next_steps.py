@@ -3,13 +3,11 @@ and what to do next. It's built only from the findings, so it never guesses beyo
 """
 
 import re
-from dataclasses import dataclass
 
 from athena.core.findings import Finding
-from athena.core.flags import is_placeholder_flag
+from athena.core.ranking import HINT_PREFIX, TITLE, Plan
+from athena.domains.ctf.flags import is_placeholder_flag
 
-TITLE = "Next steps"
-HINT_PREFIX = "The description hints"
 MAX_STEPS = 5
 # One cause can produce many similar clues, like every line a commit removed. Showing one of
 # each kind leaves room for the other things worth trying.
@@ -32,17 +30,6 @@ _PRIORITIES = (
 )
 _COMPILED = tuple((re.compile(pattern, re.IGNORECASE), weight) for pattern, weight in _PRIORITIES)
 _KIND_WEIGHT = {"clue": 4, "output": 2, "tip": 1, "warning": 0}
-
-
-@dataclass(frozen=True)
-class Plan:
-    """What a scan comes down to, most useful first, for the TUI's guide and the command line."""
-
-    flags: list[Finding]  # Most likely first: those in the challenge's stated format lead.
-    examples: list[Finding]  # Flag-shaped placeholders, like CTF{...}, from docs or source code.
-    steps: list[Finding]
-    flag_format: str = ""  # Like TRIAL, when the challenge states one.
-    format_source: str = ""
 
 
 def plan(findings: list[Finding]) -> Plan:

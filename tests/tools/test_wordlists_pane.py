@@ -6,7 +6,7 @@ from athena.tui.app import AthenaApp
 
 
 async def test_the_page_lists_athenas_and_your_wordlists():
-    from athena.core import wordlists
+    from athena.domains.ctf import wordlists
 
     own = wordlists.root() / "fuzzing" / "my-payloads.txt"
     own.parent.mkdir(parents=True)

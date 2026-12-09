@@ -11,7 +11,7 @@ import string
 from dataclasses import dataclass
 from urllib.parse import unquote
 
-from athena.core.flags import KNOWN_PREFIXES, compile_pattern
+from athena.domains.ctf.flags import KNOWN_PREFIXES, compile_pattern
 
 MAX_DEPTH = 10
 MAX_INPUT = 64 * 1024

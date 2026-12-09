@@ -10,8 +10,8 @@ from pathlib import Path
 
 from athena.core import sandbox
 from athena.core.findings import Finding
-from athena.core.flags import find_flags
 from athena.core.sanitize import sanitize
+from athena.domains.ctf.flags import find_flags
 
 SCRIPT = r"""
 import dis, importlib.util, marshal, sys, types
