@@ -1,0 +1,115 @@
+format = 1
+id = "security/check-the-key"
+revision = 1
+title = "A good signature from the wrong key"
+order = 45
+chapter = "downloads"
+needs = ["gpg", "gpgv", "shuf"]
+teaches = ["key fingerprints", "gpg --verify", "gpg --status-fd"]
+goal = "Delete the release that wasn't signed by the key in FINGERPRINT.txt. Keep the other release and both .asc files."
+brief = """
+Two more releases arrived, and gpg says Good signature for both. Your keyring holds two keys, though, both
+called Corner Shop Releases, and anyone can make a key with any name. FINGERPRINT.txt is the fingerprint the
+project prints on its website: the one way to tell its real key from a copy. The files are in the folder
+called releases.
+"""
+
+[setup]
+cwd = "releases"
+script = '''
+mkdir releases
+cd releases
+for name in shop-3.0.bin shop-3.1.bin; do
+  head -c 3000 /dev/urandom | base64 > "$name"
+done
+fake=$(printf 'shop-3.0.bin\nshop-3.1.bin\n' | shuf -n 1)
+real=$(printf 'shop-3.0.bin\nshop-3.1.bin\n' | grep -vx "$fake")
+# Two keys with the same name. Each private key lives only in /tmp, and is gone when setup ends.
+make_key() {
+  export GNUPGHOME=/tmp/$1
+  mkdir -m 700 "$GNUPGHOME"
+  gpg --batch --quiet --passphrase '' --quick-generate-key 'Corner Shop Releases <releases@shop.example>' ed25519 sign never
+  gpg --batch --quiet --armor --detach-sign "$2"
+  gpg --batch --quiet --armor --export > "/tmp/$1.asc"
+  gpg --batch --with-colons --fingerprint | awk -F : '$1 == "fpr" { print $10; exit }' > "/tmp/$1.fpr"
+  gpgconf --kill all
+  unset GNUPGHOME
+}
+make_key real "$real"
+make_key fake "$fake"
+mkdir -m 700 /lab/.gnupg
+gpg --batch --quiet --import /tmp/real.asc /tmp/fake.asc
+gpgconf --kill all
+# Printed in groups of four, the way projects show it on their sites.
+sed 's/..../& /g; s/ $//' /tmp/real.fpr > FINGERPRINT.txt
+echo "$fake" > "$ATHENA_SECRET/bad"
+echo "$real" > "$ATHENA_SECRET/good"
+touch -d '2026-01-15 10:00' ./*.bin
+'''
+
+[[checks]]
+type = "script"
+script = '''[ ! -e "/lab/releases/$(cat /athena-secret/bad)" ]'''
+
+[[checks]]
+type = "script"
+script = '''[ -f "/lab/releases/$(cat /athena-secret/good)" ]'''
+
+[[checks]]
+type = "script"
+script = '''[ -f /lab/releases/shop-3.0.bin.asc ] && [ -f /lab/releases/shop-3.1.bin.asc ]'''
+
+[[feedback]]
+says = "You deleted the release signed by the project's real key. Reset the level. Compare the fingerprint gpg shows for each signature with FINGERPRINT.txt, ignoring the spaces."
+when = { type = "script", script = '''[ ! -e "/lab/releases/$(cat /athena-secret/good)" ]''' }
+
+[[feedback]]
+says = "Both releases are still here. Both signatures are Good, so that test can't tell them apart. Look at which key made each one: gpg --verify prints its fingerprint."
+when = { type = "script", script = '''[ -e "/lab/releases/$(cat /athena-secret/bad)" ] && [ -e "/lab/releases/$(cat /athena-secret/good)" ]''' }
+
+[[feedback]]
+says = "A signature file is gone. Keep both .asc files, so the remaining release can be checked again later."
+when = { type = "script", script = '''[ ! -f /lab/releases/shop-3.0.bin.asc ] || [ ! -f /lab/releases/shop-3.1.bin.asc ]''' }
+
+[hints]
+steps = [
+  "Good signature only means some key in your keyring made it. The name on a key proves nothing. Its fingerprint, a long number worked out from the key itself, can't be copied.",
+  "gpg --verify prints the fingerprint of the key that made the signature. For a script, gpg --status-fd 1 --verify prints a VALIDSIG line with the fingerprint and no spaces. gpg --fingerprint lists both keys.",
+  "gpg --verify shop-3.0.bin.asc shop-3.0.bin, and the same for 3.1. Compare each fingerprint with FINGERPRINT.txt, and rm the release that doesn't match.",
+]
+
+[[solutions]]
+why = "Read the fingerprint from each signature, and keep only what the published key signed."
+run = ['''
+want=$(tr -d ' \n' < FINGERPRINT.txt)
+for f in *.bin; do
+  got=$(gpg --status-fd 1 --verify "$f.asc" "$f" 2> /dev/null | awk '$2 == "VALIDSIG" { print $3 }')
+  [ "$got" = "$want" ] || rm "$f"
+done
+''']
+
+[[solutions]]
+why = "gpgv checks against only the keys you give it. Give it the real key alone, and the other signature fails."
+run = ['''
+gpg --export "$(tr -d ' \n' < FINGERPRINT.txt)" > /tmp/real.gpg
+for f in *.bin; do
+  gpgv --keyring /tmp/real.gpg "$f.asc" "$f" 2> /dev/null || rm "$f"
+done
+''']
+
+[[not_solutions]]
+why = "Both signatures are good, so the exit status can't tell them apart."
+run = ['''
+for f in *.bin; do
+  gpg --verify "$f.asc" "$f" 2> /dev/null || rm "$f"
+done
+''']
+expect_says = "Both releases are still here"
+
+[explain]
+what_changed = "The release signed by the lookalike key is gone. The one signed by the key whose fingerprint the project publishes remains."
+bites = "A fingerprint is only as good as where you got it. Take it from the project's own site over HTTPS, from its documentation, or from someone you trust, and never from the same place as the download."
+links = [
+  { title = "The GNU Privacy Handbook: making and verifying signatures", url = "https://www.gnupg.org/gph/en/manual.html#AEN136" },
+  { title = "GnuPG manual: gpgv", url = "https://www.gnupg.org/documentation/manuals/gnupg/gpgv.html" },
+]

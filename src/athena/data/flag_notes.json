@@ -348,7 +348,10 @@
     "-noout": "leave out the encoded certificate",
     "-ext": "print only these extensions",
     "-checkhost": "check the certificate fits this host name",
-    "-subject": "print the name it was issued to"
+    "-subject": "print the name it was issued to",
+    "-enddate": "print when it stops being valid, its notAfter date",
+    "-startdate": "print when it starts being valid, its notBefore date",
+    "-checkend": "fail if it runs out within this many seconds"
   }},
   "gpg": {"flags": {
     "--verify": "check a signature against a file"
