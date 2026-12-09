@@ -144,6 +144,12 @@
   "--json",
   "--stable"
  ],
+ "overview activity": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
  "overview bluetooth": [
   "--details",
   "--from-snapshot",
@@ -200,6 +206,7 @@
   "--json",
   "--stable"
  ],
+ "overview watch": [],
  "parts": [
   "--json"
  ],

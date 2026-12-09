@@ -139,7 +139,9 @@
     "can i trust this wifi",
     "is this wifi secure",
     "am i on a safe network",
-    "is it safe to use this wifi"
+    "is it safe to use this wifi",
+    "am i on public wifi",
+    "is this public wifi safe"
    ],
    "sections": [
     "network"
@@ -458,6 +460,42 @@
    ],
    "lesson": "boot-phases",
    "says": "athena system boot shows what took the time on your last boot."
+  },
+  {
+   "id": "attacks.tried",
+   "question": "Has anyone tried to get into this machine?",
+   "ask": [
+    "am i being attacked",
+    "is someone trying to hack me",
+    "has anyone tried to log in",
+    "were there failed logins",
+    "has someone tried to break in",
+    "is someone scanning my ports",
+    "failed login attempts",
+    "is anyone attacking my computer",
+    "has my machine been hacked"
+   ],
+   "sections": [
+    "activity"
+   ],
+   "lesson": "attacks"
+  },
+  {
+   "id": "attacks.defend",
+   "question": "How do I protect this machine from attacks?",
+   "ask": [
+    "how can i defend my machine",
+    "how do i stop people getting in",
+    "how do i stop brute force",
+    "should i install fail2ban",
+    "how can i block attackers"
+   ],
+   "sections": [
+    "activity",
+    "ssh",
+    "ports"
+   ],
+   "lesson": "attacks"
   }
  ]
 }

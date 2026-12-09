@@ -19,6 +19,8 @@ Examples:
 athena overview                     the whole machine, on one screen
 athena overview ssh                 who can log in over SSH
 athena overview network             the network you're on, and reasons to be careful
+athena overview activity            has anyone tried something against this machine
+athena overview watch               warn about new attempts while it runs
 athena overview --details           every explanation and command
 athena overview --json              the same, for a script or an AI to read
 athena overview trust add NAME      say you trust a Wi-Fi network
@@ -100,6 +102,35 @@ def _add_section(name: str, title: str) -> None:
 
 for _name, _title in rules.SECTIONS.items():
     _add_section(_name, _title)
+
+
+@app.command()
+def watch() -> None:
+    """Warn about new attempts against this machine while this runs. Ctrl+C stops.
+
+    It only reads, and blocks nothing. Nothing is kept: it compares against when it started.
+    """
+    import time
+
+    from athena.domains.system.overview.watch import POLL_SECONDS
+    from athena.domains.system.overview.watch import watch as follow
+
+    console.print(
+        Text(
+            f"Watching, every {POLL_SECONDS} seconds. It only reads, and blocks nothing. "
+            "Ctrl+C stops.",
+            style="dim",
+        )
+    )
+    try:
+        for new in follow(time.sleep):
+            for finding in new:
+                style = "bold red" if finding.severity == "high" else "bold yellow"
+                stamp = time.strftime("%H:%M:%S")
+                console.print(Text(f"{stamp}  {sanitize(finding.title)}", style=style))
+                console.print(Text(f"  {sanitize(finding.detail)}"))
+    except KeyboardInterrupt:
+        console.print("Stopped.")
 
 
 @trust_app.command("list")

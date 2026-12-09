@@ -27,6 +27,10 @@
   "disk-encryption": {
    "title": "Disk encryption",
    "text": "Without encryption, anyone who has your disk can read it, whatever your login password is, by plugging it into another machine.\nWith it, the disk is unreadable until a passphrase is given at boot. It protects you when the machine is off, not while it's on and unlocked.\nIt's usually set up when installing. Try: lsblk -o NAME,TYPE,FSTYPE and look for crypto_LUKS"
+  },
+  "attacks": {
+   "title": "Noticing attempts against your machine",
+   "text": "Anything reachable from a network gets tried. On the internet, automated guessing against SSH starts within minutes. Most of it is noise, and a good setup shrugs it off.\nWhat matters is whether a try can succeed. Keys instead of passwords mean guessing can't work. A firewall means there's less to try.\nA failed login in the log tells you someone tried. A login that worked after many failures is the one to take seriously.\nBlocking addresses automatically helps with noise, but it can lock you out, and addresses can be forged. So fix the weakness first.\nTry: journalctl -u sshd --since -7d -g Failed, then last -a"
   }
  }
 }

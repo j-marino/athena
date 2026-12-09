@@ -1212,6 +1212,19 @@ athena overview                     # as you: now includes that data
 
 **Risks.** Running as root is the riskiest thing in this plan. A bug in the collector matters more than anywhere else, so keep it small, stdlib only, and without importing Rich, Textual or any tool. Reading other users' `authorized_keys` as root is where symlink tricks matter most.
 
+### 4.15 Warnings and defence
+
+**Owner's clarification on Wi-Fi:** a secure network is fine, so no warning at all. Warnings are for public ones. Athena can't tell who runs a network, so "public" here means open or badly encrypted. A password-protected cafe network gets no warning, a known limit.
+
+**Built:** `athena overview activity` and `athena overview watch` (foreground, every 30 seconds, nothing kept). Failed SSH logins and sudo attempts, logins that worked after failures, and port scans if the firewall logs them.
+
+**Defence stays advice.** Athena never blocks an address or changes a rule. A wrong block can lock you out, and addresses in logs can be forged, which would let someone make Athena block whoever they like. It suggests fixing the weakness first, then fail2ban.
+
+**Later:**
+- Warnings without keeping a terminal open: the opt-in passive line from 4.10.4, or a desktop notification, using the login start from 4.9. A resident listener is the case 1.4 sends to Rust.
+- What changed since last time, like a new SSH key, a new account or a new listening port. It needs a stored baseline, opt-in.
+- `last` and successful logins beyond SSH.
+
 ---
 
 ## 5. Phased migration

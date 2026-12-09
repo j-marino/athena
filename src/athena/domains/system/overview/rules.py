@@ -11,9 +11,11 @@ from datetime import datetime
 
 from athena import contract
 from athena.contract import Action, Check, Evidence, Finding, Report
+from athena.domains.system.overview import activity as attempts
 
 DOMAIN = "system"
 SECTIONS = {
+    "activity": "Attempts against this machine",
     "ssh": "SSH",
     "accounts": "Accounts and permissions",
     "network": "Network",
@@ -147,9 +149,22 @@ def _has_vpn(snapshot: dict) -> bool:
     return False
 
 
-def _on_untrusted_network(snapshot: dict) -> bool:
+def _wifi_is_exposed(security: str) -> bool:
+    """No encryption, or encryption that's broken. Anything else is fine, wherever it is."""
+    return (
+        not security
+        or security == "--"
+        or "WEP" in security
+        or (("WPA1" in security or security == "WPA") and "WPA2" not in security)
+    )
+
+
+def _on_public_network(snapshot: dict) -> bool:
+    """On Wi-Fi anyone can join or listen to, unless you've said you trust it."""
     wifi = _active_wifi(snapshot)
-    return bool(wifi) and wifi["name"] not in snapshot.get("trusted_networks", [])
+    if not wifi or wifi["name"] in snapshot.get("trusted_networks", []):
+        return False
+    return _wifi_is_exposed(wifi["security"])
 
 
 # ---- SSH
@@ -180,7 +195,7 @@ def ssh(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     else:
         reachable = firewall == "off" or "ssh" in services
         password = (settings.get("passwordauthentication") or [""])[0]
-        risky = reachable and password == "yes" and _on_untrusted_network(snapshot)
+        risky = reachable and password == "yes" and _on_public_network(snapshot)
         severity = "high" if risky else ("medium" if reachable else "low")
         stop = Action(
             "stop",
@@ -197,8 +212,8 @@ def ssh(snapshot: dict) -> tuple[list[Finding], list[Check]]:
         )
         if risky:
             detail = (
-                "It accepts passwords, the firewall lets it through, and you're on a network you "
-                "haven't marked as trusted, so anyone on this network can try passwords. "
+                "It accepts passwords, the firewall lets it through, and you're on public Wi-Fi, "
+                "so anyone nearby can try passwords. "
             )
         findings.append(
             _finding(
@@ -502,7 +517,7 @@ def network(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     else:
         name, security = wifi["name"], wifi["security"]
         known = name in trusted
-        protection = security or "none reported"
+        exposed = _wifi_is_exposed(security)
         findings.append(
             _finding(
                 "net.current",
@@ -511,23 +526,55 @@ def network(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 "certain",
                 "Read from NetworkManager, without scanning.",
                 f"On Wi-Fi: {name}",
-                f"Security: {protection}. Gateway: {gateway or 'none'}. "
-                f"{'You trust this network.' if known else 'You have not marked it as trusted.'} "
-                "Athena can't prove a network is safe. It can only point out reasons for care.",
+                f"Security: {security or 'none'}. Gateway: {gateway or 'none'}."
+                + (
+                    " It's protected, so there's nothing to worry about here."
+                    if not exposed
+                    else ""
+                ),
                 external=True,
             )
         )
-        if not security or security == "--":
+        if exposed and known:
             findings.append(
                 _finding(
-                    "net.wifi.open",
+                    "net.wifi.trusted_open",
                     "wifi:security",
-                    "high",
+                    "low",
                     "certain",
-                    "NetworkManager reports no encryption.",
-                    "This Wi-Fi has no encryption",
-                    "Anyone nearby can read what isn't encrypted by the site or app itself. Avoid "
-                    "logging in to anything that matters, use a VPN, or disconnect.",
+                    "NetworkManager reports the encryption, and you've said you trust it.",
+                    "This Wi-Fi isn't protected, but you've said you trust it",
+                    "Anyone nearby can still listen in. Protecting it with WPA2 or WPA3 would fix "
+                    "that, if it's your own.",
+                )
+            )
+        elif exposed:
+            vpn = _has_vpn(snapshot)
+            weak = bool(security) and security != "--"
+            kind = f"uses old encryption ({security})" if weak else "has no encryption"
+            names = _firewall(snapshot)[1]
+            allowed = [service for service in names if service not in ("dhcpv6-client", "mdns")]
+            advice = (
+                "Your VPN protects your traffic from them."
+                if vpn
+                else "Avoid logging in to anything that matters, use a VPN, or disconnect."
+            )
+            reach = (
+                f" Your firewall also lets these in from this network: {' '.join(allowed)}."
+                if allowed
+                else ""
+            )
+            findings.append(
+                _finding(
+                    "net.wifi.open" if not weak else "net.wifi.weak",
+                    "wifi:security",
+                    "medium" if vpn or weak else "high",
+                    "certain",
+                    "NetworkManager reports the encryption in use.",
+                    f"This Wi-Fi {kind}",
+                    f"Anyone nearby can read what isn't encrypted by the site or app itself. "
+                    f"{advice}{reach} If you trust this network, say so with: "
+                    "athena overview trust add NAME",
                     Action(
                         "disconnect",
                         "To disconnect",
@@ -536,36 +583,6 @@ def network(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                     )
                     if _SAFE_NAME.fullmatch(name)
                     else Action("list", "See your connections", ("nmcli", "connection", "show")),
-                )
-            )
-        elif "WEP" in security or (
-            ("WPA1" in security or security == "WPA") and "WPA2" not in security
-        ):
-            findings.append(
-                _finding(
-                    "net.wifi.weak",
-                    "wifi:security",
-                    "medium",
-                    "certain",
-                    "NetworkManager reports the encryption in use.",
-                    f"This Wi-Fi uses old encryption: {security}",
-                    "It can be broken, so treat this network as if it were open.",
-                )
-            )
-        if not known:
-            vpn = _has_vpn(snapshot)
-            findings.append(
-                _finding(
-                    "net.wifi.unknown",
-                    "wifi:trust",
-                    "low" if not vpn else "info",
-                    "possible",
-                    "Whether you trust it is only known if you say so.",
-                    "This network isn't on your trusted list",
-                    "That's not a problem in itself. On a network you don't control, whoever runs "
-                    "it can see where you connect."
-                    + (" Your VPN helps with that." if vpn else " A VPN helps with that.")
-                    + " If you trust it, add it with: athena overview trust add NAME",
                 )
             )
     if len(routes) > 1:
@@ -1190,6 +1207,7 @@ def _memory(snapshot: dict, total: int, available: int) -> list[Finding]:
 
 
 CHECKERS = {
+    "activity": attempts.findings,
     "ssh": ssh,
     "accounts": accounts,
     "network": network,
@@ -1238,6 +1256,7 @@ def report(snapshot: dict, sections: tuple[str, ...] = (), version: str = "") ->
 def section_of(rule: str) -> str:
     prefix = rule.split(".", 1)[0]
     return {
+        "activity": "activity",
         "ssh": "ssh",
         "accounts": "accounts",
         "net": "network",

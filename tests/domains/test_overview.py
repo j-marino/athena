@@ -60,6 +60,7 @@ def snapshot(**stdout):
         failed_system="[]",
         failed_user="[]",
         memory_by_program="1048576 firefox\n1048576 firefox\n524288 code\n",
+        firewall_log="off\n",
     )
     base.update(stdout)
     return {
@@ -143,9 +144,11 @@ def test_collected_data_answers_who_can_get_in():
     assert "from today" in rule["ssh.root_login"].confidence_basis
 
 
-def test_passwords_on_a_network_you_do_not_trust_is_the_serious_combination():
-    assert by_rule(with_root())["ssh.reachable"].severity == "high"
+def test_passwords_on_public_wifi_is_the_serious_combination():
+    assert by_rule(with_root())["ssh.reachable"].severity == "medium", "Home Wi-Fi with a password"
     snap = with_root()
+    snap["sources"]["wifi"]["stdout"] = "*:\n"
+    assert by_rule(snap)["ssh.reachable"].severity == "high"
     snap["trusted_networks"] = ["Home:Net"]
     assert by_rule(snap)["ssh.reachable"].severity == "medium"
 
@@ -199,11 +202,23 @@ def test_good_wifi_is_not_warned_about(security):
     assert "net.wifi.open" not in rule and "net.wifi.weak" not in rule
 
 
-def test_trusting_a_network_only_removes_that_note():
-    snap = snapshot()
-    assert "net.wifi.unknown" in by_rule(snap)
+def test_a_protected_network_gets_no_warning_at_all():
+    """Being on someone's password-protected Wi-Fi is fine. Only open networks are warned about."""
+    network = found(snapshot(wifi="*:WPA2\n"), ("network",))
+    assert [f.rule for f in network.findings] == ["net.current"]
+    assert network.findings[0].severity == "info"
+
+
+def test_trusting_an_open_network_softens_the_warning():
+    snap = snapshot(wifi="*:\n")
     snap["trusted_networks"] = ["Home:Net"]
-    assert "net.wifi.unknown" not in by_rule(snap)
+    rule = by_rule(snap)
+    assert "net.wifi.open" not in rule and rule["net.wifi.trusted_open"].severity == "low"
+
+
+def test_open_wifi_names_what_your_firewall_lets_in():
+    detail = by_rule(snapshot(wifi="*:\n"))["net.wifi.open"].detail
+    assert "lets these in from this network: ssh" in detail
 
 
 def test_a_strange_network_name_never_reaches_a_command():
@@ -220,9 +235,111 @@ def test_safe_network_names_can_be_disconnected_by_you():
     assert action.argv == ("nmcli", "connection", "down", "Cafe") and not action.safe_to_run
 
 
-def test_a_vpn_softens_the_untrusted_note():
+def test_a_vpn_softens_the_open_wifi_warning():
     connections = "Cafe:802-11-wireless:w:activated\nwork:vpn:tun0:activated\n"
-    assert by_rule(snapshot(connections=connections))["net.wifi.unknown"].severity == "info"
+    finding = by_rule(snapshot(connections=connections, wifi="*:\n"))["net.wifi.open"]
+    assert finding.severity == "medium" and "VPN" in finding.detail
+
+
+def attempt_lines(count, address="8.8.8.8"):
+    return "".join(
+        f"Failed password for invalid user admin from {address} port 1 ssh2\n" for _ in range(count)
+    )
+
+
+def test_a_few_failures_on_the_home_network_are_a_small_note():
+    finding = by_rule(snapshot(log_ssh=attempt_lines(2, "192.168.1.5")))["activity.ssh_failed"]
+    assert finding.severity == "low" and "admin" in finding.detail
+
+
+def test_outside_or_repeated_guessing_needs_attention():
+    assert by_rule(snapshot(log_ssh=attempt_lines(1)))["activity.ssh_failed"].severity == "medium"
+    many = attempt_lines(25, "192.168.1.5")
+    assert by_rule(snapshot(log_ssh=many))["activity.ssh_failed"].severity == "medium"
+    assert by_rule(snapshot(log_ssh=attempt_lines(300)))["activity.ssh_failed"].severity == "high"
+
+
+def test_a_login_after_failures_from_that_address_is_serious():
+    log = attempt_lines(3) + "Accepted password for sam from 8.8.8.8 port 1 ssh2\n"
+    assert by_rule(snapshot(log_ssh=log))["activity.ssh_broke_in"].severity == "high"
+
+
+def test_an_outside_password_login_is_flagged_but_a_key_from_home_is_not():
+    log = "Accepted password for sam from 8.8.8.8 port 1 ssh2\n"
+    assert "activity.ssh_outside_password" in by_rule(snapshot(log_ssh=log))
+    home = "Accepted publickey for sam from 192.168.1.5 port 1 ssh2\n"
+    rule = by_rule(snapshot(log_ssh=home))
+    assert "activity.ssh_outside_password" not in rule and "activity.ssh_broke_in" not in rule
+
+
+def test_defence_is_only_ever_offered_never_done():
+    [install] = by_rule(snapshot(log_ssh=attempt_lines(1)))["activity.ssh_failed"].actions
+    assert not install.safe_to_run and install.needs_root and install.undo
+    assert (
+        "doesn't block anything by itself"
+        in by_rule(snapshot(log_ssh=attempt_lines(1)))["activity.ssh_failed"].detail
+    )
+
+
+def test_failed_sudo_is_noticed():
+    assert (
+        by_rule(snapshot(log_sudo="sam : 3 incorrect password attempts\n"))[
+            "activity.sudo_failed"
+        ].severity
+        == "low"
+    )
+    refused = "mal : user NOT in sudoers ; COMMAND=/bin/sh\n"
+    assert by_rule(snapshot(log_sudo=refused))["activity.sudo_failed"].severity == "medium"
+
+
+def test_quiet_logs_are_only_called_quiet_if_they_could_be_read():
+    assert "activity.quiet" in by_rule(snapshot())
+    report = found(snapshot(group="wheel:x:10:other\n"), ("activity",))
+    assert report.findings == ()
+    assert {c.id: c.reason for c in report.checks} == {"activity.logs": "cannot_read_logs"}
+
+
+def test_blocked_traffic_is_only_known_if_the_firewall_logs_it():
+    report = found(snapshot(), ("activity",))
+    assert {c.id: c.reason for c in report.checks}["activity.firewall_blocks"] == (
+        "firewall_not_logging"
+    )
+
+
+def test_many_ports_from_one_address_looks_like_a_scan():
+    log = "".join(f"filter_IN_REJECT: IN=w SRC=8.8.8.8 DST=1 DPT={p}\n" for p in range(20, 40))
+    finding = by_rule(snapshot(firewall_log="unicast\n", log_firewall=log))["activity.port_scan"]
+    assert finding.severity == "medium" and "8.8.8.8" in finding.detail
+    few = "filter_IN_REJECT: IN=w SRC=8.8.8.8 DST=1 DPT=22\n"
+    assert "activity.port_scan" not in by_rule(snapshot(firewall_log="unicast\n", log_firewall=few))
+
+
+def test_hostile_text_in_a_log_never_reaches_a_command():
+    log = "Failed password for $(reboot) from 8.8.8.8 port 1 ssh2\n"
+    finding = by_rule(snapshot(log_ssh=log))["activity.ssh_failed"]
+    assert all("reboot" not in " ".join(action.argv) for action in finding.actions)
+    assert finding.contains_external_text
+
+
+def test_watching_reports_only_what_is_new_since_it_started():
+    from athena.domains.system.overview import watch
+
+    states = [
+        snapshot(log_ssh=attempt_lines(2)),
+        snapshot(log_ssh=attempt_lines(2)),
+        snapshot(log_ssh=attempt_lines(5)),
+        snapshot(log_ssh=attempt_lines(5), wifi="*:\n"),
+    ]
+    reads = iter(states)
+    seen = watch.watch(lambda _seconds: None, lambda: next(reads))
+    assert next(seen) == []
+    assert [f.rule for f in next(seen)] == ["activity.ssh_failed"]
+    assert "net.wifi.open" in [f.rule for f in next(seen)]
+
+
+def test_watching_never_changes_anything():
+    source = (Path(rules.__file__).parent / "watch.py").read_text()
+    assert "subprocess" not in source and "Action(" not in source
 
 
 def test_only_ports_beyond_this_machine_count():
@@ -335,6 +452,7 @@ def test_failed_services_are_listed_but_a_strange_name_gets_no_command():
 
 @pytest.mark.parametrize("name", sorted(collect.COMMANDS))
 def test_any_one_source_failing_never_crashes_or_invents_a_result(name):
+    assert rules.CHECKERS
     for reason in ("missing_program", "timeout", "failed"):
         report = found(fail(snapshot(), name, reason))
         assert report.findings
