@@ -99,3 +99,8 @@ expect_says = "any length"
 [explain]
 what_changed = "dates.txt has the five real dates. The pattern checks each part's shape and range, and that nothing is stuck to either end."
 bites = "A pattern checks shape, not the calendar. This one accepts 2026-02-31, which never happens. If that matters, check with date -d or a real date library."
+links = [
+  { title = "grep manual page", url = "https://man7.org/linux/man-pages/man1/grep.1.html" },
+  { title = "Regular-Expressions.info: repetition", url = "https://www.regular-expressions.info/repeat.html" },
+  { title = "Regular-Expressions.info: alternation", url = "https://www.regular-expressions.info/alternation.html" },
+]

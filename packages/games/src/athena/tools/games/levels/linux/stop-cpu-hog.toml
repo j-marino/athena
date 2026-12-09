@@ -98,3 +98,8 @@ expect_says = "log-shipper is stopped"
 [explain]
 what_changed = "report-builder is gone, so the CPU is free again. The other two are still running and never noticed."
 bites = "kill asks a program to stop, and a stuck one can ignore that. Then kill -9 forces it, with no chance to save anything. And anything run by a service manager may simply start again, so use systemctl stop for those."
+links = [
+  { title = "ps manual page", url = "https://man7.org/linux/man-pages/man1/ps.1.html" },
+  { title = "kill manual page", url = "https://man7.org/linux/man-pages/man1/kill.1.html" },
+  { title = "signal: what each signal means", url = "https://man7.org/linux/man-pages/man7/signal.7.html" },
+]

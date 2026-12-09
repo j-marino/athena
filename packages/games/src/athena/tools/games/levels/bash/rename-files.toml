@@ -169,3 +169,7 @@ expect_says = "folder the script was run from"
 [explain]
 what_changed = "A loop renames each photo in turn, changing only the last four characters of its name."
 bites = "mv replaces an existing file without asking, so a.JPG overwrites any a.jpg already there. mv -n won't overwrite. Try a rename with echo in front of mv first."
+links = [
+  { title = "BashFAQ: renaming many files", url = "https://mywiki.wooledge.org/BashFAQ/030" },
+  { title = "BashFAQ: parameter expansion", url = "https://mywiki.wooledge.org/BashFAQ/073" },
+]

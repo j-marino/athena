@@ -70,8 +70,8 @@ why = "Leave the logs out with --exclude, then name one path to extract."
 run = ["tar -czf app.tar.gz --exclude='*.log' app", "tar -tzf app.tar.gz", "mkdir restore", "tar -xzf app.tar.gz -C restore app/conf/site.ini"]
 
 [[solutions]]
-why = "Let find choose the files and give tar the list. -T - reads that list from the pipe."
-run = ["find app -type f ! -name '*.log' | tar -czf app.tar.gz -T -", "mkdir restore", "tar -xzf app.tar.gz -C restore app/conf/site.ini"]
+why = "Let find choose the files and give tar the list. -T - reads that list from the pipe, and --null says each name ends with a zero byte, which is safe for any name."
+run = ["find app -type f ! -name '*.log' -print0 | tar -czf app.tar.gz --null -T -", "mkdir restore", "tar -xzf app.tar.gz -C restore app/conf/site.ini"]
 
 [[not_solutions]]
 why = "--exclude has no effect after the folder name."
@@ -91,3 +91,6 @@ expect_says = "more than one file"
 [explain]
 what_changed = "app.tar.gz holds the app without its logs. restore has one file, so you know that the archive can give it back."
 bites = "Unpacking replaces files with the same name without asking. Run tar -tzf first on an archive from someone else, and use -C so it goes in a folder of its own."
+links = [
+  { title = "tar manual page", url = "https://man7.org/linux/man-pages/man1/tar.1.html" },
+]

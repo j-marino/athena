@@ -87,3 +87,7 @@ expect_says = "Only login shells"
 [explain]
 what_changed = "~/.bashrc now adds the folder to PATH, so each new bash shell can find shipit by name. The shell you're in only sees it after source ~/.bashrc."
 bites = "Folders earlier in PATH win, so a program in yours can hide a system one with the same name. Never put . or a folder others can write to at the front."
+links = [
+  { title = "bash manual page: see INVOCATION, for which files are read", url = "https://man7.org/linux/man-pages/man1/bash.1.html" },
+  { title = "Greg's wiki: dot files", url = "https://mywiki.wooledge.org/DotFiles" },
+]

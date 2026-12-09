@@ -3,6 +3,7 @@
 import json
 import os
 import pty
+import pwd
 import select
 import subprocess
 import sys
@@ -35,6 +36,16 @@ git config --global user.name
     output = inside(tmp_path, script).output
     assert "found-" not in output and "connected" not in output
     assert "HOME=/lab" in output and "Sam Learner" in output
+
+
+def test_setup_and_solutions_see_one_plain_user_and_not_yours(tmp_path):
+    # A setup script that asks who it is, as ssh-keygen does for a key's comment, must not learn
+    # your real username, and must not see the other accounts on this system.
+    real = pwd.getpwuid(os.getuid()).pw_name
+    output = inside(tmp_path, "id -un; cat /etc/passwd /etc/group").output
+    assert output.split()[0] == "learner"
+    assert real == "learner" or real not in output
+    assert "root:" not in output
 
 
 def test_nothing_outside_the_level_can_be_written(tmp_path):

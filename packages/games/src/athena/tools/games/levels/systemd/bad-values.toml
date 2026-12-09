@@ -40,20 +40,25 @@ Enviroment=REPORT_DIR=/lab/report/out
 """
 
 [[checks]]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/report/report.service"]
-output = ""
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/report/report.service)" ]
+'''
 
 [[checks]]
 type = "script"
 script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
 f=/lab/report/report.service
-n() { sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$f"; }
-v() { n | grep "^$1=" | tail -1 | cut -d= -f2- | tr -d '"'; }
-[ "$(v Type)" = oneshot ] || exit 1
-span=$(systemd-analyze timespan "$(v TimeoutStartSec)" 2>/dev/null | awk '/Human:/ {print $2}')
+[ "$(v $f Service Type)" = oneshot ] || exit 1
+span=$(systemd-analyze timespan "$(v $f Service TimeoutStartSec)" 2>/dev/null | awk '/Human:/ {print $2}')
 [ "$span" = 10min ] || exit 1
-n | grep -Eq '^Environment=.*REPORT_DIR=/lab/report/out/?("|[[:space:]]|$)'
+vals $f Service Environment | grep -Eq '(^|[[:space:]"])REPORT_DIR=/lab/report/out/?("|[[:space:]]|$)'
 '''
 
 [[feedback]]
@@ -69,9 +74,13 @@ t=$(sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$f" | grep '^Tim
 [[feedback]]
 says = "verify is quiet now, but a setting is missing or doesn't match its comment. Deleting a line stops the complaint and brings back the default, which isn't what was wanted."
 [feedback.when]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/report/report.service"]
-output = ""
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/report/report.service)" ]
+'''
 
 [[feedback]]
 says = "Better, but verify still has something to say. It exits with 0 even when it complains, so go by what it prints, not its exit code."
@@ -128,4 +137,8 @@ expect_says = "means seconds"
 
 [explain]
 what_changed = "All three settings can now be read by systemd, so they would take effect. Before, each was skipped and the default was used in its place."
-bites = "verify exits with 0 after these complaints, so a script that only tests its exit code misses them. Look at what it prints."
+bites = "verify exits with 0 after these complaints, so a script that only tests its exit code misses them. Look at what it prints. The exact words of its messages change between systemd versions, so read them rather than matching them in a script."
+links = [
+  { title = "systemd.service manual page", url = "https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html" },
+  { title = "systemd-analyze manual page: see verify", url = "https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html" },
+]

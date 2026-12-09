@@ -35,7 +35,7 @@ Find us or call us
 [[feedback]]
 when = { type = "file.exists", path = "text.txt" }
 unless = { type = "file.contains", path = "text.txt", text = "Monday" }
-says = "The words went too. * takes as much as it can, so <.*> runs from the first < on a line to the last >. Ask for characters that aren't > instead."
+says = "The words went too. * takes as much as it can, so <.*> runs from the first < on a line to the last >. .*? doesn't help in sed: other languages read it as 'as little as it can', but sed and grep don't, and it's just as greedy. Ask for characters that aren't > instead."
 
 [[feedback]]
 when = { type = "file.contains", path = "text.txt", text = "<" }
@@ -62,6 +62,11 @@ run = ["sed 's/<.*>//g' page.html > text.txt"]
 expect_says = "takes as much as it can"
 
 [[not_solutions]]
+why = "sed has no lazy .*?, which Perl and Python have. Here it's as greedy as .*."
+run = ["sed -E 's/<.*?>//g' page.html > text.txt"]
+expect_says = "doesn't help in sed"
+
+[[not_solutions]]
 why = "Without g, it only removes the first tag on each line."
 run = ["sed 's/<[^>]*>//' page.html > text.txt"]
 expect_says = "Without g"
@@ -69,3 +74,7 @@ expect_says = "Without g"
 [explain]
 what_changed = "text.txt has the words of the page with no tags. page.html is the same as before."
 bites = "This only suits simple pages. A pattern can't really read HTML: tags split over lines, comments, or text like a < b > c all come out wrong. For real pages, use an HTML parser."
+links = [
+  { title = "sed manual page", url = "https://man7.org/linux/man-pages/man1/sed.1.html" },
+  { title = "Regular-Expressions.info: greedy and lazy repetition", url = "https://www.regular-expressions.info/repeat.html" },
+]

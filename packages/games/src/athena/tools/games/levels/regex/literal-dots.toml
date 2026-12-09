@@ -1,0 +1,88 @@
+format = 1
+id = "regex/literal-dots"
+revision = 1
+title = "Search for an address, dots and all"
+order = 45
+chapter = "grep"
+needs = ["grep"]
+teaches = ["grep -F", "escaping .", "grep -w"]
+goal = "lines.txt holds only the lines of firewall.log that mention the address 10.0.0.1 itself, in their original order."
+brief = """
+Someone asks what the firewall did with traffic for 10.0.0.1. firewall.log mentions plenty of addresses that
+start or end the same way, like 10.0.0.12 and 110.0.0.1. In a pattern, a dot isn't a dot: it matches any one
+character. Save the lines about 10.0.0.1 itself to lines.txt.
+"""
+
+[[setup.files]]
+path = "firewall.log"
+text = """
+09:00:01 allow 10.0.0.1 to 10.0.0.50 port 443
+09:00:02 allow 10.0.0.12 to 10.0.0.50 port 443
+09:00:03 deny 110.0.0.1 to 10.0.0.50 port 22
+09:00:04 deny 10.0.0.10 to 10.0.0.50 port 22
+09:00:05 allow 10.0.0.50 to 10.0.0.1:8080
+09:00:06 note host 10a0b0c1 renamed
+09:00:07 deny 10.0.0.1 to 10.0.0.50 port 23
+09:00:08 note rule 10.0.0.100/32 added
+09:00:09 deny 10.200.0.1 to 10.0.0.50 port 22
+"""
+
+[[checks]]
+type = "file.equals"
+path = "lines.txt"
+text = """
+09:00:01 allow 10.0.0.1 to 10.0.0.50 port 443
+09:00:05 allow 10.0.0.50 to 10.0.0.1:8080
+09:00:07 deny 10.0.0.1 to 10.0.0.50 port 23
+"""
+
+[[feedback]]
+when = { type = "file.contains", path = "lines.txt", text = "10a0b0c1" }
+says = "lines.txt has 10a0b0c1 in it. An unescaped dot matches any character, so 10.0.0.1 also matches that. Use grep -F, which treats the pattern as plain text, or write each dot as \\."
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "file.contains", path = "lines.txt", text = "10.0.0.12" }, { type = "file.contains", path = "lines.txt", text = "110.0.0.1" }, { type = "file.contains", path = "lines.txt", text = "10.0.0.10 " }] }
+says = "lines.txt has longer addresses, like 10.0.0.12 or 110.0.0.1, which contain 10.0.0.1. The address must not have a digit stuck to either end. grep -w asks for that."
+
+[[feedback]]
+when = { type = "file.exists", path = "lines.txt" }
+unless = { type = "file.contains", path = "lines.txt", text = "10.0.0.1:8080" }
+says = "The line ending in 10.0.0.1:8080 is missing. A colon isn't part of a word, so -w allows it. Your pattern was stricter than that."
+
+[hints]
+steps = [
+  "There are two problems. A dot in a pattern means any character. And the address appears inside longer addresses too.",
+  "grep -F searches for plain text, with no special characters. grep -w only matches where the text isn't joined to other letters or digits. You can use both together.",
+  "grep -wF 10.0.0.1 firewall.log > lines.txt",
+]
+
+[[solutions]]
+why = "Plain text, as a whole word."
+run = ["grep -wF 10.0.0.1 firewall.log > lines.txt"]
+
+[[solutions]]
+why = "Escape each dot so it's a real dot, and use -w for the edges."
+run = ["grep -w '10\\.0\\.0\\.1' firewall.log > lines.txt"]
+
+[[not_solutions]]
+why = "Every dot matches any character, and longer addresses match too."
+run = ["grep 10.0.0.1 firewall.log > lines.txt"]
+expect_says = "10a0b0c1"
+
+[[not_solutions]]
+why = "-w fixes the edges, but the dots still match anything."
+run = ["grep -w 10.0.0.1 firewall.log > lines.txt"]
+expect_says = "10a0b0c1"
+
+[[not_solutions]]
+why = "-F fixes the dots, but longer addresses still contain it."
+run = ["grep -F 10.0.0.1 firewall.log > lines.txt"]
+expect_says = "longer addresses"
+
+[explain]
+what_changed = "lines.txt has the three lines about 10.0.0.1 itself. firewall.log is the same as before."
+bites = "To -w, a dot is an edge, so grep -wF 10.0.0.1 would still match inside 10.0.0.1.5 if a log had one. Know what your data can hold. Many characters are special in patterns: . * [ ] ^ $ and \\, and with -E also + ? ( ) { } and |."
+links = [
+  { title = "grep manual page", url = "https://man7.org/linux/man-pages/man1/grep.1.html" },
+  { title = "Regular-Expressions.info: special characters", url = "https://www.regular-expressions.info/characters.html" },
+]

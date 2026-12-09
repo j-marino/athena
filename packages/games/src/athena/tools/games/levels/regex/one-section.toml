@@ -104,3 +104,7 @@ expect_says = "read_timeout changed"
 [explain]
 what_changed = "One line in app.ini changed. The other timeouts, including read_timeout, are as they were."
 bites = "sed -i overwrites the file with no undo. Run it without -i first, to see what it would do, or use -i.bak to keep a copy. On macOS and BSD, -i works differently."
+links = [
+  { title = "sed manual page", url = "https://man7.org/linux/man-pages/man1/sed.1.html" },
+  { title = "Grymoire: sed, including ranges", url = "https://www.grymoire.com/Unix/Sed.html" },
+]

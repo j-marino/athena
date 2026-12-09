@@ -1,0 +1,68 @@
+format = 1
+id = "security/expiry-dates"
+revision = 1
+title = "Find the certificate that runs out first"
+order = 55
+chapter = "certificates"
+needs = ["openssl", "shuf"]
+teaches = ["openssl x509 -enddate", "openssl x509 -checkend"]
+goal = "Say which certificate in certs runs out first, with its file name: game answer cert-N.pem"
+brief = """
+An outage last year was caused by a certificate nobody renewed, and you've been asked to check the four on
+this server. Each one is only valid until the date in its notAfter field. The newest one isn't
+necessarily the one that lasts longest: some are made to last a few weeks. The files are in the folder certs.
+"""
+wrong_answer = "That isn't the one that runs out first. Compare the notAfter dates, the end of each certificate's life, not notBefore, when it was made. Answer with the file name, like cert-2.pem."
+
+[setup]
+cwd = "certs"
+script = '''
+mkdir certs
+make_cert() {
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout /dev/null \
+    -days "$2" -subj "/CN=$3" -addext "subjectAltName=DNS:$3" -out "$1" 2> /dev/null
+}
+set -- $(printf '1\n2\n3\n4\n' | shuf)
+# Made last, but short-lived, like the certificates some services hand out for a few weeks.
+make_cert "certs/cert-$1.pem" 45 shop.example
+make_cert "certs/cert-$2.pem" 400 pay.shop.example
+make_cert "certs/cert-$3.pem" 800 api.shop.example
+make_cert "certs/cert-$4.pem" 3650 internal.shop.example
+echo "cert-$1.pem" > "$ATHENA_SECRET/answer"
+'''
+
+[[checks]]
+type = "answer"
+
+[[feedback]]
+says = "Give the file name, like cert-2.pem, and not the site name or the date."
+when = { type = "answer.matches", pattern = ".*(shop\\.example|[0-9]{4}).*" }
+
+[hints]
+steps = [
+  "Each certificate holds two dates: notBefore, when it starts to be valid, and notAfter, when it stops. Only the second matters here.",
+  "openssl x509 -in FILE -noout -enddate prints notAfter. -checkend SECONDS says whether it will have run out that many seconds from now, and its exit status says the same.",
+  "for f in cert-*.pem; do echo \"$f $(openssl x509 -in \"$f\" -noout -enddate)\"; done, then game answer with the earliest date's file.",
+]
+
+[[solutions]]
+why = "Print each end date next to its file, and read off the earliest."
+run = [
+  '''for f in cert-*.pem; do echo "$f $(openssl x509 -in "$f" -noout -enddate)"; done''',
+  '''game answer "$(for f in cert-*.pem; do openssl x509 -in "$f" -noout -checkend 7776000 > /dev/null || echo "$f"; done)"''',
+]
+
+[[solutions]]
+why = "Turn each date into seconds with date, so sort can compare them."
+run = ['''game answer "$(for f in cert-*.pem; do end=$(openssl x509 -in "$f" -noout -enddate | cut -d = -f 2); echo "$(date -d "$end" +%s) $f"; done | sort -n | head -n 1 | cut -d ' ' -f 2)"''']
+
+[[not_solutions]]
+why = "After sort -n, the last line is the certificate that lasts longest, not the one that runs out first."
+run = ['''game answer "$(for f in cert-*.pem; do end=$(openssl x509 -in "$f" -noout -enddate | cut -d = -f 2); echo "$(date -d "$end" +%s) $f"; done | sort -n | tail -n 1 | cut -d ' ' -f 2)"''']
+
+[explain]
+what_changed = "Nothing changed. You read each certificate's notAfter date and found the one that needs renewing soonest."
+bites = "A dates check only covers the certificates you know about. Put openssl x509 -checkend in a scheduled job, or use your monitoring, so that nobody has to remember. And sorting dates as text goes wrong, because Apr comes before Jan."
+links = [
+  { title = "openssl-x509 manual: see -enddate and -checkend", url = "https://docs.openssl.org/3.0/man1/openssl-x509/" },
+]

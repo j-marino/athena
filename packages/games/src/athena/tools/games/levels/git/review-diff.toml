@@ -1,6 +1,6 @@
 format = 1
 id = "git/review-diff"
-revision = 1
+revision = 2
 title = "See only what your branch changed"
 order = 165
 chapter = "search"
@@ -24,21 +24,23 @@ echo 'The Corner Shop' > name.txt
 git add name.txt
 git commit -qm 'Add shop name'
 git switch -qc feature/gifts
-# Random, so the number has to be found.
+# Random, so the number has to be found. The last commit changes two files, so counting commits
+# gives one less than counting files. main gets 7 to 9 new files, so no wrong count can match.
 mine=$((RANDOM % 4 + 2))
 for n in $(seq 1 "$mine"); do
   echo "Gift $n" > "gift$n.txt"
+  [ "$n" = "$mine" ] && echo "gifts: $mine" > gift-list.txt
   git add .
   git commit -qm "Add gift $n"
 done
 git switch -q main
-for n in $(seq 1 $((RANDOM % 4 + 2))); do
+for n in $(seq 1 $((RANDOM % 3 + 7))); do
   echo "News $n" > "news$n.txt"
   git add .
   git commit -qm "Add news $n"
 done
 git switch -q feature/gifts
-echo "$mine" > "$ATHENA_SECRET/answer"
+echo "$((mine + 1))" > "$ATHENA_SECRET/answer"
 """
 
 [[checks]]
@@ -64,8 +66,8 @@ why = "This compares the two tips, so main's new files are counted too."
 run = ['''game answer "$(git diff --name-only main | wc -l)"''']
 
 [[not_solutions]]
-why = "This counts commits, not files. They only happen to match if each commit changes one file."
-run = ['''game answer "$(git rev-list --count main)"''']
+why = "This counts your branch's commits, not its files. One commit changed two files."
+run = ['''game answer "$(git rev-list --count main..feature/gifts)"''']
 
 [explain]
 what_changed = "Nothing changed. You compared your branch with where it began, which is what most pull request pages show."

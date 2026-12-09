@@ -47,16 +47,16 @@ no such folder: /mnt/share
 
 [[feedback]]
 when = { type = "file.contains", path = "errors.txt", text = "checked" }
-says = "errors.txt has report lines in it. > or 1> is normal output, and 2> is errors. Check which file each one points at."
+says = "errors.txt has report lines in it. > (the same as 1>) saves normal output, and 2> saves errors. Check which file each one points at."
 
 [[feedback]]
 when = { type = "file.contains", path = "report.txt", text = "cannot" }
-says = "report.txt has error messages in it. 2>&1 joins errors onto normal output, which is the opposite of what you need here."
+says = "report.txt has error messages in it. 2>&1 sends errors to the same place as normal output, which is the opposite of what you need here."
 
 [[feedback]]
 when = { type = "file.exists", path = "report.txt" }
 unless = { type = "file.exists", path = "errors.txt" }
-says = "report.txt looks at the normal output. The errors still went to your screen, so they need a file of their own."
+says = "report.txt has the normal output, which is right. The errors still went to your screen, so they need a file of their own too."
 
 [hints]
 steps = [
@@ -72,7 +72,7 @@ run = ["./audit.sh > report.txt 2> errors.txt"]
 [[not_solutions]]
 why = "2>&1 joins the channels, which is the opposite of splitting them."
 run = ["./audit.sh > report.txt 2>&1"]
-expect_says = "2>&1 joins"
+expect_says = "2>&1 sends errors"
 
 [[not_solutions]]
 why = "These point the wrong way round."
@@ -86,4 +86,8 @@ expect_says = "need a file of their own"
 
 [explain]
 what_changed = "The report and the errors are in separate files, and your screen stayed quiet."
-bites = "A program decides for itself which channel to use, and some write ordinary messages to stderr. And > empties its file before the program starts, so use >> if you want to add to one."
+bites = "A program decides for itself which channel to use, and some write ordinary messages to stderr. And > empties its file before the program starts, so use >> if you want to add to one. Order matters too: 2>&1 > file sends errors to the screen, because 2>&1 copies where output was going at that point."
+links = [
+  { title = "BashGuide: input and output", url = "https://mywiki.wooledge.org/BashGuide/InputAndOutput" },
+  { title = "BashFAQ: what 2>&1 means, and why order matters", url = "https://mywiki.wooledge.org/BashFAQ/055" },
+]

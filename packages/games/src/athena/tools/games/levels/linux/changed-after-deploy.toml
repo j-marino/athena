@@ -1,17 +1,18 @@
 format = 1
 id = "linux/changed-after-deploy"
-revision = 1
+revision = 2
 title = "Count the files changed after a deploy"
 order = 60
 chapter = "finding"
-needs = ["find", "wc"]
-teaches = ["find -newer", "find -mtime", "find -type"]
+needs = ["find", "wc", "shuf", "tr"]
+teaches = ["find -newer", "find -type", "find -print0"]
 goal = "Say how many files, not folders, under site changed after the deploy, with game answer NUMBER."
 brief = """
 The website was fine after the last deploy, five days ago, and it's broken now. Someone must have made
 changes by hand. deploy.stamp is an empty file that has the time the deploy finished. Before you read
 through anything, find out how many files under site were changed since then.
 """
+wrong_answer = "That isn't the number. Count files only, not folders, and compare each one with the time on deploy.stamp."
 
 [setup]
 script = '''
@@ -24,7 +25,7 @@ for name in pages/home pages/about pages/contact pages/blog/one pages/blog/two p
 done
 touch -d '5 days ago' deploy.stamp
 count=$((3 + RANDOM % 6))
-for file in $(find site -type f | shuf -n "$count"); do
+find site -type f -print0 | shuf -z -n "$count" | while IFS= read -r -d '' file; do
   touch -d "$((1 + RANDOM % 40)) hours ago" "$file"
 done
 echo "$count" > "$ATHENA_SECRET/answer"
@@ -36,7 +37,7 @@ type = "answer"
 [hints]
 steps = [
   "Every file records when its contents last changed, called its modification time. ls -l shows it, and find can test it across all the folders at once.",
-  "find has -newer FILE, for changed more recently than that file. -mtime -5 means changed less than 5 days ago. Folders have times too, so ask for files only.",
+  "find has -newer FILE, for changed more recently than that file. Folders have times too, so ask for files only. -mtime -5, for less than 5 days ago, would work today, but it counts back from now, so it goes wrong as the deploy gets older.",
   "find site -type f -newer deploy.stamp lists them. Add | wc -l to count them. Then: game answer followed by the number.",
 ]
 
@@ -45,8 +46,8 @@ why = "Compare with the stamp file. This stays correct however long ago the depl
 run = ["find site -type f -newer deploy.stamp", "game answer \"$(find site -type f -newer deploy.stamp | wc -l)\""]
 
 [[solutions]]
-why = "Ask for files changed in the last 5 days."
-run = ["find site -type f -mtime -5", "game answer \"$(find site -type f -mtime -5 | wc -l)\""]
+why = "Count zero bytes instead of lines, so a name with a line break in it still counts once."
+run = ["game answer \"$(find site -type f -newer deploy.stamp -print0 | tr -dc '\\0' | wc -c)\""]
 
 [[not_solutions]]
 why = "Without -type f this counts folders as well. Adding a file changes a folder's time."
@@ -54,4 +55,7 @@ run = ["game answer \"$(find site -newer deploy.stamp | wc -l)\""]
 
 [explain]
 what_changed = "Nothing changed. You now know how many files to look at, and find can list them again whenever you need it."
-bites = "Modification times can be set to anything, as this level's setup did with touch -d. They're a useful clue, but not proof of when something really happened."
+bites = "Modification times can be set to anything, as this level's setup did with touch -d. They're a useful clue, but not proof of when something really happened. ls -l shows the modification time. ls -lc shows the change time, which touch can't set back."
+links = [
+  { title = "find manual page", url = "https://man7.org/linux/man-pages/man1/find.1.html" },
+]

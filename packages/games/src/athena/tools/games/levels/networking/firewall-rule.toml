@@ -88,3 +88,6 @@ expect_says = "rules for telnet, mail or file shares are gone"
 [explain]
 what_changed = "One rule is gone from the outbound chain, and traffic to the reports server gets through. The rules for telnet, mail and file shares are still there."
 bites = "This change only lasts until the next reboot, or until the firewall is reloaded from its saved file, often /etc/sysconfig/nftables.conf or /etc/nftables.conf. Fix the file too, or the block comes back."
+links = [
+  { title = "nftables wiki: simple rule management", url = "https://wiki.nftables.org/wiki-nftables/index.php/Simple_rule_management" },
+]

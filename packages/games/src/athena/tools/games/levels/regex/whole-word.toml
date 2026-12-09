@@ -82,3 +82,7 @@ expect_says = "doesn't have to come first"
 [explain]
 what_changed = "port-lines.txt has the three lines that use the word by itself. settings.conf is the same as before."
 bites = "To grep, a word is letters, digits and underscores, so a hyphen counts as an edge. grep -w port also matches port-forward."
+links = [
+  { title = "grep manual page", url = "https://man7.org/linux/man-pages/man1/grep.1.html" },
+  { title = "Regular-Expressions.info: word boundaries", url = "https://www.regular-expressions.info/wordboundaries.html" },
+]

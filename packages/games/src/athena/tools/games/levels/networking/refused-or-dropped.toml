@@ -1,0 +1,118 @@
+format = 1
+id = "networking/refused-or-dropped"
+revision = 1
+title = "Tell a closed port from a firewall"
+order = 55
+chapter = "ports"
+backend = "netlab"
+needs = ["curl", "nft", "python3", "ip", "ss"]
+teaches = ["connection refused", "timeouts", "curl --max-time"]
+goal = "Of the three servers 10.51.1.2, 10.51.2.2 and 10.51.3.2, say which one has a firewall silently dropping requests to port 8000, with game answer ADDRESS."
+brief = """
+None of these servers' web pages load on port 8000, and the fixes are different. On one, nothing is
+running. On another, a firewall throws your requests away without a word. One of them is fine and just slow
+to load. Before calling anyone, find which one has the firewall: its team is the one to ask.
+"""
+wrong_answer = "That isn't the one with the firewall. A closed port answers at once with Connection refused. A firewall that drops says nothing, so curl waits until it gives up. Give the address only."
+
+[setup]
+boot = """
+lab_need_nft
+roles=$(printf '%s\\n' closed dropped slow | shuf)
+n=0
+for role in $roles; do
+  n=$((n + 1))
+  lab_host "server$n"
+  lab_wire laptop "10.51.$n.1/24" "server$n" "10.51.$n.2/24"
+  case $role in
+    dropped)
+      lab_on "server$n" nft add table inet guard
+      lab_on "server$n" nft add chain inet guard input '{ type filter hook input priority filter; policy accept; }'
+      lab_on "server$n" nft add rule inet guard input tcp dport 8000 drop
+      lab_service "server$n" "web$n" python3 -m http.server 8000 --directory /lab/www
+      ;;
+    slow)
+      lab_service "server$n" "web$n" python3 /lab/slow.py
+      ;;
+  esac
+done
+"""
+
+[[setup.files]]
+path = "www/index.html"
+text = "<h1>Home</h1>\n"
+
+[[setup.files]]
+path = "slow.py"
+text = '''
+"""Answers, but only after a few seconds, like an overloaded server."""
+import http.server
+import time
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        time.sleep(4)
+        self.send_response(200)
+        self.send_header("Content-Length", "5")
+        self.end_headers()
+        self.wfile.write(b"slow\n")
+
+
+http.server.ThreadingHTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
+'''
+
+[[checks]]
+type = "live.script"
+answer = true
+script = '''
+. /athena/netlib
+case "$1" in 10.51.[123].2) ;; *) exit 1 ;; esac
+n=${1#10.51.}
+lab_on "server${n%%.*}" nft list ruleset 2>/dev/null | grep -q 'dport 8000 drop'
+'''
+
+[[feedback]]
+when = { type = "live.script", answer = true, script = '''
+. /athena/netlib
+case "$1" in 10.51.[123].2) ;; *) exit 1 ;; esac
+n=${1#10.51.}
+! lab_on "server${n%%.*}" ss -ltnH 2>/dev/null | grep -q ':8000 '
+''' }
+says = "Nothing is running on port 8000 there, so the server answers at once with Connection refused. That's a closed port, not a firewall."
+
+[[feedback]]
+when = { type = "live.script", answer = true, script = '''
+. /athena/netlib
+case "$1" in 10.51.[123].2) ;; *) exit 1 ;; esac
+n=${1#10.51.}
+lab_on "server${n%%.*}" ss -ltnH 2>/dev/null | grep -q ':8000 ' && ! lab_on "server${n%%.*}" nft list ruleset 2>/dev/null | grep -q drop
+''' }
+says = "That one does answer, after a few seconds. Give curl longer, with --max-time 10, and you'll see the page. A firewall that drops never answers at all."
+
+[hints]
+steps = [
+  "Each failure looks different if you watch closely. Does the server answer at once, answer late, or never answer?",
+  "curl -v shows what happened, and --max-time N gives up after N seconds. Connection refused means the machine answered and nothing was listening. A timeout means no answer came back. Try a short wait, then a longer one.",
+  "for n in 1 2 3; do curl -sS --max-time 6 -o /dev/null http://10.51.$n.2:8000/ && echo \"$n works\"; done, then game answer with the address that timed out.",
+]
+
+[[solutions]]
+why = "Wait long enough for the slow one, and see which times out."
+run = [
+  "for n in 1 2 3; do echo \"10.51.$n.2: $(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' http://10.51.$n.2:8000/ 2>&1)\"; done",
+  '''game answer "$(for n in 1 2 3; do curl -s --max-time 6 -o /dev/null http://10.51.$n.2:8000/; [ $? = 28 ] && echo 10.51.$n.2; done)"''',
+]
+
+[[not_solutions]]
+why = "Connection refused is a closed port. The machine answered, so nothing dropped the request."
+run = ['''game answer "$(for n in 1 2 3; do curl -s --max-time 6 -o /dev/null http://10.51.$n.2:8000/; [ $? = 7 ] && echo 10.51.$n.2; done)"''']
+expect_says = "That's a closed port"
+
+[explain]
+what_changed = "Nothing changed. Refused, slow and dropped each told you something different, and only one of them was a firewall."
+bites = "A firewall can also reject, sending back an error, and then it looks like Connection refused. So refused means either nothing is listening or a rule said no. Only silence points firmly at a drop, or at a network that's down."
+links = [
+  { title = "Everything curl: verbose output", url = "https://everything.curl.dev/usingcurl/verbose/index.html" },
+  { title = "curl manual: see EXIT CODES, where 7 is couldn't connect and 28 is a timeout", url = "https://curl.se/docs/manpage.html" },
+]

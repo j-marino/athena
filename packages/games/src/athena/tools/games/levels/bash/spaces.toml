@@ -1,6 +1,6 @@
 format = 1
 id = "bash/spaces"
-revision = 1
+revision = 2
 title = "Cope with spaces in file names"
 order = 10
 chapter = "files"
@@ -67,10 +67,44 @@ bash /lab/job/copy-notes.sh "/tmp/team notes" "/tmp/out box" || exit 1
 [[feedback]]
 says = "A folder with a space works now, but file names with spaces still break. $(ls) hands the loop plain text, which is split into words before your quotes can help."
 when = { type = "script", script = '''
-mkdir -p "/tmp/a folder" /tmp/to
+mkdir -p "/tmp/a folder" /tmp/to /tmp/to2
 echo x > "/tmp/a folder/plain.txt"
-bash /lab/job/copy-notes.sh "/tmp/a folder" /tmp/to || exit 1
-[ -f /tmp/to/plain.txt ]
+bash /lab/job/copy-notes.sh "/tmp/a folder" /tmp/to > /dev/null 2>&1
+[ -f /tmp/to/plain.txt ] || exit 1
+echo y > "/tmp/a folder/b c.txt"
+bash /lab/job/copy-notes.sh "/tmp/a folder" /tmp/to2 > /dev/null 2>&1
+[ ! -f "/tmp/to2/b c.txt" ]
+''' }
+
+[[feedback]]
+says = "Names with one space work, but a name with two spaces in a row doesn't. Somewhere a variable isn't quoted, so the shell splits the name and joins it back with one space."
+when = { type = "script", script = '''
+mkdir -p /tmp/from /tmp/to
+echo x > "/tmp/from/b c.txt"
+echo y > "/tmp/from/d  e.txt"
+bash /lab/job/copy-notes.sh /tmp/from /tmp/to > /dev/null 2>&1
+[ -f "/tmp/to/b c.txt" ] && [ ! -f "/tmp/to/d  e.txt" ]
+''' }
+
+[[feedback]]
+says = "Files that don't end in .txt were copied too. Only the .txt files should go."
+when = { type = "script", script = '''
+mkdir -p /tmp/from /tmp/to
+echo x > /tmp/from/a.txt
+echo y > /tmp/from/b.log
+bash /lab/job/copy-notes.sh /tmp/from /tmp/to > /dev/null 2>&1
+[ -f /tmp/to/b.log ]
+''' }
+
+[[feedback]]
+says = "The files are copied, but not when the folder to copy into has a space in its name. Quote that one too."
+when = { type = "script", script = '''
+mkdir -p /tmp/from /tmp/to /tmp/"to box"
+echo x > "/tmp/from/b c.txt"
+bash /lab/job/copy-notes.sh /tmp/from /tmp/to > /dev/null 2>&1
+[ -f "/tmp/to/b c.txt" ] || exit 1
+bash /lab/job/copy-notes.sh /tmp/from "/tmp/to box" > /dev/null 2>&1
+[ ! -f "/tmp/to box/b c.txt" ]
 ''' }
 
 [hints]
@@ -103,6 +137,19 @@ EOF
 ''']
 
 [[not_solutions]]
+why = "A pattern is right, but echo $f without quotes splits the name, and echo joins the words back with single spaces."
+run = ['''
+cat > copy-notes.sh <<'EOF'
+#!/bin/bash
+for f in "$1"/*.txt; do
+  name=$(echo $f | sed 's|.*/||')
+  cp "$f" "$2/$name"
+done
+EOF
+''']
+expect_says = "two spaces in a row"
+
+[[not_solutions]]
 why = "Quoting the variables is right, but $(ls) has already split the names."
 run = ['''
 cat > copy-notes.sh <<'EOF'
@@ -121,3 +168,7 @@ expect_says = "file names with spaces still break"
 [explain]
 what_changed = "The script gets whole file names from a pattern, and every variable is quoted, so a space is just another character."
 bites = "If nothing matches, the pattern stays as the literal text *.txt, and cp complains about it. Run shopt -s nullglob first if an empty folder is normal."
+links = [
+  { title = "Greg's wiki: quotes", url = "https://mywiki.wooledge.org/Quotes" },
+  { title = "Greg's wiki: why you shouldn't parse ls", url = "https://mywiki.wooledge.org/ParsingLs" },
+]
