@@ -1,0 +1,200 @@
+format = 1
+id = "sql/all-or-nothing"
+revision = 1
+title = "Make a change happen in full or not at all"
+order = 110
+chapter = "safer changes"
+needs = ["python3"]
+teaches = ["BEGIN", "COMMIT", "transactions"]
+goal = "Change transfer.sql so that if any statement in it fails, no balance changes. When nothing fails, it must still do all three things."
+brief = """
+transfer.sql moves 200 from Ana to Bram and writes it in the ledger. Each reference can only appear in the ledger once,
+and last night's retry failed on that, after moving the money a second time. Try it: ./apply.py transfer.sql runs the
+file and stops at the first error. Then look at SELECT * FROM accounts. The folder is shop. Athena tests your file on fresh copies, so don't worry about the balances in shop.db.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir -p shop
+python3 -c '
+import sqlite3
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE accounts (name TEXT PRIMARY KEY, balance INTEGER NOT NULL)")
+db.execute("CREATE TABLE ledger (ref TEXT PRIMARY KEY, note TEXT)")
+db.executemany("INSERT INTO accounts VALUES (?, ?)", [("Ana", 1000), ("Bram", 50)])
+db.execute("INSERT INTO ledger VALUES (\"T-100\", \"Ana to Bram\")")
+db.commit()
+'
+chmod +x shop/apply.py
+'''
+
+[[setup.files]]
+path = "shop/transfer.sql"
+text = """
+-- Move 200 from Ana to Bram, and record it.
+UPDATE accounts SET balance = balance - 200 WHERE name = 'Ana';
+UPDATE accounts SET balance = balance + 200 WHERE name = 'Bram';
+INSERT INTO ledger (ref, note) VALUES ('T-100', 'Ana to Bram');
+"""
+
+[[setup.files]]
+path = "shop/apply.py"
+text = '''
+#!/usr/bin/env python3
+"""Run a file of SQL on shop.db. It stops at the first error, as sqlite3 -bail does."""
+import sqlite3, sys
+
+db = sqlite3.connect("shop.db", isolation_level=None)
+try:
+    db.executescript(open(sys.argv[1]).read())
+    print("It all ran.")
+except sqlite3.Error as error:
+    print(f"It stopped on an error: {error}")
+    sys.exit(1)
+finally:
+    # Closing the connection cancels any transaction that hasn't been committed.
+    db.close()
+'''
+
+[[checks]]
+type = "script"
+script = '''
+python3 - <<'PY'
+import sqlite3, sys
+sql = open("/lab/shop/transfer.sql").read()
+def run(ledger=(), frozen=False):
+    db = sqlite3.connect(":memory:", isolation_level=None)
+    db.executescript("CREATE TABLE accounts (name TEXT PRIMARY KEY, balance INTEGER NOT NULL); CREATE TABLE ledger (ref TEXT PRIMARY KEY, note TEXT); INSERT INTO accounts VALUES ('Ana', 1000), ('Bram', 50);")
+    for ref in ledger:
+        db.execute("INSERT INTO ledger VALUES (?, 'old')", (ref,))
+    if frozen:
+        db.execute("CREATE TRIGGER frozen BEFORE UPDATE ON accounts WHEN NEW.name = 'Bram' BEGIN SELECT RAISE(ABORT, 'frozen'); END")
+    try:
+        db.executescript(sql)
+    except sqlite3.Error:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+    if db.in_transaction:
+        db.execute("ROLLBACK")
+    return dict(db.execute("SELECT * FROM accounts")), [r[0] for r in db.execute("SELECT ref FROM ledger WHERE note != 'old'")]
+start = {"Ana": 1000, "Bram": 50}
+done = {"Ana": 800, "Bram": 250}
+good = run() == (done, ["T-100"])
+safe = run(["T-100"])[0] == start and run(frozen=True)[0] == start
+print("good" if good else "bad", "safe" if safe else "unsafe")
+PY
+'''
+output = "good safe"
+
+[[feedback]]
+says = "A transaction was started and never finished. Closing the connection cancels it, so the transfer never really happens. End the file with COMMIT;."
+[feedback.when]
+type = "script"
+script = '''
+python3 - <<'PY'
+import re, sys
+sql = re.sub(r"--.*", "", open("/lab/shop/transfer.sql").read()).upper()
+sys.exit(0 if re.search(r"\bBEGIN\b", sql) and not re.search(r"\b(COMMIT|END)\b", sql) else 1)
+PY
+'''
+
+[[feedback]]
+says = "A failed retry now moves the money with no record of it. INSERT OR IGNORE hides the failure, when what you want is for the failure to stop everything. Keep the plain INSERT, and put all three statements in one transaction."
+[feedback.when]
+type = "script"
+script = '''
+grep -Eqi 'insert[[:space:]]+or[[:space:]]+(ignore|replace)' /lab/shop/transfer.sql
+'''
+
+[[feedback]]
+says = "Writing the ledger first catches a repeated reference, but any other failure still leaves one balance changed. Athena also tests the file with Bram's account refusing the update, and then Ana has already paid. Use a transaction."
+[feedback.when]
+type = "script"
+script = '''
+python3 - <<'PY'
+import re, sys
+sql = re.sub(r"--.*", "", open("/lab/shop/transfer.sql").read()).upper()
+sys.exit(0 if not re.search(r"\bBEGIN\b", sql) and sql.find("INSERT") >= 0 and sql.find("INSERT") < sql.find("UPDATE") else 1)
+PY
+'''
+
+[[feedback]]
+says = "Some of the work is still outside the transaction. BEGIN has to come before the first change, and COMMIT after the last one."
+[feedback.when]
+type = "script"
+script = '''
+python3 - <<'PY'
+import re, sys
+sql = re.sub(r"--.*", "", open("/lab/shop/transfer.sql").read()).upper()
+begin = sql.find("BEGIN")
+ends = [sql.rfind("COMMIT"), sql.rfind("END")]
+changes = [m.start() for m in re.finditer(r"\b(UPDATE|INSERT)\b", sql)]
+sys.exit(0 if begin >= 0 and changes and (begin > changes[0] or max(ends) < changes[-1]) else 1)
+PY
+'''
+
+[hints]
+steps = [
+  "Right now each statement is saved as soon as it finishes. You need all three to count as one piece of work, which the database either saves whole or throws away whole.",
+  "That's a transaction. BEGIN starts one, and COMMIT saves it. If something fails before COMMIT and the connection closes, the database cancels the lot. You can see it at a prompt too: try BEGIN, an UPDATE, a SELECT and then ROLLBACK in python3 -m sqlite3 shop.db.",
+  "Add a line saying BEGIN; before the first UPDATE, and a line saying COMMIT; after the INSERT. To do it from the shell: sed -i '1i BEGIN;' transfer.sql, and then echo 'COMMIT;' >> transfer.sql",
+]
+
+[[solutions]]
+why = "Wrap the three statements, so a failure before COMMIT cancels them all."
+run = ["sed -i '1i BEGIN;' transfer.sql", "echo 'COMMIT;' >> transfer.sql", "./apply.py transfer.sql || true"]
+
+[[solutions]]
+why = "Write the file again. BEGIN IMMEDIATE takes the write lock right away, which suits a job that will certainly write."
+run = ['''
+cat > transfer.sql <<'END'
+BEGIN IMMEDIATE;
+UPDATE accounts SET balance = balance - 200 WHERE name = 'Ana';
+UPDATE accounts SET balance = balance + 200 WHERE name = 'Bram';
+INSERT INTO ledger (ref, note) VALUES ('T-100', 'Ana to Bram');
+COMMIT;
+END
+''']
+
+[[not_solutions]]
+why = "With no COMMIT, nothing is ever saved."
+run = ["sed -i '1i BEGIN;' transfer.sql"]
+expect_says = "never finished"
+
+[[not_solutions]]
+why = "This hides the error, and the money moves again."
+run = ["sed -i 's/^INSERT INTO/INSERT OR IGNORE INTO/' transfer.sql"]
+expect_says = "hides the failure"
+
+[[not_solutions]]
+why = "Writing the ledger first helps with one failure, but not with a failure in the second update."
+run = ['''
+cat > transfer.sql <<'END'
+INSERT INTO ledger (ref, note) VALUES ('T-100', 'Ana to Bram');
+UPDATE accounts SET balance = balance - 200 WHERE name = 'Ana';
+UPDATE accounts SET balance = balance + 200 WHERE name = 'Bram';
+END
+''']
+expect_says = "any other failure"
+
+[[not_solutions]]
+why = "The first change happens before the transaction starts."
+run = ['''
+cat > transfer.sql <<'END'
+UPDATE accounts SET balance = balance - 200 WHERE name = 'Ana';
+BEGIN;
+UPDATE accounts SET balance = balance + 200 WHERE name = 'Bram';
+INSERT INTO ledger (ref, note) VALUES ('T-100', 'Ana to Bram');
+COMMIT;
+END
+''']
+expect_says = "outside the transaction"
+
+[explain]
+what_changed = "transfer.sql now runs as one transaction. If any statement fails, closing the connection cancels the earlier ones, so no one is left with half a transfer."
+bites = "This relies on the runner stopping at the first error. Fed a file without being told to stop, the sqlite3 program and psql carry on past the error and run COMMIT anyway, saving the half that worked. Use sqlite3 -bail, or psql -v ON_ERROR_STOP=1 --single-transaction. Keep transactions short too, as other writers wait while one is open."
+links = [
+  { title = "SQLite: transactions", url = "https://www.sqlite.org/lang_transaction.html" },
+  { title = "PostgreSQL tutorial: transactions", url = "https://www.postgresql.org/docs/current/tutorial-transactions.html" },
+]

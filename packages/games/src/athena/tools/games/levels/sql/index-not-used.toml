@@ -1,0 +1,149 @@
+format = 1
+id = "sql/index-not-used"
+revision = 1
+title = "Find out why an index isn't being used"
+order = 92
+chapter = "upkeep"
+needs = ["python3"]
+teaches = ["EXPLAIN QUERY PLAN", "functions on columns", "range queries"]
+goal = "Change the query in report.sql so that the plan says USING INDEX, and it still returns the same rows."
+brief = """
+The monthly report is slow, even though orders has an index on placed_at. Its query is in report.sql, and it lists the
+orders of March 2025. placed_at holds text like 2025-03-31T18:20:00. Run EXPLAIN QUERY PLAN with the query to see what
+the database plans to do. Use python3 -m sqlite3 shop.db "SQL". The folder is shop. Athena runs report.sql for you to check it.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import random, sqlite3
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, placed_at TEXT, total INTEGER)")
+rows = []
+for month in range(1, 13):
+    for _ in range(300):
+        stamp = f"2025-{month:02}-{random.randint(1, 28):02}T{random.randint(0, 23):02}:{random.randint(0, 59):02}:00"
+        rows.append((random.randint(1, 400), stamp, random.randint(5, 400)))
+rows += [(7, "2025-03-31T18:20:00", 44), (8, "2025-03-31T23:59:00", 72), (9, "2025-04-01T00:00:00", 15), (10, "2025-03-01T00:00:00", 31)]
+random.shuffle(rows)
+db.executemany("INSERT INTO orders (customer_id, placed_at, total) VALUES (?, ?, ?)", rows)
+db.execute("CREATE INDEX orders_placed ON orders (placed_at)")
+db.commit()
+'
+printf "%s\n" "SELECT id, total FROM orders WHERE substr(placed_at, 1, 7) = '2025-03';" > shop/report.sql
+'''
+
+[[checks]]
+type = "script"
+script = '''
+python3 - <<'PY'
+import sqlite3, sys
+db = sqlite3.connect("file:/lab/shop/shop.db?immutable=1", uri=True)
+q = open("/lab/shop/report.sql").read().strip()
+want = sorted(db.execute("SELECT id, total FROM orders WHERE +placed_at >= '2025-03' AND +placed_at < '2025-04'"))
+try:
+    got = sorted(db.execute(q))
+    plan = " ".join(str(r[-1]) for r in db.execute("EXPLAIN QUERY PLAN " + q))
+except sqlite3.Error:
+    sys.exit(1)
+sys.exit(0 if got == want and "USING" in plan else 1)
+PY
+'''
+
+[[feedback]]
+says = "That query can't be run. Try it with python3 -m sqlite3 shop.db, and read the error. report.sql should hold one SELECT."
+[feedback.when]
+type = "script"
+script = '''
+python3 - <<'PY'
+import sqlite3, sys
+db = sqlite3.connect("file:/lab/shop/shop.db?immutable=1", uri=True)
+try:
+    db.execute(open("/lab/shop/report.sql").read().strip()).fetchall()
+except (sqlite3.Error, OSError):
+    sys.exit(0)
+sys.exit(1)
+PY
+'''
+
+[[feedback]]
+says = "It uses the index, but the rows aren't the same. BETWEEN '2025-03-01' AND '2025-03-31' stops at the very start of the 31st, because 2025-03-31T18:20:00 sorts after 2025-03-31. Use < '2025-04-01' as the end."
+[feedback.when]
+type = "script"
+script = '''
+python3 - <<'PY'
+import sqlite3, sys
+db = sqlite3.connect("file:/lab/shop/shop.db?immutable=1", uri=True)
+q = open("/lab/shop/report.sql").read().strip()
+want = sorted(db.execute("SELECT id, total FROM orders WHERE +placed_at >= '2025-03' AND +placed_at < '2025-04'"))
+try:
+    got = sorted(db.execute(q))
+    plan = " ".join(str(r[-1]) for r in db.execute("EXPLAIN QUERY PLAN " + q))
+except sqlite3.Error:
+    sys.exit(1)
+sys.exit(0 if got != want and "USING" in plan else 1)
+PY
+'''
+
+[[feedback]]
+says = "The rows are right, but the plan still says SCAN. A function around the column hides it from the index, and in SQLite LIKE only uses a normal index if case_sensitive_like is on. Compare the bare column with a start and an end."
+[feedback.when]
+type = "script"
+script = '''
+python3 - <<'PY'
+import sqlite3, sys
+db = sqlite3.connect("file:/lab/shop/shop.db?immutable=1", uri=True)
+q = open("/lab/shop/report.sql").read().strip()
+original = "SELECT id, total FROM orders WHERE substr(placed_at, 1, 7) = '2025-03';"
+try:
+    plan = " ".join(str(r[-1]) for r in db.execute("EXPLAIN QUERY PLAN " + q))
+except sqlite3.Error:
+    sys.exit(1)
+sys.exit(0 if q != original and "USING" not in plan else 1)
+PY
+'''
+
+[hints]
+steps = [
+  "An index is sorted by the column's value. It can't help when the query asks about something worked out from that value, as the database would have to work it out for every row.",
+  "March 2025 is a range: everything from the start of March up to, but not including, the start of April. Text in this format sorts in date order, so >= and < work on the bare column. Run the query's plan after each try.",
+  "Put this in report.sql: SELECT id, total FROM orders WHERE placed_at >= '2025-03-01' AND placed_at < '2025-04-01';",
+]
+
+[[solutions]]
+why = "Compare the bare column with a range, so the index can jump to the start of it."
+run = ['''printf "%s\n" "SELECT id, total FROM orders WHERE placed_at >= '2025-03-01' AND placed_at < '2025-04-01';" > report.sql''']
+
+[[solutions]]
+why = "Keep the query, and index the same expression. It's a second index to keep up to date, and it only helps this exact expression."
+run = ['''python3 -m sqlite3 shop.db "CREATE INDEX orders_month ON orders (substr(placed_at, 1, 7))"''']
+
+[[not_solutions]]
+why = "BETWEEN with a date stops before the orders placed later on the 31st."
+run = ['''printf "%s\n" "SELECT id, total FROM orders WHERE placed_at BETWEEN '2025-03-01' AND '2025-03-31';" > report.sql''']
+expect_says = "aren't the same"
+
+[[not_solutions]]
+why = "LIKE ignores case by default, and a normal index doesn't, so SQLite can't use one here."
+run = ['''printf "%s\n" "SELECT id, total FROM orders WHERE placed_at LIKE '2025-03%';" > report.sql''']
+expect_says = "still says SCAN"
+
+[[not_solutions]]
+why = "A wildcard at the start can't use the sorted order either."
+run = ['''printf "%s\n" "SELECT id, total FROM orders WHERE placed_at LIKE '%2025-03-%';" > report.sql''']
+expect_says = "still says SCAN"
+
+[[not_solutions]]
+why = "Two statements can't go in one query."
+run = ['''printf "%s\n" "SELECT id FROM orders; SELECT total FROM orders;" > report.sql''']
+expect_says = "can't be run"
+
+[explain]
+what_changed = "The plan changed from SCAN to SEARCH ... USING INDEX, and the same rows come back. The database now reads one month of the index, and not all 3,600 rows."
+bites = "The same goes for lower(email) = ?, date(placed_at) = ?, a LIKE that starts with % and a column with arithmetic on it, in most databases. Be careful with the end of a date range: < the next day is safe, and BETWEEN with times often loses rows on the last day."
+links = [
+  { title = "SQLite: when an index can be used", url = "https://www.sqlite.org/optoverview.html" },
+  { title = "SQLite: EXPLAIN QUERY PLAN", url = "https://www.sqlite.org/eqp.html" },
+]
