@@ -12,17 +12,28 @@ background job. Each run:
    that only listens is the kind of thing people learn to click through, and a person typing
    the command knows exactly what they agreed to.
 3. Searches through BlueZ's D-Bus API, over one connection held for the whole search:
-   `StartDiscovery`, a short wait, `GetManagedObjects`, then `StopDiscovery` in a `finally`, so it
-   stops on Ctrl-C or an error too. BlueZ also ends a search when the connection that started it
+   `SetDiscoveryFilter`, `StartDiscovery`, listening for BlueZ's signals while it runs,
+   `GetManagedObjects`, then `StopDiscovery` in a `finally`, so it stops on Ctrl-C or an error
+   too. BlueZ also ends a search, and drops the filter, when the connection that started it
    closes, so even a killed Athena can't leave it running. `busctl call` can't do this: each call
    is its own connection, so BlueZ would stop the search the moment `StartDiscovery` returned.
    Never `bluetoothctl`, which can hang for minutes.
 4. Reads the state again, and says which commands put things back as they were. Only that run's
    before-state is remembered, in memory.
 
-What's kept from the search is counts. With `names`, it's also each device's name and its maker
-(from `oui.txt`, for addresses that aren't random). Hardware addresses are never kept or shown.
-Nothing is saved: `--save-snapshot` is refused with a search.
+**Why the filter and the signals.** Without a filter, BlueZ only makes a device for a Bluetooth
+Low Energy advert that says it's discoverable. Phones almost never do: outside their Bluetooth
+settings screen they send short adverts with a random address that changes every 15 minutes or so,
+and no discoverable flag. Tried on the owner's adapter (BlueZ 5.88), 15 seconds without a filter
+heard 9 devices and with `Transport: auto` heard 23. `DuplicateData` makes BlueZ report every
+advert, so the signal strength stays fresh. BlueZ also forgets a device it hasn't heard for 30
+seconds, so in a long search a device heard early may be gone by the end. Listening to
+`InterfacesAdded` and `PropertiesChanged` while it runs keeps everything heard.
+
+What's shown by default is counts, and each device's kind and rough signal, without names or
+addresses. With `names`, each device's name and maker too. Hardware addresses are only ever passed
+on, as `sightings`, when the owner turned on remembering (`bluetooth_memory.py`), and are never
+in the result the report sees.
 """
 
 import re
@@ -33,34 +44,45 @@ from dataclasses import dataclass
 
 from athena.core.parsing import json_or
 from athena.core.sanitize import sanitize
-from athena.domains.recon import radio
+from athena.domains.recon import bluetooth, radio
 from athena.safety import probe
 
 BLUEZ = "org.bluez"
 ADAPTER = "org.bluez.Adapter1"
 DEVICE = "org.bluez.Device1"
 OBJECTS = "org.freedesktop.DBus.ObjectManager"
-DEFAULT_SECONDS = 10
-MIN_SECONDS, MAX_SECONDS = 3, 30
+PROPERTIES = "org.freedesktop.DBus.Properties"
+DEFAULT_SECONDS = 20
+MIN_SECONDS, MAX_SECONDS = 3, 60
 CALL_TIMEOUT = 5.0
 MAX_DEVICES = 500
+MAX_SIGNALS = 100_000
 MAX_NAME = 60
+# Interleaved classic and Low Energy discovery, reporting every advert so RSSI stays fresh.
+FILTER = {"Transport": ("s", "auto"), "DuplicateData": ("b", True)}
 _ADAPTER_PATH = re.compile(r"^/org/bluez/hci[0-9]{1,3}$")
 _ADDRESS = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
 
 START = ("sudo", "systemctl", "start", "bluetooth.service")
 UNBLOCK = ("rfkill", "unblock", "bluetooth")
-WHAT = (
-    "This searches for Bluetooth devices near you for {seconds} seconds. A search transmits: "
-    "this computer calls out, and devices nearby answer. It needs Bluetooth's service running "
-    "and the radio switched on. Only counts are shown, names only with --names, and nothing is "
-    "kept. Afterwards, Athena offers commands to put Bluetooth back as it was."
-)
-WHAT_PAGE = (
-    "This searches for Bluetooth devices near you for {seconds} seconds. A search transmits: "
-    "this computer calls out, and devices nearby answer. Only counts are shown, names only with "
-    "n, and nothing is kept. Afterwards, Athena offers commands to put Bluetooth back as it was."
-)
+
+
+def describe(seconds: int, page: bool = False, remember: bool = False) -> str:
+    """What the search does, said before asking. Remembering changes what's kept."""
+    names = "n" if page else "--names"
+    kept = (
+        "Remembering is on, so each device's address, name and kind are kept in your Bluetooth "
+        "memory, never where you are."
+        if remember
+        else "Nothing is kept."
+    )
+    service = "" if page else (" It needs Bluetooth's service running and the radio switched on.")
+    return (
+        f"This searches for Bluetooth devices near you for {seconds} seconds. A search transmits: "
+        f"this computer calls out, and devices nearby answer.{service} Kinds and signal "
+        f"strength are shown, names only with {names}. {kept} Afterwards, Athena offers "
+        "commands to put Bluetooth back as it was."
+    )
 
 
 class BusError(Exception):
@@ -161,7 +183,7 @@ def restore(before: State, after: State) -> list[str]:
 
 
 class Bus(AbstractContextManager):
-    """BlueZ on the system bus, through jeepney. Only the three calls the search needs."""
+    """BlueZ on the system bus, through jeepney: method calls, and BlueZ's signals."""
 
     def __init__(self) -> None:
         from jeepney.io.blocking import open_dbus_connection
@@ -170,11 +192,15 @@ class Bus(AbstractContextManager):
             self._connection = open_dbus_connection(bus="SYSTEM")
         except (OSError, ValueError) as exc:
             raise BusError("connect") from exc
+        self._queue = None
 
-    def call(self, path: str, interface: str, member: str) -> tuple:
+    def call(
+        self, path: str, interface: str, member: str, signature: str | None = None, body=()
+    ) -> tuple:
         from jeepney import DBusAddress, HeaderFields, MessageType, new_method_call
 
-        message = new_method_call(DBusAddress(path, bus_name=BLUEZ, interface=interface), member)
+        address = DBusAddress(path, bus_name=BLUEZ, interface=interface)
+        message = new_method_call(address, member, signature, body)
         try:
             reply = self._connection.send_and_get_reply(message, timeout=CALL_TIMEOUT)
         except (OSError, TimeoutError) as exc:
@@ -183,8 +209,64 @@ class Bus(AbstractContextManager):
             raise BusError(str(reply.header.fields.get(HeaderFields.error_name, "")))
         return reply.body
 
+    def watch(self) -> None:
+        """Ask the bus for BlueZ's device signals, and keep them in a queue as they arrive."""
+        from collections import deque
+
+        from jeepney import MatchRule, message_bus
+        from jeepney.io.blocking import Proxy
+
+        self._queue = deque(maxlen=10_000)
+        bus = Proxy(message_bus, self._connection, timeout=CALL_TIMEOUT)
+        for interface, member, namespace in (
+            (OBJECTS, "InterfacesAdded", None),
+            (PROPERTIES, "PropertiesChanged", "/org/bluez"),
+        ):
+            rule = MatchRule(
+                type="signal",
+                sender=BLUEZ,
+                interface=interface,
+                member=member,
+                path_namespace=namespace,
+            )
+            try:
+                bus.AddMatch(rule)
+            except Exception as exc:  # jeepney raises its own error type for a refusal
+                raise BusError("watch") from exc
+            # The bus delivers them from BlueZ's unique name, not "org.bluez", so the local
+            # filter matches on the interface and member only. The bus already checked the
+            # sender for us.
+            local = MatchRule(type="signal", interface=interface, member=member)
+            self._connection.filter(local, queue=self._queue)
+
+    def signals(self, timeout: float) -> list[tuple[str, str, tuple]]:
+        """Signals that arrived, waiting up to `timeout` for one: (path, member, body)."""
+        from jeepney import HeaderFields
+
+        if self._queue is None:
+            time.sleep(timeout)
+            return []
+        try:
+            self._connection.recv_messages(timeout=timeout)
+        except TimeoutError:
+            pass
+        except OSError as exc:
+            raise BusError("timeout") from exc
+        found = []
+        while self._queue:
+            message = self._queue.popleft()
+            fields = message.header.fields
+            found.append(
+                (
+                    str(fields.get(HeaderFields.path, "")),
+                    str(fields.get(HeaderFields.member, "")),
+                    message.body,
+                )
+            )
+        return found
+
     def __exit__(self, *exc) -> None:
-        # Closing the connection also ends any search it started: BlueZ watches for that.
+        # Closing the connection also ends any search it started, and drops its filter.
         self._connection.close()
 
 
@@ -217,16 +299,60 @@ def _devices(objects: dict, adapter: str) -> dict[str, dict]:
             continue
         properties = interfaces.get(DEVICE)
         if isinstance(properties, dict):
-            found[str(path)] = properties
+            found[str(path)] = dict(properties)
         if len(found) >= MAX_DEVICES:
             break
     return found
 
 
-def _wait(seconds: int, sleep: Callable[[float], None], cancel: Callable[[], bool]) -> None:
-    end = time.monotonic() + seconds
-    while (left := end - time.monotonic()) > 0 and not cancel():
-        sleep(min(0.25, left))
+class Heard:
+    """Every device heard during one search, merged from signals and the final object list.
+
+    The strongest RSSI is kept, since a signal can drop between adverts.
+    """
+
+    def __init__(self, adapter: str) -> None:
+        self.adapter = adapter
+        self.devices: dict[str, dict] = {}
+        self.strongest: dict[str, int] = {}
+        self.signals = 0
+
+    def _merge(self, path: str, properties: dict) -> None:
+        if not path.startswith(self.adapter + "/") or not isinstance(properties, dict):
+            return
+        if path not in self.devices and len(self.devices) >= MAX_DEVICES:
+            return
+        device = self.devices.setdefault(path, {})
+        device.update(properties)
+        rssi = _value(properties, "RSSI")
+        if isinstance(rssi, int) and not isinstance(rssi, bool):
+            self.strongest[path] = max(rssi, self.strongest.get(path, -1000))
+
+    def signal(self, path: str, member: str, body: tuple) -> None:
+        self.signals += 1
+        if member == "InterfacesAdded" and len(body) == 2 and isinstance(body[1], dict):
+            self._merge(str(body[0]), body[1].get(DEVICE))
+        elif member == "PropertiesChanged" and len(body) >= 2 and body[0] == DEVICE:
+            self._merge(path, body[1])
+
+    def objects(self, devices: dict[str, dict]) -> None:
+        for path, properties in devices.items():
+            # What the signals said is newer, so it isn't overwritten.
+            known = self.devices.get(path, {})
+            self._merge(path, {**properties, **known})
+
+    def answered(self) -> dict[str, dict]:
+        """Devices that answered this search: those with a signal strength heard."""
+        return {path: d for path, d in self.devices.items() if path in self.strongest}
+
+
+def _listen(
+    bus, heard: Heard, seconds: int, clock: Callable[[], float], cancel: Callable[[], bool]
+) -> None:
+    end = clock() + seconds
+    while (left := end - clock()) > 0 and not cancel() and heard.signals < MAX_SIGNALS:
+        for path, member, body in bus.signals(min(0.25, left)):
+            heard.signal(path, member, body)
 
 
 def _failure(error: BusError) -> str:
@@ -243,16 +369,19 @@ def scan(
     seconds: int = DEFAULT_SECONDS,
     names: bool = False,
     connect: Callable[[], AbstractContextManager] | None = None,
-    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] | None = None,
     cancel: Callable[[], bool] = lambda: False,
+    remember: bool = False,
 ) -> dict:
-    """Search for `seconds`, then stop. Returns counts, and names and makers with `names`.
+    """Search for `seconds`, then stop. Returns counts and each device's kind and signal.
 
+    With `names`, also names and makers. With `remember`, also `sightings`, which hold addresses
+    and are only for the owner's memory: the caller takes them out before anything is shown.
     Discovery is stopped in a `finally`, so Ctrl-C (KeyboardInterrupt) or an error still stops
     it, and then goes on up to the caller.
     """
     seconds = max(MIN_SECONDS, min(MAX_SECONDS, int(seconds)))
-    result: dict = {"failure": "", "seconds": seconds, "stopped": True}
+    result: dict = {"failure": "", "seconds": seconds, "stopped": True, "filtered": False}
     try:
         with (connect or Bus)() as bus:
             before = _objects(bus)
@@ -262,10 +391,20 @@ def scan(
             if _value(properties, "Powered") is not True:
                 return {**result, "failure": "powered_off"}
             known = set(_devices(before, adapter))
+            heard = Heard(adapter)
+            try:
+                bus.watch()
+            except BusError:
+                pass  # The final object list still works, just with less in it.
+            try:
+                bus.call(adapter, ADAPTER, "SetDiscoveryFilter", "a{sv}", (FILTER,))
+                result["filtered"] = True
+            except BusError:
+                pass  # An older BlueZ: search without it, and the report says less was heard.
             bus.call(adapter, ADAPTER, "StartDiscovery")
             try:
-                _wait(seconds, sleep, cancel)
-                after = _devices(_objects(bus), adapter)
+                _listen(bus, heard, seconds, clock or time.monotonic, cancel)
+                heard.objects(_devices(_objects(bus), adapter))
             finally:
                 try:
                     bus.call(adapter, ADAPTER, "StopDiscovery")
@@ -274,22 +413,35 @@ def scan(
                     result["stopped"] = False
     except BusError as error:
         return {**result, "failure": _failure(error)}
-    return {**result, **_counted(after, known, names)}
+    return {**result, **_counted(heard, known, names, remember)}
 
 
-def _counted(devices: dict[str, dict], known: set[str], names: bool) -> dict:
-    """Counts of what answered. A device answered if BlueZ has a signal strength for it."""
-    answered = {path: d for path, d in devices.items() if isinstance(_value(d, "RSSI"), int)}
-    strangers = {path: d for path, d in answered.items() if _value(d, "Paired") is not True}
-    counts = {
-        "heard": len(strangers),
-        "new": sum(1 for path in strangers if path not in known),
-        "paired_nearby": len(answered) - len(strangers),
-    }
-    if not names:
-        return counts
+def _companies(device: dict) -> dict[int, bytes]:
+    data = _value(device, "ManufacturerData")
+    if not isinstance(data, dict):
+        return {}
+    found = {}
+    for cid, item in list(data.items())[:8]:
+        payload = item[1] if isinstance(item, tuple) and len(item) == 2 else item
+        if isinstance(cid, int) and isinstance(payload, (bytes, bytearray, list)):
+            found[cid] = (
+                bytes(payload[:64])
+                if not isinstance(payload, list)
+                else bytes(b for b in payload[:64] if isinstance(b, int) and 0 <= b < 256)
+            )
+    return found
+
+
+def _int_or_none(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _counted(heard: Heard, known: set[str], names: bool, remember: bool) -> dict:
+    """Counts and per-device facts from what answered. Never an address, outside `sightings`."""
+    answered = heard.answered()
+    strangers = {path for path, d in answered.items() if _value(d, "Paired") is not True}
     public = set()
-    for device in strangers.values():
+    for device in answered.values():
         address = _value(device, "Address")
         if (
             isinstance(address, str)
@@ -297,19 +449,71 @@ def _counted(devices: dict[str, dict], known: set[str], names: bool) -> dict:
             and _value(device, "AddressType") == "public"
         ):
             public.add(address)
-    makers = radio.makers(public)
-    listed = []
-    for device in strangers.values():
-        name = _value(device, "Alias") or _value(device, "Name") or ""
+    makers = radio.makers(public) if names and public else {}
+    listed, sightings = [], []
+    for path, device in answered.items():
+        uuids = _value(device, "UUIDs")
+        uuids = tuple(str(u) for u in uuids[:40]) if isinstance(uuids, list) else ()
+        companies = _companies(device)
+        icon = _value(device, "Icon")
+        found = bluetooth.kind(
+            _int_or_none(_value(device, "Class")),
+            _int_or_none(_value(device, "Appearance")),
+            uuids,
+            companies,
+            icon if isinstance(icon, str) else "",
+        )
         address = _value(device, "Address")
-        maker = radio.maker_of(address, makers) if address in public else ""
+        address = address if isinstance(address, str) and _ADDRESS.fullmatch(address) else ""
+        address_type = str(_value(device, "AddressType") or "")
+        name = _value(device, "Alias") or _value(device, "Name") or ""
         # BlueZ makes up an alias from the address when a device has no name. That's an
         # address, so it's dropped.
         name = "" if not isinstance(name, str) or _looks_like_address(name) else name
-        listed.append(
-            {"name": " ".join(sanitize(name).split())[:MAX_NAME], "maker": sanitize(maker)[:60]}
-        )
-    return {**counts, "names": listed}
+        name = " ".join(sanitize(name).split())[:MAX_NAME]
+        rssi = heard.strongest.get(path)
+        item = {
+            "kind": found.code,
+            "maker": found.maker,
+            "rssi": rssi,
+            "signal": bluetooth.nearness(rssi),
+            "address": bluetooth.address_kind(address, address_type),
+            "paired": _value(device, "Paired") is True,
+            "connected": _value(device, "Connected") is True,
+            "new": path not in known,
+            "named": bool(name),
+        }
+        if names:
+            item["name"] = name if path in strangers else ""
+            if not item["maker"] and address in public:
+                item["maker"] = sanitize(radio.maker_of(address, makers))[:60]
+        listed.append(item)
+        if remember:
+            sightings.append(
+                {
+                    "address": address.upper(),
+                    "address_type": address_type,
+                    "name": name,
+                    "kind": found.code,
+                    "maker": found.maker,
+                    "rssi": rssi,
+                    "pattern": bluetooth.pattern(companies),
+                    "index": len(listed) - 1,
+                }
+            )
+    listed_order = sorted(range(len(listed)), key=lambda i: -(listed[i]["rssi"] or -1000))
+    order = {old: new for new, old in enumerate(listed_order)}
+    for sighting in sightings:
+        sighting["index"] = order[sighting["index"]]
+    counts = {
+        "heard": len(strangers),
+        "new": sum(1 for path in strangers if path not in known),
+        "paired_nearby": len(answered) - len(strangers),
+        "devices": [listed[i] for i in listed_order],
+    }
+    if remember:
+        counts["sightings"] = sightings
+    return counts
 
 
 def _looks_like_address(text: str) -> bool:
