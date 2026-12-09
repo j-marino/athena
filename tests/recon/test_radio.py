@@ -464,12 +464,6 @@ def test_debug_bundle_holds_no_nearby_wifi_names(fake, tmp_path):
 
 
 @needs_linux
-@pytest.mark.xfail(
-    strict=True,
-    reason="The linux part's debug-bundle saves busctl's raw BlueZ reply, which holds nearby "
-    "devices' names and addresses when the Bluetooth service runs. Not recon's file to fix: "
-    "see docs/handoff/recon-r4.md.",
-)
 def test_debug_bundle_holds_no_nearby_bluetooth_names(fake, tmp_path):
     _plant(fake)
     bundle = tmp_path / "bundle.json"
