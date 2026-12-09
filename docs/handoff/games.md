@@ -1,6 +1,6 @@
 # Handoff: games review, Docker and Kubernetes
 
-Written on 2026-12-09, when the owner asked for this work to stop early. **It isn't finished.** The Docker and Kubernetes engines work, but each has only one level. The review covered about half of the subjects.
+Written on 2026-12-09, when the owner asked for this work to stop early, and updated the same day when a second session reviewed linux, regex, bash, networking, security and systemd. **It isn't finished.** The Docker and Kubernetes engines work, but each has only one level. Every subject except Docker and Kubernetes has now been reviewed.
 
 ## What I was doing
 
@@ -13,15 +13,17 @@ Three things: reviewing every existing level against current sources and fixing 
 | git | 30 | 40 | Reviewed and fixed |
 | ssh | 6 | 11 | Reviewed and fixed |
 | sql | 9 | 16 | Reviewed and fixed, no checkpoint yet |
-| linux | 13 | 13 | **Not changed.** Findings below |
-| regex | 8 | 8 | **Not changed.** Findings below |
-| bash | 8 | 8 | **Not changed.** Findings below |
-| networking | 8 | 8 | **Not changed.** Findings below |
-| security | 5 | 5 | **Not changed.** Findings below |
-| systemd | 6 | 6 | **Not changed.** Findings below |
+| linux | 13 | 18 | Reviewed and fixed, 2 checkpoints |
+| regex | 8 | 11 | Reviewed and fixed, 1 checkpoint |
+| bash | 8 | 12 | Reviewed and fixed, 1 checkpoint |
+| networking | 8 | 11 | Reviewed and fixed, 1 checkpoint |
+| security | 5 | 8 | Reviewed and fixed, 1 checkpoint |
+| systemd | 6 | 10 | Reviewed and fixed, 1 checkpoint |
 | docker | 0 | 1 | Engine done, levels not written |
 | kubernetes | 0 | 1 | Engine done, levels not written |
-| **Total** | **93** | **117** | |
+| **Total** | **93** | **139** | |
+
+**Proposed README counts** (README.md line 167 still says 117; this session didn't edit it): "There are 139 levels: git (40), Linux (18), regex and text tools (11), bash scripting (12), SSH (11), networking and HTTP (11), SQL (16), security basics (8), systemd unit files (10), and one each so far for Docker and Kubernetes." 
 
 No level ID was renamed. Every ID in `practice.json` still exists.
 
@@ -117,7 +119,23 @@ What depends on it:
 - *Kubernetes:* namespaces and `-A`; first Deployment; fix a manifest the API rejects (`--dry-run=server`); scale and keep the file the same; a Service whose selector matches nothing; bad image then `rollout undo`; undo to a chosen revision; Secrets are only base64; Role and RoleBinding checked with `auth can-i`; a ServiceAccount limited to one namespace; pending from a taint; no node has the label; a request too large; drain a node; OOM (scripted); read `logs --previous` (scripted); ResourceQuota; switch context; a checkpoint. Read levels: readiness against liveness, and NetworkPolicy, which nothing here enforces.
 - Each level says "no real containers" at the start, because `opening_text` adds it. If a level can't be honest under that limit, don't ship it. Test each one with `ATHENA_GAMES_DOWNLOADS` set to a scratch folder.
 
-**Review not done, with what was found but not applied**
+**Second review: linux, regex, bash, networking, security, systemd**
+
+Each level was read against the man pages on this machine (GNU findutils 4.11, tar 1.35, grep, sed, gawk, bash, curl, OpenSSL 4.0.3, GnuPG, systemd 262) and the linked pages, and every changed or new level passed `athena games verify` after merging `linux-poweruser`. Every level in these six subjects now has links, checked to load (man7.org, freedesktop.org, Greg's wiki, MDN, curl.se, docs.openssl.org, gnupg.org, nftables wiki, Arch Wiki, regular-expressions.info, Grymoire). gnu.org timed out from here every time, so no gnu.org links were added.
+
+- **Lab identity leak, fixed in the engine.** Setup scripts, checks and solutions ran with the host's real `/etc/passwd` (the owner's username, full name and every other account). Only the learner's shell had the made-up `learner` account. `lab.identity_binds` now gives setup, checks and solutions the same one-user files, and `tests/games/test_lab.py` checks it. No setup script in these six subjects wrote a username itself (gpg and openssl names are all given explicitly), but now one can't by accident.
+- **Still visible in every lab, not fixed:** `/etc/hostname`, `/etc/machine-id` and the rest of the real `/etc` are bound read-only, so `cat /etc/hostname` shows the real machine's name, even though `hostname` says athena-lab. That's `core/sandbox.py`, which other work was touching, so it's left for a decision.
+- *linux:* `run-script` no longer passes `chmod 775` and checks backup.conf kept 644. `tidy-logs` works out ages at check time from the files' own times (gzip keeps them), so a resumed run passes, and it's no longer titled a checkpoint (the ID can't change). `changed-after-deploy` drops the `-mtime -5` solution and the `$(find ...)` loop. `disk-hog` and `pack-release` use `-print0`. `split-output` feedback reworded. New: `broken-links`, `polite-stop` (SIGTERM, then SIGKILL, with a program that saves on TERM), `sort-by-column`, `checkpoint-files`, `checkpoint-everyday`.
+- *regex:* `sum-one-user` gives sam 61 to 900 MB, as planned. `strip-tags` says `.*?` isn't lazy in sed, with a wrong way that shows it. New: `literal-dots`, `slow-requests` (awk compares a word with a number as text, so a header line slips in), `checkpoint-text`.
+- *bash:* `spaces` feedback only fires when names with spaces are the cause, with separate messages for doubled spaces, other endings and a destination with a space. `stop-on-failure` offers `|| exit` and links BashFAQ/105. Checked that bash runs an EXIT trap after SIGTERM and SIGINT, as `trap-cleanup` says. New: `loop-count` (BashFAQ/024), `pipe-failure` (pipefail and grep's status 1), `keep-arguments` (`"$@"` and arrays), `checkpoint-scripts`.
+- *networking:* new `status-codes`, `refused-or-dropped` (about 45 s to verify, because a timeout has to be waited for) and `checkpoint-network`.
+- *security:* `verify-checksums` says MD5 and SHA-1 aren't enough. `verify-signature` leads to the new `check-the-key`, two keys with one name told apart by fingerprint. `secret-in-history` uses `git log --all`. New: `check-the-key`, `expiry-dates`, `checkpoint-handover`.
+- *systemd:* checks use `--man=no`, ignore verify's exit status, and count only lines that start with the file's path and a line number or with its unit name. That second form is needed, because "not executable" and "Timer unit lacks value setting" don't carry the path. Settings are read by section with one awk helper copied into each check. Feedback no longer matches verify's exact words. `nightly-job` is no longer titled a checkpoint, and checks its script with `file.executable`. New: `drop-in`, `wait-for-network`, `secret-env`, `checkpoint-from-cron`. Still only run on systemd 262: the new parsing is meant to cope with other versions' wording, but nobody has tried one.
+- *Generic "That's not it":* gone from every level in these six subjects. A level that can't name the exact mistake has a `wrong_answer` that says what to check.
+- *Flag notes added:* find `-xtype` and `-L`, sort `-t`, `-k`, `-r` (and sort now clusters), tr `-c`, tar `--null`, pkill `-KILL` and `-9`, pgrep `-x`, openssl x509 `-enddate`, `-startdate`, `-checkend`.
+- *Also fixed, from another session's report:* `git/review-diff` could pass its wrong answer by chance (about 3 in 16). The ranges can't overlap now, and it was verified 8 times in a row.
+
+**What the first review found.** The items for the six subjects above are all applied now. The jq subject, the git gaps and the SQL checkpoint are still open.
 
 - *systemd:* the levels still expect empty `verify` output, tested only on 262. Plan: parse the unit by section, count only `verify` lines starting with the file's path and a line number, use `--man=no`, ignore the exit code. `write-unit` and `weekday-timer` feedback match exact messages that may differ by version. `nightly-job`'s title says Checkpoint, but it isn't flagged as one. Gaps: drop-ins including clearing `ExecStart=`, `After=` with `Wants=` for network-online.target, `Type=` choices, hardening, secrets in `Environment=`, cron to `OnCalendar`.
 - *linux:* `tidy-logs` needs a reset if resumed 5 or more days later. Fix by recording setup's time in the secret folder and working out ages at check time. Its title also says Checkpoint without the flag. `run-script` passes `chmod 775` although the goal says other users can't edit. `changed-after-deploy` uses `-mtime -5`, which goes stale, and its setup uses `for file in $(find ...)`. `disk-hog` and `pack-release` should use `-print0`. `split-output` has badly worded feedback.
@@ -162,11 +180,11 @@ At about 10 s per cluster start, and about 5 starts per level, 15 Kubernetes lev
 
 1. Write the Docker levels in `packages/games/src/athena/tools/games/levels/docker/`. Start with the running chapter. Add flag notes for `docker` and `kubectl` to `src/athena/data/flag_notes.json`. Neither has any yet, and `test_the_flags_in_its_solutions_are_explained` will insist.
 2. Try a real rollout in the cluster, then write the Kubernetes levels. Try the scripted stages as soon as a level needs them.
-3. Do the linux, regex and bash fixes listed above. They're small and already worked out.
-4. Do the systemd `verify` fix.
-5. Do networking and security, then new levels.
+3. ~~Do the linux, regex and bash fixes listed above.~~ Done, with networking, security and systemd. Decide whether labs should hide the real `/etc/hostname` and `/etc/machine-id`.
+4. ~~Do the systemd `verify` fix.~~ Done. Try it on a systemd other than 262.
+5. ~~Do networking and security, then new levels.~~ Done. Still open: a jq subject, `git/undo-rebase` and `git/force-with-lease`, and an SQL checkpoint.
 6. Drive nano and `git add -p`.
-7. Update the README's counts with each batch. They're hand-written, and so are the sizes in `downloads.describe`.
+7. Update the README's counts with each batch (proposed text is under Level counts). They're hand-written, and so are the sizes in `downloads.describe`.
 
 ## Fragile
 
