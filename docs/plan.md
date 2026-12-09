@@ -1048,6 +1048,8 @@ The 3-idea cap and `_idea_key` don't change: flag notes aren't ideas, and don't 
 
 #### 4.10.7 Revision: read commands when a terminal closes
 
+**Tested:** zsh, bash and fish all run their exit hook when a terminal is closed with a hangup, not only on `exit` (`tests/domains/test_tips.py`, against the real shells in a real terminal). Konsole itself hasn't been tested. A bash user's own `trap EXIT` is left alone, so that terminal is collected after the next one closes.
+
 This replaces the hourly ingest as the way tips learn. It is simpler, and needs no timer or login unit, so tips work whether or not login start is on.
 
 **How it works**

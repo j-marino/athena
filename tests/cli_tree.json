@@ -296,6 +296,34 @@
   "--save-snapshot",
   "--stable"
  ],
+ "tips": [
+  "--all"
+ ],
+ "tips data": [
+  "--json"
+ ],
+ "tips forget": [
+  "--all",
+  "--program",
+  "shape"
+ ],
+ "tips ignore": [
+  "program"
+ ],
+ "tips mute": [
+  "tip_id"
+ ],
+ "tips off": [
+  "--purge"
+ ],
+ "tips on": [
+  "--yes",
+  "-y"
+ ],
+ "tips quiet": [],
+ "tips session-end": [
+  "pid"
+ ],
  "update": [
   "--yes",
   "-y"
