@@ -4,7 +4,7 @@ import re
 import shutil
 from pathlib import Path
 
-from athena.core import filetypes, recipes
+from athena.core import cli_assist, distro, filetypes, recipes
 from athena.core.cli_assist import (
     MAX_FILES,
     MAX_LISTED,
@@ -22,33 +22,62 @@ from athena.domains.ctf import context_words, wordlists
 
 RECIPE_SECTIONS = ("ctf", "steg")
 _EXTRACTORS = {"unzip", "7z", "7za", "tar", "binwalk", "foremost", "gunzip", "bunzip2", "unxz"}
-# Where to get common CTF tools on Fedora, for when a command isn't found.
+# The package that has each common CTF tool, for when a command isn't found. Each name was checked
+# to ship that program, in the package lists of Fedora 45, Debian 13 and Ubuntu 24.04 (apt), Arch
+# and openSUSE Tumbleweed. A distribution is left out where it doesn't package the tool: Fedora's
+# and Debian's john have no zip2john, for example. Nothing is guessed.
 PACKAGES = {
-    "binwalk": "sudo dnf install binwalk",
-    "steghide": "sudo dnf install steghide",
-    "exiftool": "sudo dnf install perl-Image-ExifTool",
-    "john": "sudo dnf install john",
-    "zip2john": "sudo dnf install john",
-    "hashcat": "sudo dnf install hashcat",
-    "nmap": "sudo dnf install nmap",
-    "tshark": "sudo dnf install wireshark-cli",
-    "wireshark": "sudo dnf install wireshark",
-    "gdb": "sudo dnf install gdb",
-    "checksec": "sudo dnf install checksec",
-    "radare2": "sudo dnf install radare2",
-    "r2": "sudo dnf install radare2",
-    "pngcheck": "sudo dnf install pngcheck",
-    "foremost": "sudo dnf install foremost",
-    "sqlmap": "sudo dnf install sqlmap",
-    "gobuster": "sudo dnf install gobuster",
+    "binwalk": {"fedora": "binwalk", "debian": "binwalk", "arch": "binwalk", "suse": "binwalk"},
+    "steghide": {"fedora": "steghide", "debian": "steghide"},
+    "exiftool": {
+        "fedora": "perl-Image-ExifTool",
+        "debian": "libimage-exiftool-perl",
+        "arch": "perl-image-exiftool",
+        "suse": "exiftool",
+    },
+    "john": {"fedora": "john", "debian": "john", "arch": "john", "suse": "john"},
+    "zip2john": {"arch": "john", "suse": "john"},
+    "hashcat": {"fedora": "hashcat", "debian": "hashcat", "arch": "hashcat", "suse": "hashcat"},
+    "nmap": {"fedora": "nmap", "debian": "nmap", "arch": "nmap", "suse": "nmap"},
+    "tshark": {
+        "fedora": "wireshark-cli",
+        "debian": "tshark",
+        "arch": "wireshark-cli",
+        "suse": "wireshark",
+    },
+    "wireshark": {
+        "fedora": "wireshark",
+        "debian": "wireshark",
+        "arch": "wireshark-qt",
+        "suse": "wireshark-ui-qt",
+    },
+    "gdb": {"fedora": "gdb", "debian": "gdb", "arch": "gdb", "suse": "gdb"},
+    "checksec": {
+        "fedora": "checksec",
+        "debian": "checksec",
+        "arch": "checksec",
+        "suse": "checksec",
+    },
+    "radare2": {"fedora": "radare2", "arch": "radare2", "suse": "radare2"},
+    "r2": {"fedora": "radare2", "arch": "radare2", "suse": "radare2"},
+    "pngcheck": {"fedora": "pngcheck", "debian": "pngcheck", "suse": "pngcheck"},
+    "foremost": {"fedora": "foremost", "debian": "foremost", "arch": "foremost"},
+    "sqlmap": {"debian": "sqlmap", "arch": "sqlmap"},
+    "gobuster": {"fedora": "gobuster", "debian": "gobuster", "arch": "gobuster"},
+    "xxd": {"fedora": "xxd", "debian": "xxd", "arch": "tinyxxd", "suse": "xxd"},
+    "sox": {"fedora": "sox", "debian": "sox", "arch": "sox", "suse": "sox"},
+    "ffmpeg": {"fedora": "ffmpeg-free", "debian": "ffmpeg", "arch": "ffmpeg", "suse": "ffmpeg"},
+}
+# Ways to get a tool that work on any distribution, used when its package isn't listed above.
+ELSEWHERE = {
     "ffuf": "go install github.com/ffuf/ffuf/v2@latest",
     "stegseek": "Download it from https://github.com/RickdeJager/stegseek/releases",
     "zsteg": "gem install --user-install zsteg",
-    "xxd": "sudo dnf install vim-common",
     "pwn": "pipx install pwntools",
     "ghidra": "flatpak install flathub org.ghidra_sre.Ghidra",
-    "sox": "sudo dnf install sox",
-    "ffmpeg": "sudo dnf install ffmpeg-free",
+    "sqlmap": "pipx install sqlmap",
+    "zip2john": "Get John the Ripper's jumbo version, which has zip2john: "
+    "https://github.com/openwall/john/blob/bleeding-jumbo/doc/INSTALL",
 }
 
 
@@ -94,15 +123,30 @@ def on_command(
 # ---- by program
 
 
+def install_hint(program: str, machine: distro.Distro | None = None) -> str:
+    """How to install a CTF tool on this machine, or "" if Athena doesn't know for sure."""
+    machine = machine or distro.current()
+    names = PACKAGES.get(program, {})
+    if machine.names in names:
+        return distro.install_command(names[machine.names], machine)
+    return ELSEWHERE.get(program, "")
+
+
 def _not_found(program: str) -> list[Suggestion]:
-    install = PACKAGES.get(program)
+    install = install_hint(program)
     if install:
         return [_offer(f"Install {program}", install, f"{program} isn't installed.")]
+    # The Linux part finds the package for any program. Without it, do that here.
+    if "linux" in cli_assist.active_parts():
+        return []
+    search, note = distro.find_package(program, distro.current())
+    if not search or not re.fullmatch(r"[A-Za-z0-9._+-]+", program):
+        return []
     return [
         _offer(
             f"Find which package has {program}",
-            f"dnf provides '*/bin/{program}'",
-            "The command wasn't found. This finds the package that provides it.",
+            search,
+            f"The command wasn't found. This finds the package that provides it. {note}",
             "low",
         )
     ]

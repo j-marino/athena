@@ -13,6 +13,7 @@ PART = Part(
     commands=("collect", "debug-bundle"),
     provides={
         "answers": "athena.domains.system.overview.answers",
+        "assist": "athena.domains.shell.assist",
         "command_help": "athena.domains.shell.command_help",
         "commands": "athena.domains.system.commands",
     },

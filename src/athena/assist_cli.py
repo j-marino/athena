@@ -16,7 +16,7 @@ from rich.console import Console
 from rich.padding import Padding
 from rich.text import Text
 
-from athena.core import cli_assist, flag_notes, terminal
+from athena.core import cli_assist, flag_notes, parts, terminal
 from athena.core.findings import Finding
 from athena.core.registry import Discovery
 from athena.core.report import print_findings
@@ -49,7 +49,8 @@ def build(discovery: Discovery) -> typer.Typer:
             "Examples:\n"
             "athena assist install   add the hook to your shell, once (it asks first)\n"
             "athena assist           ideas for what you run in your other terminals\n"
-            "athena assist status    whether the hook is installed and watching\n\n"
+            "athena assist status    whether the hook is installed and watching\n"
+            "athena assist ideas ctf off   no CTF ideas, for ordinary curl or git clone\n\n"
             "Only commands are seen, after you run them, never their output. A command\n"
             "starting with a space is skipped."
         ),
@@ -87,6 +88,10 @@ def build(discovery: Discovery) -> typer.Typer:
                         style="dim",
                     )
                 )
+                if interactive:
+                    console.print(
+                        Text("Type e and a number, like e1, to see what every flag means.", "dim")
+                    )
                 while True:
                     for command in watcher.read():
                         latest = _suggestions(discovery, command, session)
@@ -152,6 +157,35 @@ def build(discovery: Discovery) -> typer.Typer:
             typer.echo(terminal.hook(shell or _default_shell()), nl=False)
         except terminal.TerminalError as exc:
             _fail(str(exc))
+
+    @app.command()
+    def ideas(
+        part: Annotated[
+            str | None, typer.Argument(help="A part, like ctf or linux. Leave out to list them.")
+        ] = None,
+        state: Annotated[str | None, typer.Argument(help="on or off.")] = None,
+    ) -> None:
+        """Turn one part's ideas on or off, like CTF ideas on a machine you use for other work.
+
+        With nothing after it, it lists each part with ideas and whether they're on. It changes
+        every assistant, the TUI's too, from the next command you run.
+        """
+        known = cli_assist.idea_parts()
+        off = cli_assist.ideas_off()
+        if part is None:
+            for name in known:
+                shown = "off" if name in off else "on"
+                console.print(f"{name}: {shown}", markup=False, highlight=False)
+            console.print(
+                Text("Change one with: athena assist ideas PART on|off", style="dim"),
+            )
+            return
+        if part not in known:
+            _fail(f"No installed part called {part} has ideas. These do: {', '.join(known)}.")
+        if state not in ("on", "off"):
+            _fail("Say on or off, like: athena assist ideas ctf off")
+        cli_assist.set_ideas(part, state == "on")
+        console.print(f"{part} ideas are {state}.", markup=False, highlight=False)
 
     @app.command()
     def status() -> None:
@@ -262,6 +296,10 @@ def _choose(line: str, suggestions: list[Suggestion]) -> None:
             for note in flag_notes.script_notes(payload):
                 console.print(Text(f"{note.program} {note}", style="dim"))
         return
+    explain = choice[:1].casefold() == "e" and choice[1:].isdecimal()
+    if explain and 1 <= int(choice[1:]) <= len(suggestions):
+        _explain_all(suggestions[int(choice[1:]) - 1].payload)
+        return
     if not choice.isdecimal() or not 1 <= int(choice) <= len(suggestions):
         console.print(Text(f"There's no idea numbered {sanitize(choice)}.", style="yellow"))
         return
@@ -276,6 +314,36 @@ def _choose(line: str, suggestions: list[Suggestion]) -> None:
         )
         return
     _run(item)
+
+
+_SOURCES = {"notes": "Athena's notes", "manual": "its manual page"}
+
+
+def _explain_all(payload: str) -> None:
+    """Every flag in an idea's commands, with where each meaning came from. Nothing is run.
+
+    Meanings from manual pages appear only here, when asked for, and the source is always
+    shown. A flag Athena can't explain says so, rather than getting a guess.
+    """
+    helper = parts.provider("command_help")
+    shown = 0
+    for line in payload.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if helper is None:
+            rows = [(n.program, n.flag, n.meaning, "notes") for n in flag_notes.notes_for(line)]
+        else:
+            rows = [(e.program, e.flag, e.meaning, e.source) for e in helper.explain_all(line)]
+        for program, flag, meaning, source in rows:
+            shown += 1
+            if meaning:
+                text = f"{program} {flag}  {meaning}   (from {_SOURCES.get(source, source)})"
+                console.print(Text(sanitize(text)), soft_wrap=True)
+            else:
+                text = f"{program} {flag}  Athena doesn't know this one. Try: man {program}"
+                console.print(Text(sanitize(text), style="dim"), soft_wrap=True)
+    if not shown:
+        console.print(Text("There are no flags to explain in that one.", style="dim"))
 
 
 def _run(item: Suggestion) -> None:
