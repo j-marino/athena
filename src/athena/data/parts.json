@@ -125,6 +125,24 @@
     "lifetime",
     "systems programming"
    ]
+  },
+  "recon": {
+   "title": "Recon",
+   "summary": "What's plugged in, what this machine talks to, and what's around you. Only listens.",
+   "tools": [
+    "recon"
+   ],
+   "topics": [
+    "usb",
+    "badusb",
+    "found usb",
+    "usb stick",
+    "connections",
+    "what is my computer talking to",
+    "public ip",
+    "vpn leak",
+    "recon"
+   ]
   }
  }
 }

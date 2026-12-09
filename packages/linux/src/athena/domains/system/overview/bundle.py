@@ -12,7 +12,7 @@ import stat
 from pathlib import Path
 
 from athena import __version__
-from athena.core import parts, sandbox
+from athena.core import parsing, parts, sandbox
 from athena.core.terminal import redact
 from athena.domains.system.overview import activity as attempts
 from athena.domains.system.overview import collect, rules
@@ -48,7 +48,7 @@ def _personal_words(snapshot: dict) -> list[str]:
         if len(fields) >= 3 and fields[2].isdecimal() and int(fields[2]) >= 1000:
             words.add(fields[0])
     for line in snapshot["sources"].get("connections", {}).get("stdout", "").splitlines():
-        name = re.split(r"(?<!\\):", line)[0].replace("\\:", ":")
+        name = parsing.nmcli_unescape(parsing.nmcli_fields(line)[0])
         words.add(name)
     words.update(snapshot.get("trusted_networks", []))
     tried = attempts.ssh_attempts(snapshot["sources"].get("log_ssh", {}).get("stdout", ""))

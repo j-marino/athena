@@ -1,0 +1,15 @@
+802-11-wireless:yes
+loopback:yes
+bridge:yes
+bridge:yes
+bridge:yes
+802-11-wireless:yes
+802-11-wireless:yes
+802-11-wireless:yes
+802-11-wireless:no
+802-11-wireless:yes
+802-11-wireless:yes
+802-11-wireless:yes
+802-11-wireless:yes
+802-11-wireless:yes
+802-11-wireless:yes
