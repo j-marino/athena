@@ -154,6 +154,10 @@ RECON: dict[tuple[str, ...], int] = {
     # which on Fedora Workstation is every port from 1025 up.
     ("ss", "-H", "-tulne"): RECON_TIMEOUT,
     ("firewall-cmd", "--list-ports"): RECON_TIMEOUT,
+    # Network discovery: this machine's own addresses and the links they're on, so a scope can only
+    # be a network it's directly connected to (`athena recon network scope add`).
+    ("ip", "-j", "addr", "show"): RECON_TIMEOUT,
+    ("ip", "-j", "route", "show"): RECON_TIMEOUT,
 }
 ALLOWED = ALLOWED | frozenset(RECON)
 # How long a command may take when its caller doesn't say. Anything not listed gets DEFAULT_TIMEOUT.

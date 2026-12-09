@@ -93,10 +93,21 @@ def test_recon_checks_cannot_reach_the_network_or_start_programs_themselves():
             assert not module.startswith(("athena.tools", "athena.tui")), f"{path}: {module}"
 
 
-def test_only_the_public_lookup_may_use_the_network_in_recon():
-    """The one request recon makes lives in tools/recon/public.py, and nowhere else."""
+NETWORK_IN_RECON = {
+    # The public lookup: HTTPS to stat.ripe.net only, when a person asks.
+    "public.py",
+    # Network discovery, the only code that probes other devices. It needs raw sockets for pings,
+    # port checks, mDNS, SSDP and NetBIOS, and httpx for UPnP descriptions, but only for ranges a
+    # person added with `athena recon network scope add`, after they say yes that time. The
+    # packets it builds and the answers it reads live in lan_wire.py, which has no sockets.
+    "lan_scan.py",
+}
+
+
+def test_only_the_public_lookup_and_network_discovery_may_use_the_network_in_recon():
+    """Recon's requests live in tools/recon/public.py and lan_scan.py, and nowhere else."""
     for path in source_files("tools", "recon"):
-        if path.name == "public.py":
+        if path.name in NETWORK_IN_RECON:
             continue
         for module in imported_modules(path):
             assert module.split(".")[0] not in NETWORK_MODULES, f"{path}: {module}"
