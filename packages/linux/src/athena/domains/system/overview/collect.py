@@ -211,6 +211,8 @@ def collect() -> dict:
             name: pool.submit(probe.run, argv, _TIMEOUTS.get(name, probe.DEFAULT_TIMEOUT))
             for name, argv in COMMANDS.items()
         }
+        # dnf is the slowest thing here, so it shouldn't wait for the rest to finish first.
+        packages = pool.submit(package_checks.collect_sources, package_checks.FAST)
     sources = {}
     for name, future in futures.items():
         result = future.result()
@@ -232,7 +234,7 @@ def collect() -> dict:
         "sources": sources,
         "packages": {
             "cache_updated": package_checks.cache_updated(),
-            "sources": package_checks.collect_sources(package_checks.FAST),
+            "sources": packages.result(),
         },
         "files": {name: _read_small(path) for name, path in PROC_FILES.items()},
         "authorized_keys": keys,

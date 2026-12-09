@@ -11,7 +11,9 @@ This is the working plan, kept in the repo so it changes with the code. Measurem
 - **Left out on purpose for now:** apt and pacman backends, the rule-keyed ranking of 5b (older findings use provisional rule ids), sorting tests by part so each part is proven alone in CI, splitting flag notes by part, and the external plugin protocol.
 - **Waiting on a person:** playing the levels, and running `athena collect` under real sudo.
 
-**Measured after Phase 3, on the benchmark in `scripts/bench.py`:** the flag search went from 1,591 ms to 248 ms on 4 MiB (the plan's estimate of 590x was for two patterns alone, and the other steps remain), and `athena decode auto` from about 360 ms to about 120 ms. The bash hook went from about 900 µs to 30 µs per prompt.
+**Measured, on one machine, by `scripts/bench.py` and timing the real commands:** the flag search went from 1,591 ms to 248 ms on 4 MiB, and the bash hook from about 900 µs to 30 µs per prompt. An earlier figure here said `athena decode auto` went from 360 ms to 120 ms. That was wrong: the script only imported the module and never ran the command. The real time was about 275 ms before Typer was pinned (see the numbers in the commit that pinned it).
+
+**Rust, checked again with measurements:** most slow time and memory is in other programs, like `dnf` (214 MB) and `journalctl` (52 MB), which Rust can't change. A prototype scanner was about 4 to 11 times faster on base64 and hex, and slower on prefixes, but files of 1 MiB or more already go to `strings | grep`. The owner chose to skip Rust. A small always-running watcher, at 2.3 MB against Python's 9 MB, is still the most likely reason to revisit that, for instant warnings.
 
 **Owner's decisions so far:**
 - Work happens on `linux-poweruser`, phase by phase.

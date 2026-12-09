@@ -4,6 +4,7 @@ import base64
 import binascii
 import codecs
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import islice
 
@@ -33,7 +34,9 @@ _GENERIC_LENGTH = 16
 _UPPER = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 _GENERIC_CHARACTERS = _UPPER | frozenset(b"0123456789_")
 _BASE64_TOKEN = re.compile(rb"[A-Za-z0-9+/]{16,}={0,2}")
-_HEX_TOKEN = re.compile(rb"\b(?:[0-9a-fA-F]{2}){8,}\b")
+# Whole runs of hex, standing alone. Checking the length is even afterwards is about twice as fast
+# as a pattern that counts pairs, and finds the same tokens.
+_HEX_TOKEN = re.compile(rb"(?<![0-9A-Za-z_])[0-9a-fA-F]{16,}(?![0-9A-Za-z_])")
 MAX_TOKENS = 500
 # Files at least this big have their flag search done by the "flags" recipe, when it can run.
 DELEGATE_MIN_BYTES = 1024 * 1024
@@ -116,12 +119,18 @@ def find_flags(
         decoded = _decode_base64(match.group())
         if decoded:
             record(_matches(decoded, custom, False), "base64")
-    for match in islice(_HEX_TOKEN.finditer(data), MAX_TOKENS):
-        record(_matches(bytes.fromhex(match.group().decode()), custom, False), "hex")
+    for token in islice(_hex_tokens(data), MAX_TOKENS):
+        record(_matches(bytes.fromhex(token.decode()), custom, False), "hex")
     if try_xor and len(data) <= MAX_XOR_BYTES:
         for key, value in _single_byte_xor(data, custom, prefix):
             hits.setdefault(value, f"XOR with key 0x{key:02x}")
     return [FlagHit(value, how) for value, how in hits.items()]
+
+
+def _hex_tokens(data: bytes) -> Iterator[bytes]:
+    for match in _HEX_TOKEN.finditer(data):
+        if len(match.group()) % 2 == 0:
+            yield match.group()
 
 
 def is_known_flag(value: str, prefix: str = "") -> bool:
