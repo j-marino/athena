@@ -24,45 +24,65 @@ path = "notes/serve.sh"
 text = "#!/bin/sh\necho \"This would serve the notes site with: $*\"\n"
 
 [[checks]]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/notes/notes.service"]
-output = ""
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/notes/notes.service)" ]
+'''
 
 [[checks]]
 type = "script"
 script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
 f=/lab/notes/notes.service
-n() { sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$f"; }
-n | grep -Eq '^Description=.*[^[:space:]]' || exit 1
-n | grep -E '^ExecStart=' | tail -1 | grep -Eq '/lab/notes/serve\.sh[[:space:]]+--port[[:space:]=]+8080([^0-9]|$)' || exit 1
-n | grep -Eq '^WantedBy=(.*[[:space:]])?multi-user\.target([[:space:]]|$)'
+v $f Unit Description | grep -q '[^[:space:]]' || exit 1
+v $f Service ExecStart | grep -Eq '^[-@:+!]*/lab/notes/serve\.sh[[:space:]]+--port[[:space:]=]+8080([^0-9]|$)' || exit 1
+vals $f Install WantedBy | grep -Eq '(^|[[:space:]])multi-user\.target([[:space:]]|$)'
 '''
 
 [[feedback]]
 says = "ExecStart needs a full path that starts with a slash, or a plain program name. A service does not run from your folder, so ./ cannot work."
 [feedback.when]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/notes/notes.service"]
-contains = "Neither a valid executable name nor an absolute path"
-exit = 1
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+v /lab/notes/notes.service Service ExecStart | grep -Eq '^[-@:+!]*\.'
+'''
 
 [[feedback]]
 says = "WantedBy is in the wrong section. verify says which section it found it in, and systemd would ignore it there. It belongs in [Install]."
 [feedback.when]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/notes/notes.service"]
-contains = "Unknown key 'WantedBy'"
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -n "$(vals /lab/notes/notes.service Unit WantedBy)$(vals /lab/notes/notes.service Service WantedBy)" ]
+'''
 
 [[feedback]]
 says = "This unit could run, but nothing says when it belongs at boot. Without WantedBy=multi-user.target in an [Install] section, enabling it would not put it in the normal boot."
 [feedback.when]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/notes/notes.service"]
-output = ""
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/notes/notes.service)" ]
+'''
 [feedback.unless]
 type = "script"
 script = '''
-sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/notes/notes.service | grep -Eq '^WantedBy=(.*[[:space:]])?multi-user\.target([[:space:]]|$)'
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+vals /lab/notes/notes.service Install WantedBy | grep -Eq '(^|[[:space:]])multi-user\.target([[:space:]]|$)'
 '''
 
 [[feedback]]
@@ -76,13 +96,20 @@ sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/notes/notes.serv
 [[feedback]]
 says = "Add a Description to [Unit]. systemctl status and the logs show it, so whoever reads them later knows what this is."
 [feedback.when]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/notes/notes.service"]
-output = ""
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/notes/notes.service)" ]
+'''
 [feedback.unless]
 type = "script"
 script = '''
-sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' /lab/notes/notes.service | grep -Eq '^Description=.*[^[:space:]]'
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+v /lab/notes/notes.service Unit Description | grep -q '[^[:space:]]'
 '''
 
 [hints]
@@ -169,3 +196,7 @@ expect_says = "told its port"
 [explain]
 what_changed = "There's now a unit file that says what the program is, how to run it, and which boot target wants it. It describes a service: nothing was started."
 bites = "A service doesn't start in the folder or with the settings of your shell. A program that works when you type it can still fail under systemd, so set WorkingDirectory= or Environment= when it needs them."
+links = [
+  { title = "systemd.unit manual page: see [Install]", url = "https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html" },
+  { title = "systemd.service manual page: see ExecStart=", url = "https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html" },
+]

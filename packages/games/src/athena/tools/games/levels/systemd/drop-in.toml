@@ -1,0 +1,128 @@
+format = 1
+id = "systemd/drop-in"
+revision = 1
+title = "Change a packaged unit without editing it"
+order = 35
+chapter = "units"
+needs = ["systemd-analyze", "systemctl"]
+teaches = ["drop-in files", "clearing ExecStart=", "/etc against /usr/lib"]
+goal = "Inside the folder called root, a drop-in for shop.service makes it run with --port 8080, and the packaged file in root/usr/lib/systemd/system is unchanged."
+brief = """
+The shop package ships root/usr/lib/systemd/system/shop.service, which runs the shop on port 80. Your server
+needs port 8080. The next package update replaces any file under /usr/lib, so a change there would be lost.
+systemd reads extra settings from a folder named after the unit with .d at the end, in root/etc/systemd/system,
+from files ending in .conf. That's called a drop-in. Nothing runs here: Athena reads your files.
+"""
+
+[setup]
+script = """
+cp root/usr/lib/systemd/system/shop.service "$ATHENA_SECRET/packaged"
+"""
+
+[[setup.files]]
+path = "root/usr/lib/systemd/system/shop.service"
+text = """
+[Unit]
+Description=Corner Shop web site
+
+[Service]
+ExecStart=/usr/bin/true --port 80
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+[[checks]]
+type = "script"
+script = '''cmp -s /lab/root/usr/lib/systemd/system/shop.service /athena-secret/packaged'''
+
+[[checks]]
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+d=/lab/root/etc/systemd/system/shop.service.d
+set -- "$d"/*.conf
+[ -f "$1" ] || exit 1
+# Drop-ins are read in name order, so ExecStart= lines from all of them, in that order.
+lines=$(for f in "$@"; do vals "$f" Service ExecStart; done)
+[ "$(printf '%s\n' "$lines" | head -n 1)" = "" ] || exit 1
+[ "$(printf '%s\n' "$lines" | sed '/^$/d' | wc -l)" = 1 ] || exit 1
+printf '%s\n' "$lines" | tail -n 1 | grep -Eq -- '--port[= ]8080([^0-9]|$)'
+'''
+
+[[feedback]]
+says = "The packaged file has changed. The next update would overwrite it, and your change would be gone. Use game reset, and put the change in a drop-in under root/etc/systemd/system instead."
+when = { type = "script", script = '''! cmp -s /lab/root/usr/lib/systemd/system/shop.service /athena-secret/packaged''' }
+
+[[feedback]]
+says = "There's a .conf file, but not in a folder systemd reads for shop.service. The folder must be named exactly shop.service.d, in root/etc/systemd/system."
+when = { type = "script", script = '''[ ! -d /lab/root/etc/systemd/system/shop.service.d ] && find /lab/root -name '*.conf' | grep -q .''' }
+
+[[feedback]]
+says = "The folder is right, but systemd only reads files in it that end in .conf."
+when = { type = "script", script = '''d=/lab/root/etc/systemd/system/shop.service.d; [ -d "$d" ] && ! ls "$d"/*.conf >/dev/null 2>&1 && [ -n "$(ls -A "$d")" ]''' }
+
+[[feedback]]
+says = "The drop-in adds a second ExecStart, and doesn't replace the first. For a normal service, systemd refuses two of them. Put an empty ExecStart= line first, which clears the list, then your new one."
+when = { type = "script", script = '''f=$(ls /lab/root/etc/systemd/system/shop.service.d/*.conf 2>/dev/null | head -n 1); [ -n "$f" ] && grep -q 'ExecStart=.*8080' "$f" && ! grep -Eq '^[[:space:]]*ExecStart[[:space:]]*=[[:space:]]*$' "$f"''' }
+
+[[feedback]]
+says = "The drop-in has settings, but no [Service] heading above them, so systemd doesn't know which section they belong to. A drop-in needs its section headings, like a unit file."
+when = { type = "script", script = '''f=$(ls /lab/root/etc/systemd/system/shop.service.d/*.conf 2>/dev/null | head -n 1); [ -n "$f" ] && grep -q ExecStart "$f" && ! grep -q '^\[Service\]' "$f"''' }
+
+[hints]
+steps = [
+  "Leave the packaged file alone. A drop-in file adds to it, and only needs the lines you want to change, under their section heading.",
+  "Make the folder root/etc/systemd/system/shop.service.d and a file in it like override.conf. Most settings replace the old value, but ExecStart= is a list: an empty ExecStart= clears it before you add the new command.",
+  "mkdir -p root/etc/systemd/system/shop.service.d, then write override.conf there with [Service], then ExecStart= on its own line, then ExecStart=/usr/bin/true --port 8080.",
+]
+
+[[solutions]]
+why = "Clear the packaged command, then give the new one, in a drop-in that updates won't touch."
+run = [
+  "mkdir -p root/etc/systemd/system/shop.service.d",
+  "printf '[Service]\\nExecStart=\\nExecStart=/usr/bin/true --port 8080\\n' > root/etc/systemd/system/shop.service.d/override.conf",
+  "cat root/etc/systemd/system/shop.service.d/override.conf",
+]
+
+[[solutions]]
+why = "Any name ending in .conf works. Numbers at the front set the order when there are several."
+run = ['''
+mkdir -p root/etc/systemd/system/shop.service.d
+cat > root/etc/systemd/system/shop.service.d/50-port.conf <<'END'
+[Service]
+# Clear the packaged command first.
+ExecStart=
+ExecStart=/usr/bin/true --port 8080
+END
+''']
+
+[[not_solutions]]
+why = "Editing the packaged file works until the next update."
+run = ["sed -i 's/--port 80$/--port 8080/' root/usr/lib/systemd/system/shop.service"]
+expect_says = "packaged file has changed"
+
+[[not_solutions]]
+why = "Without the empty line, the drop-in adds a second command."
+run = [
+  "mkdir -p root/etc/systemd/system/shop.service.d",
+  "printf '[Service]\\nExecStart=/usr/bin/true --port 8080\\n' > root/etc/systemd/system/shop.service.d/override.conf",
+]
+expect_says = "doesn't replace the first"
+
+[[not_solutions]]
+why = "A file without .conf at the end isn't read."
+run = [
+  "mkdir -p root/etc/systemd/system/shop.service.d",
+  "printf '[Service]\\nExecStart=\\nExecStart=/usr/bin/true --port 8080\\n' > root/etc/systemd/system/shop.service.d/override",
+]
+expect_says = "end in .conf"
+
+[explain]
+what_changed = "A small drop-in in /etc now clears the packaged ExecStart= and sets one with --port 8080. The packaged file is as the package left it, so updates can't undo your change."
+bites = "On a real machine, systemctl edit shop.service makes this drop-in for you, and systemctl cat shop.service shows the file with its drop-ins, in the order they apply. After changing files by hand, run systemctl daemon-reload, or systemd keeps using the old settings."
+links = [
+  { title = "systemd.unit manual page: see drop-in directories", url = "https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html" },
+  { title = "Arch Wiki: systemd drop-in files", url = "https://wiki.archlinux.org/title/Systemd#Drop-in_files" },
+]

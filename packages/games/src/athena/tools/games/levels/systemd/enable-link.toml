@@ -121,3 +121,6 @@ expect_says = "unit file is gone"
 [explain]
 what_changed = "One symbolic link was removed and another was made in multi-user.target.wants. That is all enabling did: it decides what starts at boot, and nothing was started or stopped."
 bites = "On a real machine, enable doesn't start a service and disable doesn't stop one, so the old job keeps running until you stop it. Adding --now does both at once. Hand-made links work, but systemctl reads [Install] for you and gets them right."
+links = [
+  { title = "systemctl manual page: see enable and --root", url = "https://www.freedesktop.org/software/systemd/man/latest/systemctl.html" },
+]
