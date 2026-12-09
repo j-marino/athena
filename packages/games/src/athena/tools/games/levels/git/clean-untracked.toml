@@ -1,0 +1,116 @@
+format = 1
+id = "git/clean-untracked"
+revision = 1
+title = "Clear out stray files, and keep your ignored ones"
+order = 65
+chapter = "basics"
+needs = ["git"]
+teaches = ["clean -n", "clean -fd", "clean -x"]
+goal = "Remove scratch.txt and the tmp folder. Keep .env, the build folder, and your unfinished edit to hours.txt."
+brief = """
+An experiment left junk in your project: scratch.txt and a folder called tmp. Git isn't tracking any
+of it, so git restore and git reset leave it alone. Your folder also has .env, which holds your own
+settings. .gitignore tells git to ignore it, and it's in no commit, so a copy lost here is lost for
+good. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+printf '.env\\nbuild/\\n' > .gitignore
+echo '9 to 5' > hours.txt
+git add .
+git commit -qm 'Add hours'
+echo 'API_URL=https://example.invalid' > .env
+mkdir build tmp
+echo 'compiled' > build/app
+echo 'trying things' > scratch.txt
+echo 'one' > tmp/a.txt
+echo 'two' > tmp/b.txt
+echo 'Sundays closed' >> hours.txt
+"""
+
+[[checks]]
+type = "file.absent"
+path = "shop/scratch.txt"
+
+[[checks]]
+type = "file.absent"
+path = "shop/tmp"
+
+[[checks]]
+type = "file.contains"
+path = "shop/.env"
+text = "API_URL"
+
+[[checks]]
+type = "file.exists"
+path = "shop/build/app"
+
+[[checks]]
+type = "file.contains"
+path = "shop/hours.txt"
+text = "Sundays closed"
+
+[[checks]]
+type = "git.stash_count"
+repo = "shop"
+count = 0
+
+[[feedback]]
+when = { type = "file.absent", path = "shop/.env" }
+says = "Your .env file is gone. -x also deletes files git ignores, and git never had a copy, so it can't bring this back. Use game reset, and check first with git clean -n -d."
+
+[[feedback]]
+when = { type = "not", check = { type = "file.contains", path = "shop/hours.txt", text = "Sundays closed" } }
+says = "Your unfinished edit to hours.txt is gone. git clean never touches tracked files, but git restore and git reset --hard do. Use game reset to get it back."
+
+[[feedback]]
+when = { type = "git.stash_count", repo = "shop", count = 1 }
+says = "The stash holds things now, so they aren't really gone, and your unfinished edit went with them. git stash pop brings them back. git clean is the tool for this."
+
+[[feedback]]
+when = { type = "file.absent", path = "shop/scratch.txt" }
+unless = { type = "file.absent", path = "shop/tmp" }
+says = "scratch.txt went, but the tmp folder is still there. git clean leaves folders alone unless you add -d."
+
+[hints]
+steps = [
+  "Git can delete what it isn't tracking. It's the one git command here with no undo, so look before you delete.",
+  "git clean -n shows what would go, and deletes nothing. -d includes folders. Git refuses to delete without -f. Stay away from -x here.",
+  "git clean -n -d to look, then git clean -f -d",
+]
+
+[[solutions]]
+why = "Look first, then delete what git isn't tracking and isn't ignoring."
+run = ["git clean -n -d", "git clean -f -d"]
+
+[[solutions]]
+why = "When you can name the files, plain rm does it too."
+run = ["rm -r scratch.txt tmp"]
+
+[[not_solutions]]
+why = "Without -d, folders stay."
+run = ["git clean -f"]
+expect_says = "unless you add -d"
+
+[[not_solutions]]
+why = "-x removes ignored files too, including your settings."
+run = ["git clean -f -d -x"]
+expect_says = "Your .env file is gone"
+
+[[not_solutions]]
+why = "reset --hard only touches tracked files. It leaves the junk, and throws away the edit you wanted."
+run = ["git reset --hard"]
+expect_says = "unfinished edit to hours.txt is gone"
+
+[explain]
+what_changed = "The untracked files and folder are gone. .env and build are still there because git ignores them, and hours.txt keeps your edit because git clean leaves tracked files alone."
+bites = "git clean has no undo: those files were never in git. People type git clean -fdx to get a fresh start, and it also deletes .env files and local settings. Run it with -n first."
+links = [
+  { title = "git clean", url = "https://git-scm.com/docs/git-clean" },
+  { title = "Pro Git: cleaning your working directory", url = "https://git-scm.com/book/en/v2/Git-Tools-Stashing-and-Cleaning" },
+]

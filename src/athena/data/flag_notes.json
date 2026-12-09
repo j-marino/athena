@@ -127,6 +127,8 @@
     "--security": "only updates that fix security problems"
   }},
   "git commit": {"flags": {
+    "--fixup": "mark this commit to be folded into that one by a later rebase",
+    "-S": "sign the commit",
     "-am": "stage tracked changes, and use this message",
     "-m": "use this as the commit message",
     "--amend": "replace the last commit instead of adding one",
@@ -154,6 +156,7 @@
     "-b": "create the branch and switch to it"
   }},
   "git rebase": {"flags": {
+    "--autosquash": "move commits marked with --fixup to where they belong",
     "--autostash": "set uncommitted changes aside, then restore them",
     "-i": "choose what happens to each commit",
     "--onto": "move commits onto this one",
@@ -165,6 +168,8 @@
     "--no-edit": "use the suggested message"
   }},
   "git log": {"flags": {
+    "-L": "follow this function or these lines back through history",
+    "--no-patch": "leave out the changes themselves",
     "--author": "only commits whose author matches",
     "--grep": "only commits whose message matches",
     "-i": "ignore upper and lower case when matching",
@@ -174,6 +179,30 @@
     "--stat": "list the files each commit changed",
     "-p": "show each commit's changes",
     "-S": "find commits that add or remove this text"
+  }},
+  "git clean": {"flags": {
+    "-n": "only show what would be deleted",
+    "-d": "include untracked folders",
+    "-f": "really delete: git refuses without this",
+    "-x": "also delete files git ignores"
+  }},
+  "git cherry-pick": {"flags": {
+    "-n": "apply the change without making a commit"
+  }},
+  "git fetch": {"flags": {
+    "--unshallow": "get the rest of the history a shallow clone left out",
+    "--depth": "fetch only this many of the newest commits"
+  }},
+  "git clone": {"flags": {
+    "--depth": "copy only this many of the newest commits, from one branch",
+    "--recurse-submodules": "also set up and fetch the submodules"
+  }},
+  "git submodule": {"flags": {
+    "--init": "set up submodules that haven't been set up yet",
+    "--remote": "use the newest commit, not the one the project recorded"
+  }},
+  "git diff": {"flags": {
+    "--name-only": "list only the names of the changed files"
   }},
   "sort": {"flags": {
     "-u": "keep only one of each repeated line",
@@ -189,6 +218,7 @@
     "-eq": "true if the numbers are equal"
   }},
   "git add": {"flags": {
+    "--renormalize": "apply the line-ending rules again to tracked files",
     "-p": "choose which hunks to stage"
   }},
   "git rm": {"flags": {
@@ -200,6 +230,9 @@
     "--index": "also bring back what was staged"
   }},
   "git push": {"flags": {
+    "--force": "overwrite the remote branch, whatever is on it",
+    "--force-with-lease": "overwrite only if the remote is as you last saw it",
+    "--force-if-includes": "also refuse if you haven't brought in what you last fetched",
     "-u": "remember this remote branch as the upstream",
     "--set-upstream": "remember this remote branch as the upstream",
     "--follow-tags": "also send annotated tags on pushed commits"
@@ -213,6 +246,7 @@
     "--no-edit": "use the suggested message"
   }},
   "git tag": {"flags": {
+    "-f": "replace a tag that already exists",
     "-a": "make an annotated tag",
     "-m": "use this as the tag's message"
   }},

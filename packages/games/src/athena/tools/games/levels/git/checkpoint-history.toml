@@ -1,0 +1,202 @@
+format = 1
+id = "git/checkpoint-history"
+revision = 1
+title = "Checkpoint: Tidy a messy branch before review"
+order = 245
+chapter = "history"
+checkpoint = true
+needs = ["git"]
+teaches = ["reflog", "rebase -i", "fixup", "drop"]
+goal = "feature/points sits on the latest main with exactly three commits: 'Add points', 'Show points on receipt', 'Add points page'. The debug token is in no commit on any branch. main stays as it is."
+brief = """
+feature/points is due for review, and it's in a state. Your last commit, 'Add points page', disappeared
+in a bad git reset --hard. 'wip' is a small fix that belongs in 'Add points'. 'Add debug token' has a
+token in it that must never go out. And main has moved on since you started. Nothing has been pushed.
+git rebase -i opens nano here: Ctrl+O then Enter saves, and Ctrl+X leaves. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+echo 'The Corner Shop' > name.txt
+git add name.txt
+git commit -qm 'Add shop name'
+git switch -qc feature/points
+echo 'points 1' > points.txt
+git add points.txt
+git commit -qm 'Add points'
+echo 'points 10' > points.txt
+git commit -qam 'wip'
+echo 'TOKEN=teal-fox-91' > debug.env
+git add debug.env
+git commit -qm 'Add debug token'
+echo 'points on receipt' > receipt.txt
+git add receipt.txt
+git commit -qm 'Show points on receipt'
+echo 'points page' > page.txt
+git add page.txt
+git commit -qm 'Add points page'
+git reset -q --hard HEAD~1
+git switch -q main
+echo '9 to 5' > hours.txt
+git add hours.txt
+git commit -qm 'Add opening hours'
+git switch -q feature/points
+"""
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "feature/points"
+subject = "Add points page"
+
+[[checks]]
+type = "git.ref_subject"
+repo = "shop"
+ref = "refs/heads/feature/points~1"
+subject = "Show points on receipt"
+
+[[checks]]
+type = "git.ref_subject"
+repo = "shop"
+ref = "refs/heads/feature/points~2"
+subject = "Add points"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/feature/points~2"
+path = "points.txt"
+contains = "points 10"
+
+[[checks]]
+type = "git.is_ancestor"
+repo = "shop"
+ancestor = "refs/heads/main"
+of = "refs/heads/feature/points"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/feature/points"
+count = 5
+
+[[checks]]
+type = "not"
+check = { type = "git.text_in_history", repo = "shop", text = "teal-fox-91" }
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Add opening hours"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/main"
+count = 2
+
+[[checks]]
+type = "file.absent"
+path = "shop/.git/rebase-merge"
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "not", check = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Add opening hours" } }
+says = "main has changed, and it should stay as it was. git reflog main shows where it was, or use game reset."
+
+[[feedback]]
+when = { type = "git.commit_count", repo = "shop", ref = "refs/heads/feature/points", count = 5 }
+unless = { type = "git.file_at", repo = "shop", ref = "refs/heads/feature/points~2", path = "points.txt", contains = "points 10" }
+says = "It's the right number of commits, but 'Add points' doesn't have the fix from 'wip'. Use fixup for that one, and not drop: drop throws its change away."
+
+[[feedback]]
+when = { type = "git.text_in_history", repo = "shop", text = "teal-fox-91" }
+unless = { type = "git.in_history", repo = "shop", ref = "refs/heads/feature/points", subject = "Add debug token" }
+says = "The token's commit is off feature/points, but another branch or tag still has it. Anyone with this repository could read it there. Delete that name."
+
+[[feedback]]
+when = { type = "not", check = { type = "git.in_history", repo = "shop", ref = "refs/heads/feature/points", subject = "Add points page" } }
+says = "'Add points page' is still missing, and a rebase can only move commits the branch has. Get it back first: git reflog feature/points shows where the branch was."
+
+[[feedback]]
+when = { type = "git.in_history", repo = "shop", ref = "refs/heads/feature/points", subject = "Add debug token" }
+says = "'Add points page' is back. Now rebase onto main. In the list, mark 'wip' as fixup, and delete the line for 'Add debug token'."
+
+[[feedback]]
+when = { type = "git.in_history", repo = "shop", ref = "refs/heads/feature/points", subject = "wip" }
+says = "'wip' is still there. In a rebase -i list, mark it as fixup so it goes into 'Add points'."
+
+[hints]
+steps = [
+  "Do this in order. Get the lost commit back first, then make one rebase onto main that does all the tidying at once.",
+  "git reset --hard with ORIG_HEAD or a reflog entry brings the lost commit back. In git rebase -i main, each line says what happens to one commit: fixup folds it into the one above, and drop removes it.",
+  "git reset --hard ORIG_HEAD, then git rebase -i main. Change 'pick' to 'fixup' on the wip line, change 'pick' to 'drop' on the token line, then Ctrl+O, Enter, Ctrl+X.",
+]
+
+[[solutions]]
+why = "Bring the commit back, then do it all in one rebase. Here sed makes the edits you'd make in the editor."
+run = [
+  "git reset --hard ORIG_HEAD",
+  '''export GIT_SEQUENCE_EDITOR="sed -i -e '/ wip/s/^pick/fixup/' -e '/debug token/d'"''',
+  "git rebase -i main",
+]
+
+[[solutions]]
+why = "Without an editor: copy the commits you want onto a new branch from main, one at a time, then take over the name."
+run = [
+  "git branch old feature/points@{1}",
+  "git switch -c tidy main",
+  "git cherry-pick old~4",
+  "git cherry-pick -n old~3",
+  "git commit --amend --no-edit",
+  "git cherry-pick old~1 old",
+  "git branch -M tidy feature/points",
+  "git branch -D old",
+]
+
+[[not_solutions]]
+why = "The list is tidy, but the lost commit never came back."
+run = [
+  '''export GIT_SEQUENCE_EDITOR="sed -i -e '/ wip/s/^pick/fixup/' -e '/debug token/d'"''',
+  "git rebase -i main",
+]
+expect_says = "still missing"
+
+[[not_solutions]]
+why = "Dropping 'wip' throws away its fix."
+run = [
+  "git reset --hard ORIG_HEAD",
+  '''export GIT_SEQUENCE_EDITOR="sed -i -e '/ wip/d' -e '/debug token/d'"''',
+  "git rebase -i main",
+]
+expect_says = "doesn't have the fix"
+
+[[not_solutions]]
+why = "A backup branch keeps the token in the repository."
+run = [
+  "git reset --hard ORIG_HEAD",
+  "git branch backup",
+  '''export GIT_SEQUENCE_EDITOR="sed -i -e '/ wip/s/^pick/fixup/' -e '/debug token/d'"''',
+  "git rebase -i main",
+]
+expect_says = "another branch or tag"
+
+[[not_solutions]]
+why = "Getting the commit back is only the first step."
+run = ["git reset --hard ORIG_HEAD"]
+expect_says = "Now rebase onto main"
+
+[explain]
+what_changed = "feature/points has three clear commits on top of the latest main. All of them are new copies with new hashes, and the token's commit is on no branch."
+bites = "The token is still in the reflog until git cleans up, and if this had been pushed, you'd have to replace it. Keep a backup branch while you tidy if you want one, and delete it afterwards."
+links = [
+  { title = "Pro Git: rewriting history", url = "https://git-scm.com/book/en/v2/Git-Tools-Rewriting-History" },
+]
