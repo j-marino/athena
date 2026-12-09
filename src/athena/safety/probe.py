@@ -147,6 +147,11 @@ RECON: dict[tuple[str, ...], int] = {
         "-g",
         "usb [0-9.-]+: (New USB device found|new .*USB device)",
     ): 15,
+    # R3: listeners only, with their units, so the overview can name what owns an open port
+    # without ever seeing a remote address. And the ports the firewall's default zone lets in,
+    # which on Fedora Workstation is every port from 1025 up.
+    ("ss", "-H", "-tulne"): RECON_TIMEOUT,
+    ("firewall-cmd", "--list-ports"): RECON_TIMEOUT,
 }
 ALLOWED = ALLOWED | frozenset(RECON)
 # How long a command may take when its caller doesn't say. Anything not listed gets DEFAULT_TIMEOUT.

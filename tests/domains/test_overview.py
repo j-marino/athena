@@ -348,6 +348,20 @@ def test_only_ports_beyond_this_machine_count():
     assert "TCP: 22." in finding.detail and "631" not in finding.detail
 
 
+def test_open_ports_are_named_by_their_unit_without_root():
+    owners = (
+        "tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* ino:1 sk:1 cgroup:/system.slice/sshd.service <->\n"
+        "tcp LISTEN 0 5 127.0.0.1:631 0.0.0.0:* ino:2 sk:2 cgroup:/system.slice/cups.service <->\n"
+    )
+    finding = by_rule(snapshot(listening_owners=owners))["ports.listening"]
+    assert "Owned by: sshd (TCP 22)." in finding.detail
+    assert "cups" not in finding.detail and "needs root" not in finding.detail
+    # An older snapshot, without the source, says what root would add, as before.
+    snap = snapshot()
+    del snap["sources"]["listening_owners"]
+    assert "needs root" in by_rule(snap)["ports.listening"].detail
+
+
 def test_an_open_port_with_the_firewall_off_needs_attention():
     snap = snapshot(firewall_state="not running\n", firewall_services="")
     assert by_rule(snap)["ports.listening"].severity == "medium"
