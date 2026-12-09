@@ -1163,7 +1163,8 @@ def graph(data: dict) -> dict:
 
     Same data as `judge` takes. Every node has `id`, `role` ("this machine", "router" or
     "device"), `kind`, `label` and `address`. Device and router nodes add `mac`, `maker`,
-    `confidence`, `services`, `ports` and `new`. Edges join this machine to the router, and the
+    `confidence`, `services`, `ports`, `new` and `own_label` (the person's own name for it, or
+    ""). Edges join this machine to the router, and the
     router to every device, since on a home network everything goes through it. Without a router
     found, devices join this machine directly.
     """
@@ -1190,6 +1191,7 @@ def graph(data: dict) -> dict:
                 "kind": device["kind"],
                 "confidence": device["confidence"],
                 "label": shown_name(device),
+                "own_label": device["label"],
                 "address": device["address"],
                 "mac": device["mac"],
                 "maker": device["maker"],
@@ -1206,3 +1208,66 @@ def graph(data: dict) -> dict:
         if node["id"] != hub:
             edges.append({"from": hub, "to": node["id"], "kind": "same network"})
     return {"schema": GRAPH_SCHEMA, "range": data.get("range", ""), "nodes": nodes, "edges": edges}
+
+
+def graph_from_memory(network: str, entry: dict, names: bool = False) -> dict:
+    """The same shape as `graph`, from what earlier scans remembered. Sends nothing.
+
+    Memory keeps no address, port or service, so those are empty, and `address` is "". `label`
+    is the person's own name for a device, else the name the device gave only when `names` is
+    asked for, else its kind. `seen` is how many scans found it. The router is the remembered
+    device of kind router, when there's exactly one.
+    """
+    stored = entry.get("devices") if isinstance(entry, dict) else None
+    stored = stored if isinstance(stored, dict) else {}
+    order = list(KINDS)
+    rows = sorted(
+        ((mac, d) for mac, d in stored.items() if isinstance(d, dict) and d.get("kind") in KINDS),
+        key=lambda pair: (order.index(pair[1]["kind"]), pair[0]),
+    )
+    routers = [mac for mac, device in rows if device["kind"] == "router"]
+    hub_mac = routers[0] if len(routers) == 1 else ""
+    nodes = [{"id": "self", "role": "this machine", "kind": "computer", "label": "This machine"}]
+    hub = "self"
+    for number, (mac, device) in enumerate(rows, start=1):
+        node_id = f"memory:{number}"
+        own = text(device.get("label", ""), 60)
+        given = _strings(device.get("names"))
+        given_name = text(given[0], 60) if given else ""
+        role = "router" if mac == hub_mac else "device"
+        nodes.append(
+            {
+                "id": node_id,
+                "role": role,
+                "kind": device["kind"],
+                "confidence": "remembered",
+                "label": own or (given_name if names else "") or KINDS[device["kind"]][0],
+                "own_label": own,
+                "address": "",
+                "mac": mac,
+                "maker": text(device.get("maker", ""), 60),
+                "services": [],
+                "ports": [],
+                "new": False,
+                "seen": _count(device.get("scans")),
+                "last_seen": text(device.get("last_seen", ""), 30)[:10],
+            }
+        )
+        if role == "router":
+            hub = node_id
+    edges = [{"from": "self", "to": hub, "kind": "gateway"}] if hub != "self" else []
+    edges += [
+        {"from": hub, "to": node["id"], "kind": "same network"}
+        for node in nodes[1:]
+        if node["id"] != hub
+    ]
+    entry = entry if isinstance(entry, dict) else {}
+    return {
+        "schema": GRAPH_SCHEMA,
+        "range": network,
+        "nodes": nodes,
+        "edges": edges,
+        "from_memory": True,
+        "scans": _count(entry.get("scans")),
+        "last_scan": text(entry.get("last_scan", ""), 30)[:10],
+    }

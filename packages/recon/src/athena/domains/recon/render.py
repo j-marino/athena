@@ -21,6 +21,7 @@ from rich.text import Text
 
 from athena.contract import SEVERITY_ORDER, Check, Finding, Report
 from athena.core import report_view as rv
+from athena.domains.recon import network
 from athena.domains.recon.sections import SECTIONS
 
 Judged = dict[str, tuple[list[Finding], list[Check]]]
@@ -66,6 +67,8 @@ CHECK_NAMES = {
     "recon.public.ipv6_reverse_dns": "your IPv6 address's name",
     "recon.public.vpn": "whether the internet sees your VPN",
     "recon.image.checks": "the image with Athena's own checks",
+    # The Recon page shows a network scan's findings beside the sections.
+    **network.CHECK_NAMES,
 }
 WORDS = rv.Words(
     subject="Recon",
@@ -79,9 +82,13 @@ WORDS = rv.Words(
 TIP = "Add --details for every explanation and command. athena recon usb shows one section."
 
 
-def build(judged: Judged) -> rv.View:
-    """Recon's sections, in the page's order, as core's view. Only checks that didn't run show."""
+def build(judged: Judged, extra: dict[str, str] | None = None) -> rv.View:
+    """Recon's sections, in the page's order, as core's view. Only checks that didn't run show.
+
+    `extra` names more parts by title, like the page's network scan, which isn't a section.
+    """
     titles = {name: module.TITLE for name, module in SECTIONS.items() if name in judged}
+    titles |= {name: title for name, title in (extra or {}).items() if name in judged}
 
     def findings() -> Iterator[tuple[str, Finding]]:
         for name in titles:

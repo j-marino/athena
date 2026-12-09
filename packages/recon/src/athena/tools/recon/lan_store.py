@@ -12,6 +12,7 @@ identity, a location, or any address. A range removed from the scope is forgotte
 
 import json
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 
 from athena.core import settings
@@ -99,6 +100,23 @@ def save_memory(memory: dict) -> None:
     """Writes only ranges in the scope, readable by you alone."""
     kept = network.checked_memory(memory, ranges())
     _write(memory_file(), kept, private=True)
+
+
+def judge_and_remember(data: dict, scope: str):
+    """Judge a scan against what earlier scans found, then remember it if it finished.
+
+    A stopped scan is judged but not remembered. The CLI and the Recon page both call this, so
+    a scan from either is kept the same way. Returns the findings and checks.
+    """
+    memory = load_memory()
+    before = memory["ranges"].get(scope, {})
+    data["known"] = before.get("devices", {})
+    data["previous_scans"] = before.get("scans", 0)
+    findings, checks = network.judge(data)
+    if not data.get("stopped"):
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        save_memory(network.remember(memory, scope, network.devices(data), now))
+    return findings, checks
 
 
 def forget_all() -> bool:

@@ -1309,7 +1309,7 @@ def bluetooth_graph(data: dict) -> dict:
     for number, device in enumerate(d for d in scan.get("devices") or [] if isinstance(d, dict)):
         code = str(device.get("kind") or "unknown")
         code = code if code in bluetooth.KINDS else "unknown"
-        label = sanitize(str(device.get("label") or ""))[:60]
+        label = own = sanitize(str(device.get("label") or ""))[:60]
         if not label and named:
             label = sanitize(str(device.get("name") or ""))[:60]
         rssi = device.get("rssi")
@@ -1320,6 +1320,7 @@ def bluetooth_graph(data: dict) -> dict:
                 "id": node_id,
                 "type": "device",
                 "label": label or bluetooth.KINDS[code].removeprefix("probably "),
+                "own_label": own,
                 "kind": code,
                 "kind_text": bluetooth.KINDS[code],
                 "maker": sanitize(str(device.get("maker") or ""))[:40],
@@ -1338,6 +1339,55 @@ def bluetooth_graph(data: dict) -> dict:
             else "nearby"
         )
         graph["edges"].append({"source": "adapter", "target": node_id, "link": link})
+    return graph
+
+
+def bluetooth_memory_graph(memory: dict, names: bool = False) -> dict:
+    """The owner's Bluetooth memory as the same kind of graph, without searching.
+
+    `memory` is `bluetooth.summary(...)`. The memory doesn't know what's paired or connected, so
+    every edge's link is "remembered". `seen` is how many searches a device was in, `signal` its
+    strongest, and `now` whether it was in the latest search. A device's label is the owner's
+    own name for it; the name it sent shows only with `names`, as on the CLI. No address of any
+    kind is in the memory's summary, so none can reach the graph.
+    """
+    graph: dict = {
+        "nodes": [{"id": "adapter", "type": "adapter", "label": "This computer's Bluetooth"}],
+        "edges": [],
+        "searched": False,
+        "from_memory": True,
+        "searches": _int(memory.get("searches")) if isinstance(memory, dict) else 0,
+    }
+    devices = memory.get("devices") if isinstance(memory, dict) else None
+    for number, device in enumerate(d for d in devices or [] if isinstance(d, dict)):
+        code = str(device.get("kind") or "unknown")
+        code = code if code in bluetooth.KINDS else "unknown"
+        shown = sanitize(str(device.get("shown") or ""))[:60]
+        own = shown if device.get("labelled") else ""
+        label = own or (shown if names else "")
+        strongest = device.get("strongest")
+        rssi = strongest if isinstance(strongest, int) and not isinstance(strongest, bool) else None
+        node_id = f"bt{number + 1}"
+        graph["nodes"].append(
+            {
+                "id": node_id,
+                "type": "device",
+                "label": label or bluetooth.KINDS[code].removeprefix("probably "),
+                "own_label": own,
+                "kind": code,
+                "kind_text": bluetooth.KINDS[code],
+                "maker": sanitize(str(device.get("maker") or ""))[:40],
+                "signal": bluetooth.nearness(rssi),
+                "rssi": rssi,
+                "seen": _int(device.get("searches")),
+                "address": str(device.get("how") or "unknown")[:10],
+                "new": bool(device.get("new")),
+                "now": bool(device.get("now")),
+                "last_seen": sanitize(str(device.get("last_seen") or ""))[:20],
+                "grouping": str(device.get("grouping") or "single")[:10],
+            }
+        )
+        graph["edges"].append({"source": "adapter", "target": node_id, "link": "remembered"})
     return graph
 
 

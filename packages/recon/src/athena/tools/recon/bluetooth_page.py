@@ -81,13 +81,15 @@ def _search(page: Widget, bt, before) -> None:
     found = memory.add_to_result(bt.scan(SECONDS, names, remember=memory.enabled()))
     found["restore"] = bt.restore(before, bt.read_state())
     options = {"radio": {"names": names, "scan": found}}
-    judged = report.judge(report.collect(("radio",), options))
-    page.app.call_from_thread(_show, page, judged, found)
+    snapshot = report.collect(("radio",), options)
+    judged = report.judge(snapshot)
+    page.app.call_from_thread(_show, page, judged, found, snapshot["sections"])
 
 
-def _show(page, judged: dict, found: dict) -> None:
+def _show(page, judged: dict, found: dict, data: dict | None = None) -> None:
     page._bluetooth_before = None
-    page._show({**page._judged, **judged})
+    # The search's own data goes to the page too, so the map shows what it heard.
+    page._show(judged, data)
     put_back = " Commands to put it back are in the Radio findings." if found["restore"] else ""
     kept = "Added to your Bluetooth memory." if "memory" in found else "Nothing was kept."
     page.notify(f"Done. {kept}{put_back}", title="Bluetooth search")
