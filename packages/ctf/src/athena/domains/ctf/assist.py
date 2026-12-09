@@ -1,5 +1,8 @@
 """What to try next for the commands people use on challenges. The engine is core.cli_assist."""
 
+import functools
+import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -16,11 +19,24 @@ from athena.core.cli_assist import (
     _script,
     _shown,
 )
+from athena.core.sanitize import sanitize
 from athena.core.suggestion import Suggestion
 from athena.core.terminal import Command
-from athena.domains.ctf import context_words, wordlists
+from athena.domains.ctf import context_words, flags, wordlists
 
 RECIPE_SECTIONS = ("ctf", "steg")
+# CTF ideas fire on everyday commands like curl and git clone, which is noise on a machine used
+# for other work. So they start off, and folder_hint says when a folder looks like a challenge.
+ON_BY_DEFAULT = False
+NAMES_FILE = (
+    Path(__file__).resolve().parent.parent.parent / "parts" / "ctf" / "challenge_names.json"
+)
+# Enough to recognise a challenge folder without slowing down on a huge one, like ~/Downloads.
+MAX_NAMES = 200
+# The folder itself and the two above it, like ~/ctf/picoctf-2026/forensics.
+FOLDER_DEPTH = 3
+_FLAG_FILE = re.compile(r"flag\d*(?:[._-].*)?")
+_SPLIT = re.compile(r"[^a-z0-9]+")
 _EXTRACTORS = {"unzip", "7z", "7za", "tar", "binwalk", "foremost", "gunzip", "bunzip2", "unxz"}
 # The package that has each common CTF tool, for when a command isn't found. Each name was checked
 # to ship that program, in the package lists of Fedora 45, Debian 13 and Ubuntu 24.04 (apt), Arch
@@ -118,6 +134,63 @@ def on_command(
     for file in worth[:MAX_FILES]:
         found += _about_file(file, used, command.folder)
     return found
+
+
+@functools.cache
+def _names() -> tuple[frozenset[str], frozenset[str], tuple[str, ...]]:
+    """The words, whole names and extensions that make a folder look like a challenge."""
+    try:
+        data = json.loads(NAMES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    words = {str(word).casefold() for word in data.get("words", [])}
+    # A competition's flag prefix, like picoctf or htb, is a good sign too. "flag" is left out,
+    # since it's an ordinary word in names like red-flag: flag files are matched on their own.
+    words |= {prefix for prefix in flags.KNOWN_PREFIXES if prefix != "flag"}
+    whole = frozenset(str(name).casefold() for name in data.get("whole_names", []))
+    endings = tuple(str(end).casefold() for end in data.get("extensions", []))
+    return frozenset(words), whole, endings
+
+
+def challenge_name(name: str) -> bool:
+    """Whether one file or folder name is a sign of a CTF challenge."""
+    words, whole, endings = _names()
+    name = name.casefold()
+    if name in whole or _FLAG_FILE.fullmatch(name) or name.endswith(endings):
+        return True
+    return any(word in words for word in _SPLIT.split(name) if word)
+
+
+def folder_hint(folder: Path) -> str:
+    """Why this folder looks like a CTF challenge, or "" if it doesn't.
+
+    It reads names only: the folder's own, the two above it (stopping at your home folder),
+    and up to MAX_NAMES entries inside. No file is opened, or even looked at with stat.
+    """
+    home = Path.home()
+    for place in [folder, *folder.parents][:FOLDER_DEPTH]:
+        if place == home or place in home.parents or not place.name:
+            break
+        if challenge_name(place.name):
+            return f'This folder looks like a CTF challenge, from the name "{_short(place.name)}".'
+    try:
+        with os.scandir(folder) as entries:
+            for count, entry in enumerate(entries):
+                if count >= MAX_NAMES:
+                    break
+                if challenge_name(entry.name):
+                    return (
+                        "This folder looks like a CTF challenge: it has "
+                        f'"{_short(entry.name)}" in it.'
+                    )
+    except OSError:
+        return ""
+    return ""
+
+
+def _short(name: str) -> str:
+    name = sanitize(name)
+    return name if len(name) <= 40 else name[:40] + "..."
 
 
 # ---- by program

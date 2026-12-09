@@ -50,7 +50,7 @@ def build(discovery: Discovery) -> typer.Typer:
             "athena assist install   add the hook to your shell, once (it asks first)\n"
             "athena assist           ideas for what you run in your other terminals\n"
             "athena assist status    whether the hook is installed and watching\n"
-            "athena assist ideas ctf off   no CTF ideas, for ordinary curl or git clone\n\n"
+            "athena assist ideas ctf on    CTF ideas, which start off\n\n"
             "Only commands are seen, after you run them, never their output. A command\n"
             "starting with a space is skipped."
         ),
@@ -95,7 +95,8 @@ def build(discovery: Discovery) -> typer.Typer:
                 while True:
                     for command in watcher.read():
                         latest = _suggestions(discovery, command, session)
-                        _print(command, latest, interactive, explained)
+                        tips = cli_assist.folder_hints(command, session)
+                        _print(command, latest, interactive, explained, tips)
                     if not interactive:
                         time.sleep(POLL_SECONDS)
                     elif select.select([sys.stdin], [], [], POLL_SECONDS)[0]:
@@ -165,25 +166,43 @@ def build(discovery: Discovery) -> typer.Typer:
         ] = None,
         state: Annotated[str | None, typer.Argument(help="on or off.")] = None,
     ) -> None:
-        """Turn one part's ideas on or off, like CTF ideas on a machine you use for other work.
+        """Turn one part's ideas on or off. CTF ideas start off, so turn them on for CTFs.
 
-        With nothing after it, it lists each part with ideas and whether they're on. It changes
-        every assistant, the TUI's too, from the next command you run.
+        With nothing after it, it lists each part with ideas and whether they're on. While CTF
+        ideas are off, a folder that looks like a challenge gets one tip saying how to turn them
+        on. 'ctf-hint off' stops that tip. It changes every assistant, the TUI's too, from the
+        next command you run.
         """
         known = cli_assist.idea_parts()
-        off = cli_assist.ideas_off()
+        tips = [f"{name}{cli_assist.HINT_SUFFIX}" for name in cli_assist.hint_parts()]
         if part is None:
+            off, quiet = cli_assist.ideas_off(), cli_assist.hints_off()
             for name in known:
                 shown = "off" if name in off else "on"
                 console.print(f"{name}: {shown}", markup=False, highlight=False)
+                if f"{name}{cli_assist.HINT_SUFFIX}" in tips:
+                    shown = "off" if name in quiet else "on"
+                    console.print(
+                        f"{name}{cli_assist.HINT_SUFFIX}: {shown}   (a tip, while {name} ideas "
+                        "are off, in folders where they could help)",
+                        markup=False,
+                        highlight=False,
+                    )
             console.print(
                 Text("Change one with: athena assist ideas PART on|off", style="dim"),
             )
             return
-        if part not in known:
-            _fail(f"No installed part called {part} has ideas. These do: {', '.join(known)}.")
+        if part not in known and part not in tips:
+            _fail(
+                f"No installed part called {part} has ideas. "
+                f"You can change: {', '.join(known + tips)}."
+            )
         if state not in ("on", "off"):
-            _fail("Say on or off, like: athena assist ideas ctf off")
+            _fail("Say on or off, like: athena assist ideas ctf on")
+        if part in tips:
+            cli_assist.set_hint(part.removesuffix(cli_assist.HINT_SUFFIX), state == "on")
+            console.print(f"The {part} tip is {state}.", markup=False, highlight=False)
+            return
         cli_assist.set_ideas(part, state == "on")
         console.print(f"{part} ideas are {state}.", markup=False, highlight=False)
 
@@ -220,8 +239,12 @@ def _print(
     suggestions: list[Suggestion],
     can_choose: bool = False,
     explained: set | None = None,
+    tips: list[Suggestion] | None = None,
 ) -> None:
-    """One command and its ideas, under a heavy line so each command is easy to find again."""
+    """One command and its ideas, under a heavy line so each command is easy to find again.
+
+    Tips come last and have no number, so they never take an idea's place or its number.
+    """
     console.print()
     console.rule(
         Text(datetime.now().strftime("%H:%M:%S"), style="bold blue"),
@@ -246,6 +269,10 @@ def _print(
         if item.preview:
             console.print(Padding(Text(sanitize(item.preview), style="dim"), (0, 0, 0, 5)))
         _print_payload(item, number, can_choose, explained)
+    for tip in tips or []:
+        console.print(Text(f"  {sanitize(tip.title)}", style="yellow"))
+        console.print(Padding(Text(sanitize(tip.preview), style="dim"), (0, 0, 0, 5)))
+        console.print(Text(f"     {sanitize(tip.payload)}", style="cyan"), soft_wrap=True)
     hints = []
     if can_choose and any(item.runs for item in suggestions):
         hints.append("Type a number to run an idea marked [can run] in the sandbox.")
