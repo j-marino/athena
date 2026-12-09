@@ -186,6 +186,7 @@ def test_playing_a_level_end_to_end_in_a_real_terminal():
     assert "Ctrl" not in terminal.seen
 
 
+@pytest.mark.xdist_group("stress")
 def test_after_a_fork_bomb_you_can_still_leave_at_once():
     """The machine is safe either way. The shell must also take 'exit' without starting anything."""
     terminal = Terminal("games", "play", "git/first-commit")

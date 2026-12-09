@@ -91,6 +91,15 @@ def providers(kind: str) -> list:
     ]
 
 
+def providers_by_part(kind: str) -> list[tuple[str, object]]:
+    """Like providers, with the name of the part each module comes from."""
+    return [
+        (part.name, importlib.import_module(part.provides[kind]))
+        for part in installed().parts
+        if kind in part.provides
+    ]
+
+
 def provider(kind: str):
     """The module that supplies this, or None when no installed part does."""
     found = providers(kind)

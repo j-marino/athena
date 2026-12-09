@@ -1,7 +1,7 @@
 """Every shipped level is played for real: its start fails, solutions pass, wrong answers fail.
 
-Each level compiles several times, so these are marked slow. They still run in a plain `pytest`.
-Use `-m 'not slow'` while iterating. `athena systems verify` runs the same proof.
+Each level compiles several times, so these are marked slow. A plain `pytest` leaves them out, and
+`pytest --full` and CI run them. `athena systems verify` runs the same proof.
 """
 
 import re

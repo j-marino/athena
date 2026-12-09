@@ -17,7 +17,7 @@ def _pane():
 
 TOOL = Tool(
     name="ask",
-    title="Ask",
+    title="Ask a question",
     description="Ask a question in plain English. It's matched to written answers, without AI.",
     cli=_cli,
     pane=_pane,

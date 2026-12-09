@@ -17,7 +17,7 @@ def _pane():
 
 TOOL = Tool(
     name="systems",
-    title="Systems",
+    title="Rust practice",
     description="Learn systems programming by writing real code, with pictures of memory.",
     cli=_cli,
     pane=_pane,

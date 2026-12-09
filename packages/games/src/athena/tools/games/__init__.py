@@ -17,7 +17,7 @@ def _pane():
 
 TOOL = Tool(
     name="games",
-    title="Games",
+    title="Practice games",
     description="Learn by fixing real problems with real commands, in a sandbox.",
     cli=_cli,
     pane=_pane,

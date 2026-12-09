@@ -11,7 +11,7 @@ def _cli():
 
 TOOL = Tool(
     name="background",
-    title="Background",
+    title="Hourly checks",
     description="An optional small job that warns about changes and keeps boot history.",
     cli=_cli,
 )
