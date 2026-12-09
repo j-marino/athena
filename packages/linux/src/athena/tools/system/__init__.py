@@ -17,7 +17,7 @@ def _pane():
 
 TOOL = Tool(
     name="system",
-    title="System",
+    title="Boot time",
     description="See how this Linux machine is doing, and learn why. It changes nothing.",
     cli=_cli,
     pane=_pane,

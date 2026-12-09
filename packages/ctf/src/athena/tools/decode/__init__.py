@@ -26,7 +26,7 @@ def _suggest(text):
 
 TOOL = Tool(
     name="decode",
-    title="Decode",
+    title="Decode text",
     description="Decode base64, hex, URL encoding and JWTs, and identify hashes.",
     cli=_cli,
     pane=_pane,
