@@ -59,7 +59,36 @@ def installed_owners() -> list[Owner]:
             sections = ()
         found.append(Owner(part.name, part.title, tuple(part.tools), sections))
     rank = {name: index for index, name in enumerate(order)}
-    return sorted(found, key=lambda owner: (rank.get(owner.name, len(rank)), owner.name))
+    found.sort(key=lambda owner: (rank.get(owner.name, len(rank)), owner.name))
+    return merged(found, parts.sidebar_groups())
+
+
+def merged(owners: list[Owner], groups: dict[str, tuple[str, tuple[str, ...]]]) -> list[Owner]:
+    """Put parts that share a heading under it, where the first of them would have been.
+
+    A heading's pages follow the order its parts are listed in, then each part's own order.
+    """
+    result: list[Owner] = []
+    placed: set[str] = set()
+    for owner in owners:
+        group = next(
+            (name for name, (_t, members) in groups.items() if owner.name in members), None
+        )
+        if group is None:
+            result.append(owner)
+            continue
+        if group in placed:
+            continue
+        placed.add(group)
+        title, members = groups[group]
+        inside = sorted(
+            (other for other in owners if other.name in members),
+            key=lambda other: members.index(other.name),
+        )
+        tools = tuple(tool for other in inside for tool in other.tools)
+        sections = tuple(section for other in inside for section in other.sections)
+        result.append(Owner(group, title, tools, sections))
+    return result
 
 
 def arrange(pages: Sequence[Page], owners: Iterable[Owner], sections: Iterable[str] = ()) -> list:

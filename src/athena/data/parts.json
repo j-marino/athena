@@ -1,5 +1,14 @@
 {
  "_about": "Athena's own parts, so a command can say what to install when one is missing.",
+ "sidebar_groups": {
+  "dev-games": {
+   "title": "Dev games",
+   "parts": [
+    "games",
+    "systems"
+   ]
+  }
+ },
  "parts": {
   "ctf": {
    "title": "CTF",
