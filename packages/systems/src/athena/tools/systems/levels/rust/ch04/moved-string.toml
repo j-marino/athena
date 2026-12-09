@@ -1,0 +1,183 @@
+format = 1
+id = "rust/moved-string"
+revision = 1
+title = "A log entry that moved away"
+chapter = "ch04"
+order = 10
+book = "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html"
+teaches = ["ownership", "move", "E0382"]
+start_error = "E0382"
+goal = "Make record_login compile, so it saves the entry and also returns its length in bytes."
+brief = """
+This small audit log saves one line per login. It won't compile: the entry is given to the log,
+and then used again to work out its length. It's the first borrow checker error most people meet.
+
+Run a check to see the compiler's real error. Press v to step through what a move does in memory.
+Then fix it in whichever way you think is best. More than one fix passes.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// Saves a line in the log, and returns how many bytes the line was.
+pub fn record_login(log: &mut Vec<String>, user: &str) -> usize {
+    let entry = format!("login user={user}");
+    log.push(entry);
+    entry.len()
+}
+'''
+
+[[hidden]]
+path = "tests/athena_log.rs"
+text = '''
+use level::record_login;
+
+#[test]
+fn the_entry_is_saved_in_the_log() {
+    let mut log = Vec::new();
+    record_login(&mut log, "ada");
+    assert_eq!(log, ["login user=ada"], "the log should hold exactly the one new line");
+}
+
+#[test]
+fn it_returns_the_length_in_bytes() {
+    let mut log = Vec::new();
+    assert_eq!(record_login(&mut log, "ada"), 14);
+    assert_eq!(record_login(&mut log, "zoë"), 15, "ë takes two bytes in UTF-8");
+}
+
+#[test]
+fn it_adds_to_what_is_already_there() {
+    let mut log = vec![String::from("boot")];
+    record_login(&mut log, "ada");
+    assert_eq!(log.len(), 2, "existing lines should stay");
+    assert_eq!(log[0], "boot");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0382"
+says = "The Vec owns the entry after push, so 'entry' is gone. Either get the length before the push, or give the Vec its own copy."
+
+[hints]
+steps = [
+  "Look at the order of the two lines that use entry. What do you need from it, and when?",
+  "push takes ownership of its argument. After that line, the name entry can't be used. Is there anything you could work out before that?",
+  "Do 'let length = entry.len();' before the push, and return length afterwards.",
+]
+
+[[solutions]]
+why = "Work out the length first, while you still own the entry. No extra memory is used."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Saves a line in the log, and returns how many bytes the line was.
+pub fn record_login(log: &mut Vec<String>, user: &str) -> usize {
+    let entry = format!("login user={user}");
+    let length = entry.len();
+    log.push(entry);
+    length
+}
+'''
+
+[[solutions]]
+why = "Give the log a copy. It works, but it allocates a second time for no gain here."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Saves a line in the log, and returns how many bytes the line was.
+pub fn record_login(log: &mut Vec<String>, user: &str) -> usize {
+    let entry = format!("login user={user}");
+    log.push(entry.clone());
+    entry.len()
+}
+'''
+
+[[solutions]]
+why = "Ask the log for the entry after it's saved. Now the Vec is the only owner."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Saves a line in the log, and returns how many bytes the line was.
+pub fn record_login(log: &mut Vec<String>, user: &str) -> usize {
+    log.push(format!("login user={user}"));
+    log.last().map_or(0, String::len)
+}
+'''
+
+[[not_solutions]]
+why = "This compiles, but counts characters. A Rust String's length is in bytes, and they differ for ë."
+expect_says = "ë takes two bytes"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Saves a line in the log, and returns how many bytes the line was.
+pub fn record_login(log: &mut Vec<String>, user: &str) -> usize {
+    let entry = format!("login user={user}");
+    let length = entry.chars().count();
+    log.push(entry);
+    length
+}
+'''
+
+[[not_solutions]]
+why = "This compiles too, but the entry never reaches the log."
+expect_says = "exactly the one new line"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Saves a line in the log, and returns how many bytes the line was.
+pub fn record_login(_log: &mut Vec<String>, user: &str) -> usize {
+    let entry = format!("login user={user}");
+    entry.len()
+}
+'''
+
+[explain]
+what_changed = "Ownership of the entry's text passed to the Vec. A move copies only three words on the stack: the pointer, the length and the capacity. The text on the heap stays where it is, and now only one owner will free it."
+bites = "When a borrow checker error appears, .clone() is the first fix people reach for, and it always works. It also hides extra allocations. Before you clone, ask whether you can reorder the code or borrow."
+real_world = "In C, passing a pointer to a function doesn't say who frees it, and getting that wrong gives you use-after-free and double-free bugs. Rust's move makes that decision part of the code, and the compiler checks it."
+links = ["https://doc.rust-lang.org/std/string/struct.String.html#method.len", "https://doc.rust-lang.org/error_codes/E0382.html"]
+
+[[visuals]]
+title = "What a move does in memory"
+kind = "memory"
+source = '''
+let entry = format!("login user=ada");
+log.push(entry);
+entry.len()   // error: entry has moved
+'''
+[[visuals.steps]]
+line = 1
+note = "format! makes a String. Its text lives on the heap. The stack holds three words: a pointer to the text, its length and its capacity. entry owns the text."
+stack = [
+  { frame = "record_login", name = "log", value = "&mut Vec (borrowed)" },
+  { frame = "record_login", name = "entry", value = "ptr len=14 cap=14", to = "text" },
+]
+heap = [{ id = "text", label = "String buffer", text = "login user=ada" }]
+[[visuals.steps]]
+line = 2
+note = "push moves the String into the Vec. Only the three words move: the text doesn't. The Vec's buffer now owns the text, and entry is no longer usable. There's still exactly one owner, so the text will be freed exactly once."
+stack = [
+  { frame = "record_login", name = "log", value = "&mut Vec (borrowed)" },
+  { frame = "record_login", name = "entry", value = "(moved)", dead = true },
+]
+heap = [
+  { id = "vec", label = "Vec buffer, slot 0", text = "ptr len=14 cap=14", to = "text" },
+  { id = "text", label = "String buffer", text = "login user=ada" },
+]
+[[visuals.steps]]
+line = 3
+note = "Here's the line the compiler refuses: entry doesn't own anything any more. If it were allowed, C-style, nothing would stop you reading the text after the log had freed it. The fix must read the length while you still own the text, or read it through the log."
+stack = [
+  { frame = "record_login", name = "log", value = "&mut Vec (borrowed)" },
+  { frame = "record_login", name = "entry", value = "(moved)", dead = true },
+]
+heap = [
+  { id = "vec", label = "Vec buffer, slot 0", text = "ptr len=14 cap=14", to = "text" },
+  { id = "text", label = "String buffer", text = "login user=ada" },
+]

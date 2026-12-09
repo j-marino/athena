@@ -1,0 +1,178 @@
+format = 1
+id = "rust/clippy-and-fmt"
+revision = 1
+title = "Clean code for a real project's CI"
+chapter = "ch11"
+order = 20
+book = "https://doc.rust-lang.org/book/appendix-04-useful-development-tools.html"
+teaches = ["cargo clippy", "cargo fmt", "lints", "idiomatic code"]
+goal = "Keep the tests passing, and make cargo clippy and cargo fmt --check both come back clean."
+brief = """
+Almost every real Rust project runs these three in CI before a change can be merged:
+
+  cargo test
+  cargo clippy --all-targets -- -D warnings
+  cargo fmt --check
+
+Clippy is a linter with hundreds of checks, and it knows a lot about writing clear Rust. Rustfmt
+formats code, so nobody has to argue about it. This code works, and it would be rejected.
+
+Read what Clippy says. Each warning links to why it matters. Run 'cargo fmt' yourself to fix the
+formatting: in your own terminal, or in 'athena systems shell'. Don't add #[allow] to silence
+anything. Athena doesn't look for it, and you'd only be hiding what the level is there to show.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// Adds up the sizes of the files that end in `.log`, in bytes.
+pub fn log_bytes(names: &Vec<String>, sizes: &Vec<u64>) -> u64 {
+    let mut total: u64 = 0;
+    for i in 0..names.len() {
+        if names[i].ends_with(".log") == true {
+            total = total + sizes[i];
+        }
+    }
+    return total;
+}
+
+/// Whether there's nothing to report.
+pub fn nothing_to_report(names: &Vec<String>) -> bool {
+    if names.len() == 0 { return true; } else { return false; }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_logs.rs"
+text = '''
+use level::{log_bytes, nothing_to_report};
+
+fn names(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| item.to_string()).collect()
+}
+
+#[test]
+fn only_log_files_are_counted() {
+    let files = names(&["a.log", "b.txt", "c.log"]);
+    assert_eq!(log_bytes(&files, &vec![10, 20, 30]), 40);
+}
+
+#[test]
+fn no_files_is_zero() {
+    assert_eq!(log_bytes(&Vec::new(), &Vec::new()), 0);
+}
+
+#[test]
+fn nothing_to_report_is_right() {
+    assert!(nothing_to_report(&Vec::new()));
+    assert!(!nothing_to_report(&names(&["a.log"])));
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[checks]]
+type = "lint"
+
+[[checks]]
+type = "format"
+
+[hints]
+steps = [
+  "Read the first Clippy warning, and fix only that. Run a check again. Clippy's help often shows the exact replacement.",
+  "&Vec<String> becomes &[String], because a slice accepts more. Looping over indexes becomes zip of two iterators. == true is just the bool. Return at the end of a function is just the value.",
+  "pub fn log_bytes(names: &[String], sizes: &[u64]) -> u64 { names.iter().zip(sizes).filter(|(name, _)| name.ends_with(\".log\")).map(|(_, size)| size).sum() } and pub fn nothing_to_report(names: &[String]) -> bool { names.is_empty() }. Then run cargo fmt.",
+]
+
+[[solutions]]
+why = "Iterators replace the indexes, so there's no bounds check that can panic."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Adds up the sizes of the files that end in `.log`, in bytes.
+pub fn log_bytes(names: &[String], sizes: &[u64]) -> u64 {
+    names
+        .iter()
+        .zip(sizes)
+        .filter(|(name, _)| name.ends_with(".log"))
+        .map(|(_, size)| size)
+        .sum()
+}
+
+/// Whether there's nothing to report.
+pub fn nothing_to_report(names: &[String]) -> bool {
+    names.is_empty()
+}
+'''
+
+[[solutions]]
+why = "A plain loop is fine too. Clippy doesn't object to loops, only to indexing where it isn't needed."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Adds up the sizes of the files that end in `.log`, in bytes.
+pub fn log_bytes(names: &[String], sizes: &[u64]) -> u64 {
+    let mut total = 0;
+    for (name, size) in names.iter().zip(sizes) {
+        if name.ends_with(".log") {
+            total += size;
+        }
+    }
+    total
+}
+
+/// Whether there's nothing to report.
+pub fn nothing_to_report(names: &[String]) -> bool {
+    names.is_empty()
+}
+'''
+
+[[not_solutions]]
+why = "The lints are clean, and the formatting isn't: rustfmt puts this on several lines."
+expect_says = "The formatting doesn't match"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Adds up the sizes of the files that end in `.log`, in bytes.
+pub fn log_bytes(names: &[String], sizes: &[u64]) -> u64 {
+    names.iter().zip(sizes).filter(|(name, _)| name.ends_with(".log")).map(|(_, size)| size).sum()
+}
+
+/// Whether there's nothing to report.
+pub fn nothing_to_report(names: &[String]) -> bool { names.is_empty() }
+'''
+
+[[not_solutions]]
+why = "This only reformats it. Clippy's complaints are still there."
+expect_says = "The linter found"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Adds up the sizes of the files that end in `.log`, in bytes.
+pub fn log_bytes(names: &Vec<String>, sizes: &Vec<u64>) -> u64 {
+    let mut total: u64 = 0;
+    for i in 0..names.len() {
+        if names[i].ends_with(".log") == true {
+            total = total + sizes[i];
+        }
+    }
+    return total;
+}
+
+/// Whether there's nothing to report.
+pub fn nothing_to_report(names: &Vec<String>) -> bool {
+    if names.len() == 0 {
+        return true;
+    } else {
+        return false;
+    }
+}
+'''
+
+[explain]
+what_changed = "The code does the same thing, and it now passes what a real project's CI demands. &[String] also accepts more callers than &Vec<String> did, so one lint made the function more useful, not just tidier."
+bites = "Clippy is advice, not law. Sometimes #[allow(clippy::something)] with a comment saying why is the right call. Using -D warnings in CI can also break builds when a new Rust version adds a lint, so many projects pin their version."
+real_world = "These same commands run on nearly every Rust project on GitHub. Learning to read Clippy's output is one of the fastest ways to pick up idiomatic Rust, because each warning links to an explanation."
+links = ["https://doc.rust-lang.org/clippy/", "https://rust-lang.github.io/rust-clippy/stable/index.html", "https://github.com/rust-lang/rustfmt"]

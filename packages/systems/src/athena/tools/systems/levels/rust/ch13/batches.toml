@@ -1,0 +1,282 @@
+format = 1
+id = "rust/batches"
+revision = 1
+title = "An iterator that does no work until asked"
+chapter = "ch13"
+order = 20
+book = "https://doc.rust-lang.org/book/ch13-02-iterators.html"
+teaches = ["Iterator trait", "laziness", "generics over iterators", "adapters"]
+goal = "Implement Iterator for Batches, so it hands out Vecs of up to `size` items, taking only what it needs."
+brief = """
+Databases and network clients often send data in batches: 500 rows per insert, rather than one at a
+time. So you want an iterator that groups any other iterator into Vecs of a set size.
+
+Batches::new(source, 3) over 1,2,3,4,5,6,7 gives [1,2,3], then [4,5,6], then [7].
+
+Two things make it good, and the tests check for both:
+- It's lazy. It pulls from the source only when asked. This means it works on a source too large to
+  hold in memory, or on one that never ends, such as a stream of events.
+- A batch of size 0 would never finish, so it gives None straight away.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// Groups a source into Vecs of up to `size` items.
+pub struct Batches<I> {
+    source: I,
+    size: usize,
+}
+
+impl<I> Batches<I> {
+    pub fn new(source: I, size: usize) -> Self {
+        Batches { source, size }
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_batches.rs"
+text = '''
+use level::Batches;
+use std::cell::Cell;
+
+#[test]
+fn it_groups_items() {
+    let found: Vec<Vec<i32>> = Batches::new(1..=7, 3).collect();
+    assert_eq!(found, [vec![1, 2, 3], vec![4, 5, 6], vec![7]]);
+}
+
+#[test]
+fn an_exact_fit_has_no_empty_batch_at_the_end() {
+    let found: Vec<Vec<i32>> = Batches::new(1..=4, 2).collect();
+    assert_eq!(found, [vec![1, 2], vec![3, 4]]);
+}
+
+#[test]
+fn an_empty_source_gives_no_batches() {
+    assert_eq!(Batches::new(std::iter::empty::<i32>(), 3).count(), 0);
+}
+
+#[test]
+fn it_works_on_any_item_and_source() {
+    let found: Vec<Vec<&str>> = Batches::new("a b c".split(' '), 2).collect();
+    assert_eq!(found, [vec!["a", "b"], vec!["c"]]);
+}
+
+#[test]
+fn a_size_of_zero_gives_nothing_and_does_not_hang() {
+    let mut pulled = 0;
+    let source = std::iter::from_fn(|| {
+        pulled += 1;
+        Some(1)
+    });
+    assert_eq!(Batches::new(source, 0).next(), None);
+    assert_eq!(pulled, 0, "with a size of 0, nothing should be pulled");
+}
+
+#[test]
+fn nothing_is_pulled_until_someone_asks() {
+    let pulled = Cell::new(0);
+    let source = (0..100).inspect(|_| pulled.set(pulled.get() + 1));
+    let batches = Batches::new(source, 10);
+    assert_eq!(pulled.get(), 0, "making it should do no work");
+    drop(batches);
+}
+
+#[test]
+fn it_pulls_only_what_it_needs() {
+    let pulled = Cell::new(0);
+    let source = (0..100).inspect(|_| pulled.set(pulled.get() + 1));
+    let mut batches = Batches::new(source, 10);
+    batches.next();
+    assert_eq!(pulled.get(), 10, "one batch of 10 should pull 10 items, no more");
+}
+
+#[test]
+fn it_works_on_an_endless_source() {
+    let first: Vec<Vec<u64>> = Batches::new(0u64.., 2).take(2).collect();
+    assert_eq!(first, [vec![0, 1], vec![2, 3]]);
+}
+
+#[test]
+fn it_can_be_used_in_a_pipeline() {
+    let sums: Vec<i32> = Batches::new(1..=6, 2)
+        .map(|batch| batch.iter().sum())
+        .filter(|sum| sum % 2 == 1)
+        .collect();
+    assert_eq!(sums, [3, 7, 11]);
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[hints]
+steps = [
+  "Write 'impl<I: Iterator> Iterator for Batches<I>'. It needs type Item, and fn next. What's the type of one batch?",
+  "type Item = Vec<I::Item>. In next, make an empty Vec, and pull from self.source until it's full or the source runs out. If it's still empty, there's nothing left: return None.",
+  "let batch: Vec<_> = self.source.by_ref().take(self.size).collect(); if batch.is_empty() { None } else { Some(batch) }",
+]
+
+[[solutions]]
+why = "by_ref lets take borrow the source, rather than using it up. take also stops at once with a size of 0."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Groups a source into Vecs of up to `size` items.
+pub struct Batches<I> {
+    source: I,
+    size: usize,
+}
+
+impl<I> Batches<I> {
+    pub fn new(source: I, size: usize) -> Self {
+        Batches { source, size }
+    }
+}
+
+impl<I: Iterator> Iterator for Batches<I> {
+    type Item = Vec<I::Item>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let batch: Vec<I::Item> = self.source.by_ref().take(self.size).collect();
+        if batch.is_empty() { None } else { Some(batch) }
+    }
+}
+'''
+
+[[solutions]]
+why = "A plain loop does the same. Reserving room first saves the Vec from moving. Don't do this with a huge size."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Groups a source into Vecs of up to `size` items.
+pub struct Batches<I> {
+    source: I,
+    size: usize,
+}
+
+impl<I> Batches<I> {
+    pub fn new(source: I, size: usize) -> Self {
+        Batches { source, size }
+    }
+}
+
+impl<I: Iterator> Iterator for Batches<I> {
+    type Item = Vec<I::Item>;
+
+    fn next(&mut self) -> Option<Vec<I::Item>> {
+        if self.size == 0 {
+            return None;
+        }
+        let mut batch = Vec::with_capacity(self.size);
+        while batch.len() < self.size {
+            match self.source.next() {
+                Some(item) => batch.push(item),
+                None => break,
+            }
+        }
+        (!batch.is_empty()).then_some(batch)
+    }
+}
+'''
+
+[[not_solutions]]
+why = "Collecting everything first is easy, and it hangs on an endless source and does all the work up front."
+expect_says = "making it should do no work"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Groups a source into Vecs of up to `size` items.
+pub struct Batches<T> {
+    items: std::vec::IntoIter<Vec<T>>,
+}
+
+impl<T> Batches<T> {
+    pub fn new<I: Iterator<Item = T>>(source: I, size: usize) -> Self {
+        if size == 0 {
+            return Batches { items: Vec::new().into_iter() };
+        }
+        let source: Vec<T> = source.take(1000).collect();
+        let mut groups = Vec::new();
+        let mut items = source.into_iter().peekable();
+        while items.peek().is_some() {
+            groups.push(items.by_ref().take(size).collect());
+        }
+        Batches { items: groups.into_iter() }
+    }
+}
+
+impl<T> Iterator for Batches<T> {
+    type Item = Vec<T>;
+
+    fn next(&mut self) -> Option<Vec<T>> {
+        self.items.next()
+    }
+}
+'''
+
+[[not_solutions]]
+why = "Without the empty check, it never ends: an exhausted source gives empty batches forever."
+expect_says = "an empty source gives no batches"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Groups a source into Vecs of up to `size` items.
+pub struct Batches<I> {
+    source: I,
+    size: usize,
+    given: usize,
+}
+
+impl<I> Batches<I> {
+    pub fn new(source: I, size: usize) -> Self {
+        Batches { source, size, given: 0 }
+    }
+}
+
+impl<I: Iterator> Iterator for Batches<I> {
+    type Item = Vec<I::Item>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.given == 1000 {
+            return None;
+        }
+        self.given += 1;
+        Some(self.source.by_ref().take(self.size).collect())
+    }
+}
+'''
+
+[explain]
+what_changed = "You wrote a real iterator adapter. It's generic over its source, and holds only what one batch needs. Because you implemented next, every other iterator method such as map, filter and take came free."
+bites = "Iterators do nothing until something consumes them. So a chain of map and filter with no collect or for loop runs no code at all, and the compiler warns about it. It's also why side effects in a map can be surprising."
+real_world = "Lazy iterators let a program process a 100 GB file in a fixed amount of memory, one line at a time. They compile to the same code as a hand-written loop, as the book's performance section measures. For slices, std already has this as chunks."
+links = ["https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.by_ref", "https://doc.rust-lang.org/book/ch13-04-performance.html"]
+
+[[visuals]]
+title = "Who does the work, and when"
+kind = "threads"
+lanes = ["your code", "Batches", "source"]
+[[visuals.steps]]
+at = "1"
+cells = ["Batches::new(s, 2)", "holds s", "(nothing yet)"]
+note = "Making a Batches does nothing. It only stores the source. Not one item has been made."
+[[visuals.steps]]
+at = "2"
+cells = ["next()", "wants 2 items", ""]
+note = "Everything is driven from the end of the chain. Your code asks, and only then does anything happen."
+[[visuals.steps]]
+at = "3"
+cells = ["", "next() ──▶", "makes item 0"]
+note = "Batches pulls the first item from the source."
+[[visuals.steps]]
+at = "4"
+cells = ["", "next() ──▶", "makes item 1"]
+note = "And the second. Now it has a full batch, and it stops."
+[[visuals.steps]]
+at = "5"
+cells = ["gets [0, 1]", "◀── batch", "(waiting)"]
+note = "Your code gets the batch. The source is paused, at item 2. It would stay that way forever if you never asked again. That's why this works on an endless source."

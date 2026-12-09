@@ -1,0 +1,314 @@
+format = 1
+id = "rust/alloc-hot-spot"
+revision = 1
+title = "Profile a slow function, and fix what you find"
+chapter = "real"
+order = 10
+book = "https://doc.rust-lang.org/book/ch13-04-performance.html"
+teaches = ["profiling", "allocations", "&str keys", "measuring before changing"]
+goal = "Keep total_by_user's answers the same, and get it to under 100 allocations for 100,000 lines."
+brief = """
+This function adds up the bytes sent per user from a log. It's correct, and it's slow on big logs. The
+rule of performance work is: measure first, because the slow part is rarely where you'd guess.
+
+Run the profile command in this project: 'cargo run --release --bin profile'. It counts how many times
+the function asks for memory, and that's often the biggest cost in code like this. Athena's test counts
+the same way.
+
+Real profilers show you the same thing with no code changes. On Linux there's perf for CPU time, and
+heaptrack or valgrind's DHAT for allocations. None of these are in the sandbox. A count is used here
+because it's exact, where time depends on what else the machine is doing.
+
+Each line of the log looks like:  ada GET /index.html 512
+Return one (user, total bytes) for each user, sorted by user. Skip any line without four fields, or
+where the last isn't a number.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::collections::BTreeMap;
+
+/// Adds up the bytes sent for each user. One (user, total) per user, sorted by user.
+pub fn total_by_user(log: &str) -> Vec<(String, u64)> {
+    let mut totals: BTreeMap<String, u64> = BTreeMap::new();
+    for line in log.lines() {
+        let line = line.to_string();
+        let fields: Vec<String> = line.split(' ').map(|field| field.to_string()).collect();
+        if fields.len() != 4 {
+            continue;
+        }
+        let Ok(bytes) = fields[3].parse::<u64>() else {
+            continue;
+        };
+        let current = totals.get(&fields[0]).copied().unwrap_or(0);
+        totals.insert(fields[0].clone(), current + bytes);
+    }
+    totals.into_iter().collect()
+}
+'''
+
+[[start]]
+path = "src/bin/profile.rs"
+text = '''
+//! Counts how often `total_by_user` asks for memory. Run: cargo run --release --bin profile
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static REQUESTS: AtomicUsize = AtomicUsize::new(0);
+
+struct Counting;
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        REQUESTS.fetch_add(1, Ordering::Relaxed);
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(pointer, layout) }
+    }
+}
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+fn main() {
+    let users = ["ada", "bob", "cleo", "dan"];
+    let log: String = (0..100_000)
+        .map(|number| format!("{} GET /page/{number} {}\n", users[number % 4], number % 900))
+        .collect();
+    let before = REQUESTS.load(Ordering::Relaxed);
+    let started = std::time::Instant::now();
+    let found = level::total_by_user(&log);
+    let time = started.elapsed();
+    let asked = REQUESTS.load(Ordering::Relaxed) - before;
+    println!("{} users, {asked} allocations, in {time:?}", found.len());
+}
+'''
+
+[[hidden]]
+path = "tests/athena_profile.rs"
+text = '''
+use level::total_by_user;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+thread_local! {
+    static REQUESTS: Cell<usize> = const { Cell::new(0) };
+}
+
+struct Counting;
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let _ = REQUESTS.try_with(|count| count.set(count.get() + 1));
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(pointer, layout) }
+    }
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        let _ = REQUESTS.try_with(|count| count.set(count.get() + 1));
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+fn pairs(found: &[(String, u64)]) -> Vec<(&str, u64)> {
+    found.iter().map(|(user, total)| (user.as_str(), *total)).collect()
+}
+
+#[test]
+fn the_answers_are_right() {
+    let log = "ada GET / 10\nbob GET /a 5\nada POST /b 7\n";
+    assert_eq!(pairs(&total_by_user(log)), [("ada", 17), ("bob", 5)]);
+}
+
+#[test]
+fn bad_lines_are_skipped() {
+    let log = "\nada GET / 10\ntoo few\nbob GET / lots\ncleo GET / extra field 99\n";
+    assert_eq!(pairs(&total_by_user(log)), [("ada", 10)]);
+}
+
+#[test]
+fn nothing_gives_nothing() {
+    assert!(total_by_user("").is_empty());
+}
+
+#[test]
+fn the_results_are_sorted() {
+    let log = "zed GET / 1\nada GET / 1\nmia GET / 1\n";
+    let users: Vec<String> = total_by_user(log).into_iter().map(|(user, _)| user).collect();
+    assert_eq!(users, ["ada", "mia", "zed"]);
+}
+
+#[test]
+fn a_big_log_needs_few_allocations() {
+    let users = ["ada", "bob", "cleo", "dan"];
+    let log: String = (0..100_000)
+        .map(|number| format!("{} GET /page/{number} {}\n", users[number % 4], number % 900))
+        .collect();
+    let before = REQUESTS.with(Cell::get);
+    let found = total_by_user(&log);
+    let asked = REQUESTS.with(Cell::get) - before;
+    assert_eq!(found.len(), 4);
+    assert!(asked < 100, "100,000 lines made {asked} allocations, and fewer than 100 is the goal");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "a_big_log_needs_few_allocations"
+says = "Count what each line allocates: a String for the line, a Vec for the fields, a String per field, and a clone for the key. None of that's needed, because everything is already in the log and can be borrowed."
+
+[hints]
+steps = [
+  "Run the profile command and note the number. Then look at each line in the loop, and ask: does this ask for memory? Is that really needed?",
+  "log.lines() already gives you a &str for each line, with no copy. split gives you &str pieces, with no copy. A map with &str keys doesn't have to copy each key. Only the final answer needs Strings.",
+  "let mut totals: BTreeMap<&str, u64> = BTreeMap::new(); for line in log.lines() { let mut fields = line.split(' '); let (Some(user), Some(_), Some(_), Some(bytes), None) = (fields.next(), fields.next(), fields.next(), fields.next(), fields.next()) else { continue }; ... *totals.entry(user).or_insert(0) += bytes; }",
+]
+
+[[solutions]]
+why = "Borrow from the log all the way through. Strings are only made for the answer: a handful, one per user."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::BTreeMap;
+
+/// Adds up the bytes sent for each user. One (user, total) per user, sorted by user.
+pub fn total_by_user(log: &str) -> Vec<(String, u64)> {
+    let mut totals: BTreeMap<&str, u64> = BTreeMap::new();
+    for line in log.lines() {
+        let mut fields = line.split(' ');
+        let (Some(user), Some(_), Some(_), Some(bytes), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let Ok(bytes) = bytes.parse::<u64>() else {
+            continue;
+        };
+        *totals.entry(user).or_insert(0) += bytes;
+    }
+    totals.into_iter().map(|(user, total)| (user.to_string(), total)).collect()
+}
+'''
+
+[[solutions]]
+why = "Keep owned keys in the map, but only make one when a user is new. get_mut looks it up with a &str, and needs no allocation."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::BTreeMap;
+
+/// Adds up the bytes sent for each user. One (user, total) per user, sorted by user.
+pub fn total_by_user(log: &str) -> Vec<(String, u64)> {
+    let mut totals: BTreeMap<String, u64> = BTreeMap::new();
+    for line in log.lines() {
+        if line.split(' ').count() != 4 {
+            continue;
+        }
+        let Some((user, rest)) = line.split_once(' ') else {
+            continue;
+        };
+        let Some(Ok(bytes)) = rest.rsplit(' ').next().map(str::parse::<u64>) else {
+            continue;
+        };
+        match totals.get_mut(user) {
+            Some(total) => *total += bytes,
+            None => {
+                totals.insert(user.to_string(), bytes);
+            }
+        }
+    }
+    totals.into_iter().collect()
+}
+'''
+
+[[not_solutions]]
+why = "This removes the Vec of Strings, and keeps a Vec of &str for each line. It's an improvement, and it's still 100,000 allocations."
+expect_says = "fewer than 100 is the goal"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::BTreeMap;
+
+/// Adds up the bytes sent for each user. One (user, total) per user, sorted by user.
+pub fn total_by_user(log: &str) -> Vec<(String, u64)> {
+    let mut totals: BTreeMap<&str, u64> = BTreeMap::new();
+    for line in log.lines() {
+        let fields: Vec<&str> = line.split(' ').collect();
+        if fields.len() != 4 {
+            continue;
+        }
+        let Ok(bytes) = fields[3].parse::<u64>() else {
+            continue;
+        };
+        *totals.entry(fields[0]).or_insert(0) += bytes;
+    }
+    totals.into_iter().map(|(user, total)| (user.to_string(), total)).collect()
+}
+'''
+
+[[not_solutions]]
+why = "Fast, and wrong: it counts lines with too many fields, because it only looks at the first and the last."
+expect_says = "bad lines are skipped"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::BTreeMap;
+
+/// Adds up the bytes sent for each user. One (user, total) per user, sorted by user.
+pub fn total_by_user(log: &str) -> Vec<(String, u64)> {
+    let mut totals: BTreeMap<&str, u64> = BTreeMap::new();
+    for line in log.lines() {
+        let Some((user, _)) = line.split_once(' ') else {
+            continue;
+        };
+        let Some(Ok(bytes)) = line.rsplit(' ').next().map(str::parse::<u64>) else {
+            continue;
+        };
+        *totals.entry(user).or_insert(0) += bytes;
+    }
+    totals.into_iter().map(|(user, total)| (user.to_string(), total)).collect()
+}
+'''
+
+[explain]
+what_changed = "You went from about half a million allocations to a handful, by borrowing slices of the log rather than copying them. The answers didn't change, and the test proved that first. You'd see it in time as well: try the profile command again."
+bites = "Measure before and after. Optimising without a number tends to make code worse and no faster. And keep correctness tests beside any speed-up, as this level does, because the second wrong answer here is what speed-ups often turn into."
+real_world = "This is what real performance work looks like: profile, find the hot spot, and check that you've helped. In Rust, needless to_string and clone are a common first find. On your own machine, try perf record and perf report, or cargo flamegraph, on a real program."
+simplified = "Allocation count is one measure. Real profiling also looks at CPU time, cache misses and locks, and a count won't tell you about those. Allocations are used here because they're exact and repeatable, even on a busy machine."
+links = ["https://nnethercote.github.io/perf-book/", "https://nnethercote.github.io/perf-book/heap-allocations.html", "https://perfwiki.github.io/main/", "https://github.com/KDE/heaptrack"]
+
+[[visuals]]
+title = "Who owns what, per line of the log"
+kind = "memory"
+[[visuals.steps]]
+note = "Before: for each line, a copy of the line, a Vec, a String per field and a key. That's about 6 allocations, for each of 100,000 lines."
+stack = [
+  { name = "log", value = "&str", to = "log" },
+  { name = "line", value = "String", to = "copy" },
+  { name = "fields", value = "Vec<String>", to = "vec" },
+]
+heap = [
+  { id = "log", label = "the log (already there)", text = "ada GET / 10" },
+  { id = "copy", label = "copy of the line", text = "ada GET / 10" },
+  { id = "vec", label = "Vec: 4 Strings", cells = ["ada", "GET", " / ", " 10"] },
+]
+[[visuals.steps]]
+note = "After: nothing new is made per line. user and bytes are slices, pointing into text that's already in memory. The map's keys are slices of it too."
+stack = [
+  { name = "log", value = "&str", to = "log" },
+  { name = "user", value = "&str: 3 bytes", to = "log" },
+  { name = "bytes", value = "&str: 2 bytes", to = "log" },
+]
+heap = [
+  { id = "log", label = "the log (already there)", text = "ada GET / 10" },
+]

@@ -18,12 +18,14 @@ osint = ["athena-osint==0.1.0"]
 screen = ["athena-screen==0.1.0"]
 linux = ["athena-linux==0.1.0"]
 games = ["athena-games==0.1.0"]
+systems = ["athena-systems==0.1.0"]
 all = [
     "athena-ctf==0.1.0",
     "athena-games==0.1.0",
     "athena-linux==0.1.0",
     "athena-osint==0.1.0",
     "athena-screen==0.1.0",
+    "athena-systems==0.1.0",
 ]
 # Older installs asked for snip alone and had every part, so it still gives them all.
 snip = [
@@ -32,6 +34,7 @@ snip = [
     "athena-linux==0.1.0",
     "athena-osint==0.1.0",
     "athena-screen[snip]==0.1.0",
+    "athena-systems==0.1.0",
 ]
 
 [project.scripts]
@@ -44,6 +47,7 @@ dev = [
     "athena-linux",
     "athena-osint",
     "athena-screen",
+    "athena-systems",
     "pytest>=8",
     "pytest-asyncio>=0.25",
     "qrcode>=8",
@@ -59,6 +63,7 @@ athena-games = { workspace = true }
 athena-linux = { workspace = true }
 athena-osint = { workspace = true }
 athena-screen = { workspace = true }
+athena-systems = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -72,6 +77,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 addopts = "--import-mode=importlib"
 asyncio_default_fixture_loop_scope = "function"
+markers = ["slow: compiles real code for every level. Skip with -m 'not slow' while iterating"]
 
 [tool.ruff]
 line-length = 100

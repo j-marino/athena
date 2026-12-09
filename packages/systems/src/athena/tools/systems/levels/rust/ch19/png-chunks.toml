@@ -1,0 +1,468 @@
+format = 1
+id = "rust/png-chunks"
+revision = 1
+title = "Read a real PNG file, safely"
+chapter = "ch19"
+order = 10
+book = "https://doc.rust-lang.org/book/ch19-03-pattern-syntax.html"
+teaches = ["slice patterns", "binary formats", "big-endian numbers", "checked arithmetic", "Result"]
+goal = "Make image_size read a PNG's width and height, and return an error for any broken file, never a panic."
+brief = """
+PNG is a good first binary format, because it's simple and very common. A file is an 8-byte signature,
+then a list of chunks:
+
+  4 bytes   the length of the data, as a big-endian number
+  4 bytes   the chunk's type, like IHDR
+  N bytes   the data
+  4 bytes   a CRC-32 of the type and the data
+
+The first chunk must be IHDR, and its data starts with the width and then the height, as big-endian
+u32s. Press v to see the bytes of a real file.
+
+A parser reads files from anyone. So however the file is damaged, your code must return an error, and
+must not panic or read out of bounds. Length is the dangerous field: a file can claim 4 GB of data
+in a 40-byte file.
+
+The crc32 function is written for you. Use slice patterns like [a, b, c, d, rest @ ..], which are
+a safe and clear way to take apart bytes. Return:
+- PngError::BadSignature if the first 8 bytes aren't right
+- PngError::Truncated if the file ends too soon, or a length runs past the end
+- PngError::BadCrc if a checksum doesn't match
+- PngError::NoHeader if the first chunk isn't IHDR, or its data is too short
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+#[derive(Debug, PartialEq, Eq)]
+pub enum PngError {
+    BadSignature,
+    Truncated,
+    BadCrc,
+    NoHeader,
+}
+
+const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// The CRC-32 used by PNG, over these bytes.
+pub fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+/// A PNG file's width and height, taken from its first chunk.
+pub fn image_size(file: &[u8]) -> Result<(u32, u32), PngError> {
+    // This works on a good file, and panics on most bad ones.
+    let width = u32::from_be_bytes(file[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(file[20..24].try_into().unwrap());
+    Ok((width, height))
+}
+'''
+
+[[hidden]]
+path = "tests/athena_png.rs"
+text = '''
+use level::{PngError, crc32, image_size};
+
+/// A real 1 by 1 transparent PNG.
+const TINY: [u8; 67] = [
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+    0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+    0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+    0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+    0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+fn with_header(width: u32, height: u32) -> Vec<u8> {
+    let mut file = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    let mut body = b"IHDR".to_vec();
+    body.extend_from_slice(&width.to_be_bytes());
+    body.extend_from_slice(&height.to_be_bytes());
+    body.extend_from_slice(&[8, 6, 0, 0, 0]);
+    file.extend_from_slice(&13u32.to_be_bytes());
+    file.extend_from_slice(&body);
+    file.extend_from_slice(&crc32(&body).to_be_bytes());
+    file
+}
+
+#[test]
+fn a_real_png() {
+    assert_eq!(image_size(&TINY), Ok((1, 1)));
+}
+
+#[test]
+fn big_endian_numbers_are_read_properly() {
+    assert_eq!(image_size(&with_header(640, 480)), Ok((640, 480)));
+    assert_eq!(image_size(&with_header(0x0102_0304, 0xFFFF_FFFF)), Ok((0x0102_0304, 0xFFFF_FFFF)));
+}
+
+#[test]
+fn something_that_is_not_a_png() {
+    assert_eq!(image_size(b"GIF89a this is another format, of a decent length"), Err(PngError::BadSignature));
+}
+
+#[test]
+fn a_file_too_short_to_hold_a_signature() {
+    assert_eq!(image_size(&[]), Err(PngError::BadSignature));
+    assert_eq!(image_size(&[0x89, b'P']), Err(PngError::BadSignature));
+}
+
+#[test]
+fn every_way_of_cutting_a_file_short_is_reported() {
+    let file = with_header(1, 1);
+    for length in 8..file.len() {
+        assert_eq!(image_size(&file[..length]), Err(PngError::Truncated), "cut at {length} bytes");
+    }
+}
+
+#[test]
+fn a_length_claiming_more_than_the_file_has() {
+    let mut file = with_header(1, 1);
+    file[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+    assert_eq!(image_size(&file), Err(PngError::Truncated), "this length runs past the end");
+}
+
+#[test]
+fn a_wrong_checksum_is_caught() {
+    let mut file = with_header(100, 100);
+    file[17] ^= 0x01;
+    assert_eq!(image_size(&file), Err(PngError::BadCrc), "a damaged byte should fail the CRC");
+}
+
+#[test]
+fn the_first_chunk_must_be_a_header() {
+    let mut file = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    let body = b"IDAT";
+    file.extend_from_slice(&0u32.to_be_bytes());
+    file.extend_from_slice(body);
+    file.extend_from_slice(&crc32(body).to_be_bytes());
+    assert_eq!(image_size(&file), Err(PngError::NoHeader));
+}
+
+#[test]
+fn a_header_too_short_to_hold_a_size() {
+    let mut file = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    let body = b"IHDRabc";
+    file.extend_from_slice(&3u32.to_be_bytes());
+    file.extend_from_slice(body);
+    file.extend_from_slice(&crc32(body).to_be_bytes());
+    assert_eq!(image_size(&file), Err(PngError::NoHeader));
+}
+
+#[test]
+fn random_damage_never_panics() {
+    let mut value = 0x2545_F491u32;
+    for _ in 0..5000 {
+        let mut file = TINY.to_vec();
+        for _ in 0..3 {
+            value ^= value << 13;
+            value ^= value >> 17;
+            value ^= value << 5;
+            let at = value as usize % file.len();
+            file[at] = (value >> 8) as u8;
+        }
+        let keep = (value >> 16) as usize % (file.len() + 1);
+        let _ = image_size(&file[..keep]);
+    }
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "a_length_claiming_more_than_the_file_has"
+says = "Use the length only after checking it against what's left. checked_add or slice::get will stop it going past the end. On a 32-bit system, adding to a huge length can also overflow."
+
+[hints]
+steps = [
+  "Work down the file in the order it's laid out: check the signature, take the 8-byte chunk head, find the data and CRC, check the CRC, and then read the numbers. Run a check after each step.",
+  "file.strip_prefix(&SIGNATURE) gives the rest, or None. Then 'let [a, b, c, d, t1, t2, t3, t4, rest @ ..] = rest else { return Err(Truncated) };'. rest.get(..length) checks the length for you. split_at_checked is good for the CRC.",
+  "let body_length = 4 + length; let body = chunk.get(..body_length).ok_or(Truncated)?; then the 4 bytes after it with chunk.get(body_length..body_length + 4). Compare u32::from_be_bytes with crc32(body). Then match the type and data with: let [b'I', b'H', b'D', b'R', w1, w2, w3, w4, h1, h2, h3, h4, ..] = body else { return Err(NoHeader) };",
+]
+
+[[solutions]]
+why = "Slice patterns and get: each read is checked, and there's no index that can panic."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+#[derive(Debug, PartialEq, Eq)]
+pub enum PngError {
+    BadSignature,
+    Truncated,
+    BadCrc,
+    NoHeader,
+}
+
+const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// The CRC-32 used by PNG, over these bytes.
+pub fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+/// A PNG file's width and height, taken from its first chunk.
+pub fn image_size(file: &[u8]) -> Result<(u32, u32), PngError> {
+    let chunk = file.strip_prefix(&SIGNATURE).ok_or(PngError::BadSignature)?;
+    let [l1, l2, l3, l4, rest @ ..] = chunk else {
+        return Err(PngError::Truncated);
+    };
+    let length = u32::from_be_bytes([*l1, *l2, *l3, *l4]) as usize;
+    let body_length = length.checked_add(4).ok_or(PngError::Truncated)?;
+    let end = body_length.checked_add(4).ok_or(PngError::Truncated)?;
+    let body = rest.get(..body_length).ok_or(PngError::Truncated)?;
+    let stored = rest.get(body_length..end).ok_or(PngError::Truncated)?;
+    let [c1, c2, c3, c4] = stored else {
+        return Err(PngError::Truncated);
+    };
+    if u32::from_be_bytes([*c1, *c2, *c3, *c4]) != crc32(body) {
+        return Err(PngError::BadCrc);
+    }
+    let [b'I', b'H', b'D', b'R', w1, w2, w3, w4, h1, h2, h3, h4, ..] = body else {
+        return Err(PngError::NoHeader);
+    };
+    Ok((u32::from_be_bytes([*w1, *w2, *w3, *w4]), u32::from_be_bytes([*h1, *h2, *h3, *h4])))
+}
+'''
+
+[[solutions]]
+why = "A small reader that hands out fixed-size arrays. It's more code, and it's what larger parsers end up with."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+#[derive(Debug, PartialEq, Eq)]
+pub enum PngError {
+    BadSignature,
+    Truncated,
+    BadCrc,
+    NoHeader,
+}
+
+const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// The CRC-32 used by PNG, over these bytes.
+pub fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, count: usize) -> Result<&'a [u8], PngError> {
+        let (front, back) = self.0.split_at_checked(count).ok_or(PngError::Truncated)?;
+        self.0 = back;
+        Ok(front)
+    }
+
+    fn be_u32(&mut self) -> Result<u32, PngError> {
+        let bytes: [u8; 4] = self.take(4)?.try_into().map_err(|_| PngError::Truncated)?;
+        Ok(u32::from_be_bytes(bytes))
+    }
+}
+
+/// A PNG file's width and height, taken from its first chunk.
+pub fn image_size(file: &[u8]) -> Result<(u32, u32), PngError> {
+    if !file.starts_with(&SIGNATURE) {
+        return Err(PngError::BadSignature);
+    }
+    let mut reader = Reader(&file[SIGNATURE.len()..]);
+    let length = reader.be_u32()? as usize;
+    let total = length.checked_add(4).ok_or(PngError::Truncated)?;
+    let body = reader.take(total)?;
+    if reader.be_u32()? != crc32(body) {
+        return Err(PngError::BadCrc);
+    }
+    if !body.starts_with(b"IHDR") || body.len() < 12 {
+        return Err(PngError::NoHeader);
+    }
+    let mut data = Reader(&body[4..]);
+    Ok((data.be_u32()?, data.be_u32()?))
+}
+'''
+
+[[not_solutions]]
+why = "This trusts the length field. Indexing with it panics on a file that claims more data than it has."
+expect_says = "a length claiming more than the file has"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+#[derive(Debug, PartialEq, Eq)]
+pub enum PngError {
+    BadSignature,
+    Truncated,
+    BadCrc,
+    NoHeader,
+}
+
+const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// The CRC-32 used by PNG, over these bytes.
+pub fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+/// A PNG file's width and height, taken from its first chunk.
+pub fn image_size(file: &[u8]) -> Result<(u32, u32), PngError> {
+    if file.len() < 8 || file[..8] != SIGNATURE {
+        return Err(PngError::BadSignature);
+    }
+    if file.len() < 16 {
+        return Err(PngError::Truncated);
+    }
+    let length = u32::from_be_bytes(file[8..12].try_into().unwrap()) as usize;
+    let body = &file[12..16 + length];
+    if file.len() < 20 + length {
+        return Err(PngError::Truncated);
+    }
+    let stored = u32::from_be_bytes(file[16 + length..20 + length].try_into().unwrap());
+    if stored != crc32(body) {
+        return Err(PngError::BadCrc);
+    }
+    if &body[..4] != b"IHDR" || body.len() < 12 {
+        return Err(PngError::NoHeader);
+    }
+    let width = u32::from_be_bytes(body[4..8].try_into().unwrap());
+    let height = u32::from_be_bytes(body[8..12].try_into().unwrap());
+    Ok((width, height))
+}
+'''
+
+[[not_solutions]]
+why = "Skipping the CRC is a common shortcut, and then a damaged file is read as a valid one."
+expect_says = "a damaged byte should fail the CRC"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+#[derive(Debug, PartialEq, Eq)]
+pub enum PngError {
+    BadSignature,
+    Truncated,
+    BadCrc,
+    NoHeader,
+}
+
+const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// The CRC-32 used by PNG, over these bytes.
+pub fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+/// A PNG file's width and height, taken from its first chunk.
+pub fn image_size(file: &[u8]) -> Result<(u32, u32), PngError> {
+    let chunk = file.strip_prefix(&SIGNATURE).ok_or(PngError::BadSignature)?;
+    let [l1, l2, l3, l4, rest @ ..] = chunk else {
+        return Err(PngError::Truncated);
+    };
+    let length = u32::from_be_bytes([*l1, *l2, *l3, *l4]) as usize;
+    let end = length.checked_add(8).ok_or(PngError::Truncated)?;
+    if rest.len() < end {
+        return Err(PngError::Truncated);
+    }
+    let [b'I', b'H', b'D', b'R', w1, w2, w3, w4, h1, h2, h3, h4, ..] = rest else {
+        return Err(PngError::NoHeader);
+    };
+    if length < 8 {
+        return Err(PngError::NoHeader);
+    }
+    Ok((u32::from_be_bytes([*w1, *w2, *w3, *w4]), u32::from_be_bytes([*h1, *h2, *h3, *h4])))
+}
+'''
+
+[explain]
+what_changed = "Your parser treats every byte as untrusted. It checks each length against what's really there, and each failure is a value. In safe Rust the worst case in that first version was a panic, which is still a denial of service, and it's now gone."
+bites = "Never use a length from a file without checking it against the data you have. Also watch out for adding to one: 4 + length can overflow on a 32-bit system, which is why these solutions use checked_add."
+real_world = "Bugs in image parsers written in C have been a steady source of serious security problems, because the same missing length check there reads or writes out of bounds. That's a large part of why browsers and operating systems are rewriting parsers in memory-safe languages such as Rust. Rust's png crate is one of these."
+simplified = "This reads only the first chunk, and doesn't check that the file ends properly or that the header's other fields are valid. A real decoder does much more. See the specification."
+links = ["https://www.w3.org/TR/png-3/", "https://doc.rust-lang.org/reference/patterns.html#slice-patterns", "https://doc.rust-lang.org/std/primitive.slice.html#method.get", "https://docs.rs/png"]
+
+[[visuals]]
+title = "The bytes of a real PNG"
+kind = "art"
+[[visuals.steps]]
+note = "Every PNG starts with these 8 bytes. The odd ones are there to catch a file that's been damaged by being sent as text."
+art = '''
+  offset  bytes                           meaning
+  ┌──────┬───────────────────────────────┬───────────────┐
+  │  0   │ 89 50 4E 47 0D 0A 1A 0A       │ signature     │
+  └──────┴───────────────────────────────┴───────────────┘
+              P  N  G
+'''
+[[visuals.steps]]
+note = "Then the first chunk. Big-endian means the largest part comes first, so 00 00 00 0D is 13. This chunk's data is 13 bytes long."
+art = '''
+  offset  bytes                           meaning
+  ┌──────┬───────────────────────────────┬───────────────┐
+  │  0   │ 89 50 4E 47 0D 0A 1A 0A       │ signature     │
+  │  8   │ 00 00 00 0D                   │ length = 13   │
+  │ 12   │ 49 48 44 52                   │ type = IHDR   │
+  └──────┴───────────────────────────────┴───────────────┘
+'''
+[[visuals.steps]]
+note = "Here's what you're after. The width and height are the first 8 bytes of the data. This image is 1 pixel by 1 pixel."
+art = '''
+  offset  bytes                           meaning
+  ┌──────┬───────────────────────────────┬───────────────┐
+  │ 12   │ 49 48 44 52                   │ type = IHDR   │
+  │ 16   │ 00 00 00 01                   │ width  = 1    │
+  │ 20   │ 00 00 00 01                   │ height = 1    │
+  │ 24   │ 08 06 00 00 00                │ other fields  │
+  └──────┴───────────────────────────────┴───────────────┘
+'''
+[[visuals.steps]]
+note = "Last comes the CRC, a checksum of the type and data. If a single bit has changed, it won't match."
+art = '''
+  offset  bytes                           meaning
+  ┌──────┬───────────────────────────────┬───────────────┐
+  │ 12   │ 49 48 44 52  ┐                │               │
+  │ 16   │ 00 00 00 01  │ covered by     │               │
+  │ 20   │ 00 00 00 01  │ the CRC        │               │
+  │ 24   │ 08 06 00 00 00 ┘              │               │
+  │ 29   │ 1F 15 C4 89                   │ CRC           │
+  └──────┴───────────────────────────────┴───────────────┘
+'''
+[[visuals.steps]]
+note = "A damaged or hostile file might claim a huge length. Code that trusts it reads past the end of the file: in C, that reads other memory, and in Rust it's a panic. Compare it with what's left in the file before using it."
+art = '''
+  ┌──────┬───────────────────────────────┬───────────────┐
+  │  8   │ FF FF FF FF                   │ length = 4 GB │
+  │ 12   │ 49 48 44 52                   │ type = IHDR   │
+  │ 16   │ 00 00 00 01                   │ ...           │
+  └──────┴───────────────────────────────┴───────────────┘
+                            the file ends here, at 40 bytes ▲
+'''

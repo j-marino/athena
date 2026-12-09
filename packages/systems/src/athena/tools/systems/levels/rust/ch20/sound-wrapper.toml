@@ -1,0 +1,298 @@
+format = 1
+id = "rust/sound-wrapper"
+revision = 1
+title = "A safe function that isn't: fix the soundness hole"
+chapter = "ch20"
+order = 10
+book = "https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html"
+teaches = ["unsafe", "soundness", "invariants", "encapsulation", "SAFETY comments"]
+goal = "Make Ascii sound: no safe code may be able to break it, and as_str's unsafe block must be correct."
+brief = """
+This is the most important idea in unsafe Rust. The word unsafe doesn't mean the code is wrong. It
+means the compiler can't check this part, and you've promised it's right. That promise has to hold
+for everything safe code could possibly do with your API. Code that keeps the promise is called sound.
+
+Ascii wraps some bytes and promises that they're ASCII, so as_str can skip checking them. It uses an
+unsafe call to do that, and the call is only valid if the bytes really are valid UTF-8.
+
+Look at the code from the other side. Nothing here needs the word unsafe to break it:
+- Ascii::new accepts any bytes at all.
+- bytes is a pub field, so anyone can change it after creation.
+
+So safe code can make a &str that isn't valid UTF-8, and that's undefined behaviour.
+
+Fix it, keeping the unsafe call in as_str if you want to:
+- Ascii::new returns None unless every byte is ASCII.
+- Code outside the module can't reach the bytes. There's a test that tries, by compiling a small
+  crate of its own and expecting the compiler to refuse.
+- push adds a byte, and returns false, changing nothing, if it isn't ASCII.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// Text that is promised to be ASCII, so reading it as a str needs no check.
+pub struct Ascii {
+    pub bytes: Vec<u8>,
+}
+
+impl Ascii {
+    pub fn new(bytes: Vec<u8>) -> Option<Ascii> {
+        Some(Ascii { bytes })
+    }
+
+    pub fn push(&mut self, byte: u8) -> bool {
+        self.bytes.push(byte);
+        true
+    }
+
+    pub fn as_str(&self) -> &str {
+        // SAFETY: ??? Is this always true?
+        unsafe { std::str::from_utf8_unchecked(&self.bytes) }
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_ascii.rs"
+text = '''
+use level::Ascii;
+use std::path::Path;
+use std::process::Command;
+
+#[test]
+fn ascii_text_is_accepted() {
+    let text = Ascii::new(b"hello".to_vec()).unwrap();
+    assert_eq!(text.as_str(), "hello");
+}
+
+#[test]
+fn anything_else_is_refused() {
+    assert!(Ascii::new(vec![b'a', 0xFF]).is_none(), "0xFF isn't ASCII");
+    assert!(Ascii::new("Zoë".as_bytes().to_vec()).is_none(), "ë is more than ASCII");
+}
+
+#[test]
+fn push_keeps_the_promise() {
+    let mut text = Ascii::new(b"ab".to_vec()).unwrap();
+    assert!(text.push(b'c'));
+    assert_eq!(text.as_str(), "abc");
+    assert!(!text.push(0xE9), "0xE9 isn't ASCII, so push should refuse it");
+    assert_eq!(text.as_str(), "abc", "a refused push should change nothing");
+}
+
+#[test]
+fn an_empty_one_is_fine() {
+    assert_eq!(Ascii::new(Vec::new()).unwrap().as_str(), "");
+}
+
+/// Compiles a separate crate that uses this one from the outside. Path dependencies need no network.
+/// Each test has its own folder, because tests run at the same time.
+fn compile_outside_crate(name: &str, body: &str) -> (bool, String) {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    let manifest = format!(
+        "[package]\nname = \"outside\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [dependencies]\nlevel = {{ path = {:?} }}\n\n[workspace]\n",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::write(folder.join("Cargo.toml"), manifest).unwrap();
+    std::fs::write(folder.join("src/lib.rs"), body).unwrap();
+    let done = Command::new(env!("CARGO"))
+        .args(["check", "--offline", "--quiet"])
+        .current_dir(&folder)
+        .env("CARGO_TARGET_DIR", folder.join("target"))
+        .output()
+        .unwrap();
+    (done.status.success(), String::from_utf8_lossy(&done.stderr).to_string())
+}
+
+#[test]
+fn outside_code_cannot_change_the_bytes() {
+    let (allowed, _) = compile_outside_crate(
+        "outside-attack",
+        "pub fn attack(text: &mut level::Ascii) { text.bytes.push(0xFF); }",
+    );
+    assert!(!allowed, "code outside the module can still reach the bytes, so it can break the promise");
+}
+
+#[test]
+fn outside_code_can_still_use_the_api() {
+    let (allowed, errors) = compile_outside_crate(
+        "outside-fine",
+        "pub fn fine() -> usize { level::Ascii::new(b\"ok\".to_vec()).unwrap().as_str().len() }",
+    );
+    assert!(allowed, "the normal API should work from outside: {errors}");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "outside_code_cannot_change_the_bytes"
+says = "A public field lets anyone break what Ascii promises, in safe code. Take away pub. Privacy is what makes the promise enforceable."
+
+[hints]
+steps = [
+  "An unsafe block is a promise, and the promise here is 'these bytes are valid UTF-8'. Find every way the bytes can get in or change, and make sure each one keeps that true.",
+  "There are three ways in: new, push, and the pub field. <[u8]>::is_ascii and u8::is_ascii are in std. A private field means only this module can touch it.",
+  "Remove pub from the field. In new: if bytes.is_ascii() { Some(Ascii { bytes }) } else { None }. In push: if !byte.is_ascii() { return false; }. Update the SAFETY comment to say why it's now true.",
+]
+
+[[solutions]]
+why = "All ways in now check, and privacy closes the last. So the unsafe call's promise really holds."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Text that is promised to be ASCII, so reading it as a str needs no check.
+pub struct Ascii {
+    // Private, because every byte here must be ASCII. Only this module can change it.
+    bytes: Vec<u8>,
+}
+
+impl Ascii {
+    pub fn new(bytes: Vec<u8>) -> Option<Ascii> {
+        if bytes.is_ascii() { Some(Ascii { bytes }) } else { None }
+    }
+
+    pub fn push(&mut self, byte: u8) -> bool {
+        if !byte.is_ascii() {
+            return false;
+        }
+        self.bytes.push(byte);
+        true
+    }
+
+    pub fn as_str(&self) -> &str {
+        // SAFETY: new and push are the only ways to change `bytes`, and both accept only ASCII.
+        // ASCII is always valid UTF-8.
+        unsafe { std::str::from_utf8_unchecked(&self.bytes) }
+    }
+}
+'''
+
+[[solutions]]
+why = "No unsafe at all: store a String. This removes the risk, and it's the better answer unless you can measure the cost of checking."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Text that is promised to be ASCII, so reading it as a str needs no check.
+pub struct Ascii {
+    text: String,
+}
+
+impl Ascii {
+    pub fn new(bytes: Vec<u8>) -> Option<Ascii> {
+        if !bytes.is_ascii() {
+            return None;
+        }
+        String::from_utf8(bytes).ok().map(|text| Ascii { text })
+    }
+
+    pub fn push(&mut self, byte: u8) -> bool {
+        if byte.is_ascii() {
+            self.text.push(char::from(byte));
+        }
+        byte.is_ascii()
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+}
+'''
+
+[[not_solutions]]
+why = "The checks are right, and the pub field means that any caller can skip them. It's still unsound, even though all the tests of behaviour pass."
+expect_says = "can still reach the bytes"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Text that is promised to be ASCII, so reading it as a str needs no check.
+pub struct Ascii {
+    pub bytes: Vec<u8>,
+}
+
+impl Ascii {
+    pub fn new(bytes: Vec<u8>) -> Option<Ascii> {
+        if bytes.is_ascii() { Some(Ascii { bytes }) } else { None }
+    }
+
+    pub fn push(&mut self, byte: u8) -> bool {
+        if !byte.is_ascii() {
+            return false;
+        }
+        self.bytes.push(byte);
+        true
+    }
+
+    pub fn as_str(&self) -> &str {
+        // SAFETY: new and push accept only ASCII.
+        unsafe { std::str::from_utf8_unchecked(&self.bytes) }
+    }
+}
+'''
+
+[[not_solutions]]
+why = "new is fixed, and push isn't. One forgotten way in breaks the promise for everything else."
+expect_says = "push should refuse it"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Text that is promised to be ASCII, so reading it as a str needs no check.
+pub struct Ascii {
+    bytes: Vec<u8>,
+}
+
+impl Ascii {
+    pub fn new(bytes: Vec<u8>) -> Option<Ascii> {
+        if bytes.is_ascii() { Some(Ascii { bytes }) } else { None }
+    }
+
+    pub fn push(&mut self, byte: u8) -> bool {
+        self.bytes.push(byte);
+        true
+    }
+
+    pub fn as_str(&self) -> &str {
+        // SAFETY: new accepts only ASCII.
+        unsafe { std::str::from_utf8_unchecked(&self.bytes) }
+    }
+}
+'''
+
+[explain]
+what_changed = "Your unsafe block's promise now really holds, because privacy and checks guarantee it. No safe code, however strange, can make the bytes invalid. That's what sound means, and it's the whole job of an unsafe abstraction."
+bites = "Your tests can pass on unsound code: the bug is only there when someone calls the API in a way you didn't think of. So review unsafe code by asking what safe code could do to break it. An unsafe block depends on all the code that can touch the same data, in the whole module. Miri is a tool that detects much undefined behaviour at run time, using nightly Rust: cargo +nightly miri test."
+real_world = "This is exactly how std works. Vec is full of unsafe code, and its len field is private because a wrong len would be memory unsafe. String does the same for UTF-8. Clippy can require a SAFETY comment, and many projects turn that on."
+links = ["https://doc.rust-lang.org/nomicon/working-with-unsafe.html", "https://doc.rust-lang.org/std/str/fn.from_utf8_unchecked.html", "https://github.com/rust-lang/miri", "https://rust-lang.github.io/rust-clippy/stable/index.html#undocumented_unsafe_blocks"]
+
+[[visuals]]
+title = "Where the promise can be broken"
+kind = "art"
+[[visuals.steps]]
+note = "The unsafe call relies on one fact. The compiler can't check that fact, so everything that can change the bytes matters."
+art = '''
+   as_str: "these bytes are valid UTF-8" ◀── the promise
+                       ▲
+          ┌────────────┼─────────────┐
+          │            │             │
+     Ascii::new      push       the pub field
+     (any bytes)  (any byte)   (anyone, anytime)
+'''
+[[visuals.steps]]
+note = "Each way in has to be closed. A check on new and push handles those two. Taking pub away closes the last, and the compiler enforces it for you."
+art = '''
+   as_str: "these bytes are valid UTF-8" ◀── holds, always
+                       ▲
+          ┌────────────┼─────────────┐
+          │            │             │
+     Ascii::new      push       private field
+     checks ok    checks ok    not reachable
+
+   ┌─ this module ─────────────────────────────┐
+   │  the only code that can change the bytes  │
+   └───────────────────────────────────────────┘
+'''

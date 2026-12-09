@@ -1,0 +1,289 @@
+format = 1
+id = "rust/semver"
+revision = 1
+title = "The rule Cargo uses for version numbers"
+chapter = "ch05"
+order = 10
+book = "https://doc.rust-lang.org/book/ch05-03-method-syntax.html"
+teaches = ["structs", "methods", "derive", "impl blocks", "field order"]
+goal = "Finish Version: parse it, order it by major then minor then patch, and write satisfies."
+brief = """
+When Cargo.toml says serde = "1.2.3", Cargo may pick any later version that promises to be
+compatible. This level builds that real rule.
+
+Finish three things:
+
+1. Version::parse("1.2.3") gives Some(Version). Anything that isn't three whole numbers split by
+   dots gives None.
+2. Versions compare the way you'd expect: 1.10.0 is greater than 1.9.9. The struct already derives
+   comparison, and there's a bug in how: derive compares fields from top to bottom.
+3. v.satisfies(&required) follows Cargo's default rule. v must be at least as new as required, and
+   the leftmost non-zero number must match:
+   - required 1.2.3 allows 1.2.3 and 1.9.0, but not 2.0.0 or 1.2.2
+   - required 0.2.3 allows 0.2.9, but not 0.3.0
+   - required 0.0.3 allows only 0.0.3
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// A version like 1.2.3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version {
+    pub patch: u64,
+    pub minor: u64,
+    pub major: u64,
+}
+
+impl Version {
+    /// Reads text like "1.2.3". Anything else gives None.
+    pub fn parse(text: &str) -> Option<Version> {
+        todo!("{text}")
+    }
+
+    /// Whether this version may be used where `required` was asked for, by Cargo's default rule.
+    pub fn satisfies(&self, required: &Version) -> bool {
+        todo!("{self:?} {required:?}")
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_semver.rs"
+text = '''
+use level::Version;
+
+fn v(text: &str) -> Version {
+    Version::parse(text).unwrap_or_else(|| panic!("{text} should parse"))
+}
+
+#[test]
+fn it_parses_three_numbers() {
+    let version = v("1.20.3");
+    assert_eq!((version.major, version.minor, version.patch), (1, 20, 3));
+}
+
+#[test]
+fn it_refuses_anything_else() {
+    for bad in ["", "1", "1.2", "1.2.3.4", "a.b.c", "1.2.x", "-1.2.3", "1..3", "1.2.3 "] {
+        assert_eq!(Version::parse(bad), None, "{bad:?} isn't a version");
+    }
+}
+
+#[test]
+fn versions_compare_by_major_then_minor_then_patch() {
+    assert!(v("1.10.0") > v("1.9.9"), "1.10.0 is newer than 1.9.9");
+    assert!(v("2.0.0") > v("1.99.99"), "major comes first");
+    assert!(v("1.2.4") > v("1.2.3"));
+    assert_eq!(v("3.3.3"), v("3.3.3"));
+}
+
+#[test]
+fn from_1_up_the_major_must_match() {
+    let required = v("1.2.3");
+    assert!(v("1.2.3").satisfies(&required));
+    assert!(v("1.9.0").satisfies(&required));
+    assert!(!v("2.0.0").satisfies(&required), "a new major may break things");
+    assert!(!v("1.2.2").satisfies(&required), "older than what was asked for");
+}
+
+#[test]
+fn under_1_the_minor_must_match() {
+    let required = v("0.2.3");
+    assert!(v("0.2.9").satisfies(&required));
+    assert!(!v("0.3.0").satisfies(&required), "before 1.0, a new minor may break things");
+    assert!(!v("0.2.2").satisfies(&required));
+}
+
+#[test]
+fn under_0_1_only_the_exact_version_will_do() {
+    let required = v("0.0.3");
+    assert!(v("0.0.3").satisfies(&required));
+    assert!(!v("0.0.4").satisfies(&required), "0.0.x promises nothing at all");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "versions_compare_by_major_then_minor_then_patch"
+says = "derive compares fields in the order they're written, top to bottom. Which one should come first?"
+
+[hints]
+steps = [
+  "Do parse first, then fix the comparison, then satisfies. Run a check after each one.",
+  "For parse, split on '.' and check you get exactly three parts: parts.next()? gets each, and parts.next().is_some() means too many. u64's parse refuses '-1' and spaces. For the comparison, move the fields.",
+  "Put major first in the struct. In satisfies: if self < required return false, then match on required: major > 0 compares majors, else minor > 0 compares minors, else compares patch.",
+]
+
+[[solutions]]
+why = "Put the fields in the order that decides comparison, and use derive."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// A version like 1.2.3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+}
+
+impl Version {
+    /// Reads text like "1.2.3". Anything else gives None.
+    pub fn parse(text: &str) -> Option<Version> {
+        let mut parts = text.split('.');
+        let major = parts.next()?.parse().ok()?;
+        let minor = parts.next()?.parse().ok()?;
+        let patch = parts.next()?.parse().ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        Some(Version { major, minor, patch })
+    }
+
+    /// Whether this version may be used where `required` was asked for, by Cargo's default rule.
+    pub fn satisfies(&self, required: &Version) -> bool {
+        if self < required {
+            return false;
+        }
+        if required.major > 0 {
+            self.major == required.major
+        } else if required.minor > 0 {
+            self.major == 0 && self.minor == required.minor
+        } else {
+            self == required
+        }
+    }
+}
+'''
+
+[[solutions]]
+why = "Keep the struct as it was, and write Ord by hand so that the fields' order doesn't matter."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::cmp::Ordering;
+
+/// A version like 1.2.3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Version {
+    pub patch: u64,
+    pub minor: u64,
+    pub major: u64,
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.major, self.minor, self.patch).cmp(&(other.major, other.minor, other.patch))
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Version {
+    /// Reads text like "1.2.3". Anything else gives None.
+    pub fn parse(text: &str) -> Option<Version> {
+        let numbers: Vec<&str> = text.split('.').collect();
+        let [major, minor, patch] = numbers[..] else {
+            return None;
+        };
+        Some(Version {
+            major: major.parse().ok()?,
+            minor: minor.parse().ok()?,
+            patch: patch.parse().ok()?,
+        })
+    }
+
+    /// Whether this version may be used where `required` was asked for, by Cargo's default rule.
+    pub fn satisfies(&self, required: &Version) -> bool {
+        let same = match (required.major, required.minor) {
+            (0, 0) => self == required,
+            (0, minor) => self.major == 0 && self.minor == minor,
+            (major, _) => self.major == major,
+        };
+        same && self >= required
+    }
+}
+'''
+
+[[not_solutions]]
+why = "This leaves the fields in the wrong order, so derive compares patch first."
+expect_says = "1.10.0 is newer than 1.9.9"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// A version like 1.2.3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version {
+    pub patch: u64,
+    pub minor: u64,
+    pub major: u64,
+}
+
+impl Version {
+    /// Reads text like "1.2.3". Anything else gives None.
+    pub fn parse(text: &str) -> Option<Version> {
+        let mut parts = text.split('.');
+        let major = parts.next()?.parse().ok()?;
+        let minor = parts.next()?.parse().ok()?;
+        let patch = parts.next()?.parse().ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        Some(Version { major, minor, patch })
+    }
+
+    /// Whether this version may be used where `required` was asked for, by Cargo's default rule.
+    pub fn satisfies(&self, required: &Version) -> bool {
+        self.major == required.major && self >= required
+    }
+}
+'''
+
+[[not_solutions]]
+why = "This treats 0.x like 1.x. Before 1.0, Cargo treats a new minor as a breaking change."
+expect_says = "before 1.0, a new minor may break things"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// A version like 1.2.3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+}
+
+impl Version {
+    /// Reads text like "1.2.3". Anything else gives None.
+    pub fn parse(text: &str) -> Option<Version> {
+        let mut parts = text.split('.');
+        let major = parts.next()?.parse().ok()?;
+        let minor = parts.next()?.parse().ok()?;
+        let patch = parts.next()?.parse().ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        Some(Version { major, minor, patch })
+    }
+
+    /// Whether this version may be used where `required` was asked for, by Cargo's default rule.
+    pub fn satisfies(&self, required: &Version) -> bool {
+        self.major == required.major && self >= required
+    }
+}
+'''
+
+[explain]
+what_changed = "A struct groups related values and gives them names. Methods in an impl block keep the rules with the data. derive wrote the comparison for you, by comparing fields in the order you declared them."
+bites = "Reordering fields in a struct that derives PartialOrd silently changes how it compares. The code still compiles, and the bug only shows in the results. If order matters, a test should say so."
+real_world = "This is the rule Cargo applies to every dependency in every Rust project. Your Cargo.toml's '1.2.3' means '^1.2.3'. It's why a Cargo.lock file exists: so each build gets exactly the same versions."
+simplified = "Real versions can also have pre-release and build parts, like 1.2.3-beta.1+build5, and Cargo has other kinds of requirement such as ~ and =. This has just the default rule on plain versions."
+links = ["https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#default-requirements", "https://semver.org/", "https://doc.rust-lang.org/std/cmp/trait.PartialOrd.html#derivable"]

@@ -1,0 +1,176 @@
+format = 1
+id = "rust/dangling-return"
+revision = 1
+title = "Returning a reference to nothing"
+chapter = "ch04"
+order = 20
+book = "https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html"
+teaches = ["references", "dangling pointers", "returning owned values", "E0106"]
+start_error = "E0106"
+goal = "Make config_line build and return a new String like \"port=8080\"."
+brief = """
+This function builds one line of a config file. It tries to return a reference to the line it just
+made. In C, the same mistake compiles and returns a pointer to freed memory, and the program may
+even seem to work for a while. Rust refuses it.
+
+The compiler will suggest adding a lifetime or making it 'static. Neither of those can work here.
+The picture shows why: nothing lives long enough to borrow from.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// One line of a config file, like "port=8080".
+pub fn config_line(key: &str, value: &str) -> &str {
+    let line = format!("{key}={value}");
+    &line
+}
+'''
+
+[[hidden]]
+path = "tests/athena_line.rs"
+text = '''
+use level::config_line;
+
+#[test]
+fn it_builds_the_line() {
+    let line: String = config_line("port", "8080");
+    assert_eq!(line, "port=8080");
+}
+
+#[test]
+fn the_line_outlives_what_it_was_made_from() {
+    let line;
+    {
+        let key = String::from("host");
+        let value = String::from("localhost");
+        line = config_line(&key, &value);
+    }
+    assert_eq!(line, "host=localhost", "the String must not borrow from its arguments");
+}
+
+#[test]
+fn empty_values_are_allowed() {
+    assert_eq!(config_line("debug", ""), "debug=");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0106"
+says = "The compiler needs to know what the returned reference borrows from, and the honest answer is: something that's about to be freed. Return the String itself."
+
+[[feedback]]
+error = "E0515"
+says = "A lifetime can describe a borrow, but it can't make a local value live longer. Return the String itself."
+
+[hints]
+steps = [
+  "Who owns the line after the function returns? Nobody could: it's freed when the function ends. So give it away.",
+  "Returning an owned value moves it out to the caller. Moves don't free anything, and the caller becomes the owner.",
+  "Change the return type to String, and return line rather than &line.",
+]
+
+[[solutions]]
+why = "Give ownership to the caller. Nothing gets freed until they're done with it."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// One line of a config file, like "port=8080".
+pub fn config_line(key: &str, value: &str) -> String {
+    format!("{key}={value}")
+}
+'''
+
+[[solutions]]
+why = "The same result built by hand, with the size known in advance so it allocates once."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// One line of a config file, like "port=8080".
+pub fn config_line(key: &str, value: &str) -> String {
+    let mut line = String::with_capacity(key.len() + value.len() + 1);
+    line.push_str(key);
+    line.push('=');
+    line.push_str(value);
+    line
+}
+'''
+
+[[not_solutions]]
+why = "This is what the compiler suggests trying, and a named lifetime can't make a local live longer."
+expect_error = "E0515"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// One line of a config file, like "port=8080".
+pub fn config_line<'a>(key: &'a str, value: &str) -> &'a str {
+    let line = format!("{key}={value}");
+    &line
+}
+'''
+
+[[not_solutions]]
+why = "Leaking the memory makes it compile as &'static str, and never frees it. In a long-running program that loses memory on each call."
+expect_error = "E0308"
+expect_says = "This is in Athena's tests"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// One line of a config file, like "port=8080".
+pub fn config_line(key: &str, value: &str) -> &'static str {
+    let line = format!("{key}={value}");
+    Box::leak(line.into_boxed_str())
+}
+'''
+
+[explain]
+what_changed = "The function now gives the line away, so the caller owns it. Returning a value moves it: the three words on the stack are copied to the caller's frame, and the text on the heap isn't touched or freed."
+bites = "The compiler's first suggestion isn't always the fix. When it says to add a lifetime, ask what the reference really borrows from. If the answer is a local variable, you need an owned value."
+real_world = "Returning a pointer to a local is a classic C bug, called a dangling pointer. It compiles, often with only a warning, and reads garbage later. Rust's rule that a reference must not outlive its owner removes this whole kind of bug."
+links = ["https://doc.rust-lang.org/error_codes/E0106.html", "https://doc.rust-lang.org/error_codes/E0515.html"]
+
+[[visuals]]
+title = "Why nothing can be returned by reference"
+kind = "memory"
+source = '''
+pub fn config_line(key: &str, value: &str) -> &str {
+    let line = format!("{key}={value}");
+    &line
+}
+let answer = config_line("port", "8080");
+'''
+[[visuals.steps]]
+line = 2
+note = "While the function runs, its local variables live in its stack frame. line owns text on the heap."
+stack = [
+  { frame = "main", name = "answer", value = "(not set yet)" },
+  { frame = "config_line", name = "line", value = "ptr len=9 cap=9", to = "text" },
+]
+heap = [{ id = "text", label = "String buffer", text = "port=8080" }]
+[[visuals.steps]]
+line = 3
+note = "&line would make a reference to the local variable. That's fine for now, because line is still alive."
+stack = [
+  { frame = "main", name = "answer", value = "(not set yet)" },
+  { frame = "config_line", name = "line", value = "ptr len=9 cap=9", to = "text" },
+  { frame = "config_line", name = "&line", value = "ref", to = "line" },
+]
+heap = [{ id = "text", label = "String buffer", text = "port=8080" }]
+[[visuals.steps]]
+line = 5
+note = "When the function returns, its frame ends. line is dropped, and its text is freed. The returned reference would point at memory that's gone. So Rust refuses to compile it."
+stack = [
+  { frame = "main", name = "answer", value = "ref to ??? ✗" },
+]
+heap = [{ id = "text", label = "String buffer", text = "port=8080", freed = true }]
+[[visuals.steps]]
+line = 5
+note = "The fix: return the String. Ownership moves to the caller, the text stays alive, and it's freed when answer goes out of scope."
+stack = [
+  { frame = "main", name = "answer", value = "ptr len=9 cap=9", to = "text" },
+]
+heap = [{ id = "text", label = "String buffer", text = "port=8080" }]

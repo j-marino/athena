@@ -1,0 +1,379 @@
+format = 1
+id = "rust/undo-stack"
+revision = 1
+title = "A linked stack, and the crash waiting in its Drop"
+chapter = "ch15"
+order = 10
+book = "https://doc.rust-lang.org/book/ch15-01-box.html"
+teaches = ["Box", "recursive types", "Option::take", "Drop", "E0072"]
+start_error = "E0072"
+goal = "Make UndoStack work with push, pop and peek, and make dropping a million items safe."
+brief = """
+An editor's undo history is a stack. Linked stacks are the classic first use of Box, because a type
+that contains itself would have to be infinitely large. Step through the picture.
+
+Make these work:
+- push(value), pop() -> Option<T>, peek() -> Option<&T>, and len()
+
+Then there's a real trap. When a Box is dropped, it drops what it points at, which drops what that
+points at, and so on: one function call for each item. With a million items, the stack overflows and
+the program crashes. Write your own Drop for UndoStack that frees them one at a time in a loop.
+A test really does this.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// An undo history: the most recent change is on top.
+pub struct UndoStack<T> {
+    top: Option<Node<T>>,
+    size: usize,
+}
+
+struct Node<T> {
+    value: T,
+    below: Option<Node<T>>,
+}
+
+impl<T> UndoStack<T> {
+    pub fn new() -> Self {
+        UndoStack { top: None, size: 0 }
+    }
+
+    pub fn len(&self) -> usize {
+        self.size
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_stack.rs"
+text = '''
+use level::UndoStack;
+use std::cell::Cell;
+use std::rc::Rc;
+
+#[test]
+fn the_last_one_in_is_the_first_one_out() {
+    let mut stack = UndoStack::new();
+    stack.push("type");
+    stack.push("delete");
+    assert_eq!(stack.pop(), Some("delete"));
+    assert_eq!(stack.pop(), Some("type"));
+    assert_eq!(stack.pop(), None);
+}
+
+#[test]
+fn peek_looks_without_taking() {
+    let mut stack = UndoStack::new();
+    assert_eq!(stack.peek(), None);
+    stack.push(1);
+    assert_eq!(stack.peek(), Some(&1));
+    assert_eq!(stack.len(), 1);
+}
+
+#[test]
+fn len_keeps_track() {
+    let mut stack = UndoStack::new();
+    for number in 0..5 {
+        stack.push(number);
+    }
+    stack.pop();
+    assert_eq!(stack.len(), 4);
+}
+
+struct Counted(Rc<Cell<u32>>);
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+#[test]
+fn every_value_is_dropped_exactly_once() {
+    let drops = Rc::new(Cell::new(0));
+    {
+        let mut stack = UndoStack::new();
+        for _ in 0..10 {
+            stack.push(Counted(Rc::clone(&drops)));
+        }
+        let taken = stack.pop();
+        assert_eq!(drops.get(), 0);
+        drop(taken);
+        assert_eq!(drops.get(), 1, "a popped value is dropped when its owner drops it");
+    }
+    assert_eq!(drops.get(), 10, "dropping the stack should drop what's left in it");
+}
+
+#[test]
+fn a_million_items_can_be_dropped() {
+    // Run in a thread with a small stack, so the result is the same on any machine.
+    let thread = std::thread::Builder::new().stack_size(256 * 1024).spawn(|| {
+        let mut stack = UndoStack::new();
+        for number in 0..1_000_000 {
+            stack.push(number);
+        }
+        drop(stack);
+    });
+    thread.unwrap().join().unwrap();
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0072"
+says = "Node holds a Node, which holds a Node, and so on. Its size can't be worked out. Put the inner one behind a pointer: Option<Box<Node<T>>>."
+
+[hints]
+steps = [
+  "Start by making it compile: the compiler tells you where to put the Box. Then write push and pop. In both, Option::take is what you need to get the old top out while keeping the struct valid.",
+  "push: let below = self.top.take(); self.top = Some(Box::new(Node { value, below })). pop: self.top.take().map(|node| { self.top = node.below; node.value }). peek: self.top.as_ref().map(|node| &node.value).",
+  "impl<T> Drop for UndoStack<T> { fn drop(&mut self) { let mut current = self.top.take(); while let Some(mut node) = current { current = node.below.take(); } } }",
+]
+
+[[solutions]]
+why = "Take each node out in a loop, so that dropping one never reaches the next."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// An undo history: the most recent change is on top.
+pub struct UndoStack<T> {
+    top: Option<Box<Node<T>>>,
+    size: usize,
+}
+
+struct Node<T> {
+    value: T,
+    below: Option<Box<Node<T>>>,
+}
+
+impl<T> UndoStack<T> {
+    pub fn new() -> Self {
+        UndoStack { top: None, size: 0 }
+    }
+
+    pub fn len(&self) -> usize {
+        self.size
+    }
+
+    pub fn push(&mut self, value: T) {
+        let below = self.top.take();
+        self.top = Some(Box::new(Node { value, below }));
+        self.size += 1;
+    }
+
+    pub fn pop(&mut self) -> Option<T> {
+        let node = self.top.take()?;
+        self.top = node.below;
+        self.size -= 1;
+        Some(node.value)
+    }
+
+    pub fn peek(&self) -> Option<&T> {
+        self.top.as_ref().map(|node| &node.value)
+    }
+}
+
+impl<T> Drop for UndoStack<T> {
+    fn drop(&mut self) {
+        let mut current = self.top.take();
+        while let Some(mut node) = current {
+            current = node.below.take();
+        }
+    }
+}
+'''
+
+[[solutions]]
+why = "A Vec makes this a one-line job, with no Drop to write and better use of memory. Passing with it is fine: often it's the right answer in real code."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// An undo history: the most recent change is on top.
+pub struct UndoStack<T> {
+    items: Vec<T>,
+}
+
+impl<T> UndoStack<T> {
+    pub fn new() -> Self {
+        UndoStack { items: Vec::new() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn push(&mut self, value: T) {
+        self.items.push(value);
+    }
+
+    pub fn pop(&mut self) -> Option<T> {
+        self.items.pop()
+    }
+
+    pub fn peek(&self) -> Option<&T> {
+        self.items.last()
+    }
+}
+'''
+
+[[not_solutions]]
+why = "Every list operation is right, and there's no Drop, so a long list overflows the stack when it's dropped. In a test, this takes the whole program down."
+expect_says = "ran out of stack"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// An undo history: the most recent change is on top.
+pub struct UndoStack<T> {
+    top: Option<Box<Node<T>>>,
+    size: usize,
+}
+
+struct Node<T> {
+    value: T,
+    below: Option<Box<Node<T>>>,
+}
+
+impl<T> UndoStack<T> {
+    pub fn new() -> Self {
+        UndoStack { top: None, size: 0 }
+    }
+
+    pub fn len(&self) -> usize {
+        self.size
+    }
+
+    pub fn push(&mut self, value: T) {
+        let below = self.top.take();
+        self.top = Some(Box::new(Node { value, below }));
+        self.size += 1;
+    }
+
+    pub fn pop(&mut self) -> Option<T> {
+        let node = self.top.take()?;
+        self.top = node.below;
+        self.size -= 1;
+        Some(node.value)
+    }
+
+    pub fn peek(&self) -> Option<&T> {
+        self.top.as_ref().map(|node| &node.value)
+    }
+}
+'''
+
+[[not_solutions]]
+why = "Forgetting the remaining nodes passes the crash test by leaking them. A value's own Drop is then never run."
+expect_says = "dropping the stack should drop what's left"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// An undo history: the most recent change is on top.
+pub struct UndoStack<T> {
+    top: Option<Box<Node<T>>>,
+    size: usize,
+}
+
+struct Node<T> {
+    value: T,
+    below: Option<Box<Node<T>>>,
+}
+
+impl<T> UndoStack<T> {
+    pub fn new() -> Self {
+        UndoStack { top: None, size: 0 }
+    }
+
+    pub fn len(&self) -> usize {
+        self.size
+    }
+
+    pub fn push(&mut self, value: T) {
+        let below = self.top.take();
+        self.top = Some(Box::new(Node { value, below }));
+        self.size += 1;
+    }
+
+    pub fn pop(&mut self) -> Option<T> {
+        let node = self.top.take()?;
+        self.top = node.below;
+        self.size -= 1;
+        Some(node.value)
+    }
+
+    pub fn peek(&self) -> Option<&T> {
+        self.top.as_ref().map(|node| &node.value)
+    }
+}
+
+impl<T> Drop for UndoStack<T> {
+    fn drop(&mut self) {
+        std::mem::forget(self.top.take());
+    }
+}
+'''
+
+[explain]
+what_changed = "Box gave your recursive type a known size: one pointer. Your own Drop turned a chain of nested calls into a flat loop, so the stack doesn't grow with the list."
+bites = "Rust's automatic Drop is usually right, but it's recursive for nested structures. Deep trees, long linked lists and nested enums can all overflow the stack when dropped, and it shows up only with big inputs. Compilers and parsers have hit this in practice."
+real_world = "Linked lists are rarely the best choice in real programs, because each node is a separate allocation and walking them is slow on modern CPUs. A Vec usually wins. The Linux kernel uses them where nodes must stay put in memory while others move."
+links = ["https://doc.rust-lang.org/std/option/enum.Option.html#method.take", "https://doc.rust-lang.org/error_codes/E0072.html", "https://doc.rust-lang.org/std/collections/struct.LinkedList.html"]
+
+[[visuals]]
+title = "Why a Box is needed, and what dropping does"
+kind = "memory"
+[[visuals.steps]]
+note = "Without Box, a Node contains another Node directly, which contains another. There's no size that could fit it, and the compiler refuses it with E0072."
+stack = [
+  { name = "Node", value = "value + Node {" },
+  { name = "  Node", value = "value + Node {" },
+  { name = "    Node", value = "value + Node {" },
+  { name = "      ...", value = "forever", dead = true },
+]
+[[visuals.steps]]
+note = "With Box, a Node holds a pointer, and a pointer has a fixed size. Each Node lives in its own block on the heap."
+stack = [{ name = "top", value = "Box", to = "c" }]
+heap = [
+  { id = "c", label = "Node", text = "value = delete", to = "b" },
+  { id = "b", label = "Node", text = "value = paste", to = "a" },
+  { id = "a", label = "Node", text = "value = type" },
+]
+[[visuals.steps]]
+note = "The automatic Drop: top's Box drops its Node, whose Box drops the next. Each one is a function call that's still waiting, so a million items means a million stack frames. A thread's stack is usually a few megabytes."
+stack = [
+  { frame = "calls still open", name = "drop", value = "Node delete" },
+  { frame = "calls still open", name = "drop", value = "Node paste" },
+  { frame = "calls still open", name = "drop", value = "Node type" },
+  { frame = "calls still open", name = "...", value = "one per item ✗" },
+]
+heap = [
+  { id = "c", label = "Node", text = "value = delete", to = "b" },
+  { id = "b", label = "Node", text = "value = paste", to = "a" },
+  { id = "a", label = "Node", text = "value = type" },
+]
+[[visuals.steps]]
+note = "Your Drop: take the next pointer out of the node first, so that freeing this node has nothing further to free. Only one call is ever open, however long the list."
+stack = [
+  { frame = "drop's loop", name = "node", value = "Box", to = "c" },
+  { frame = "drop's loop", name = "current", value = "Box", to = "b" },
+]
+heap = [
+  { id = "c", label = "Node", text = "delete, below = None" },
+  { id = "b", label = "Node", text = "value = paste", to = "a" },
+  { id = "a", label = "Node", text = "value = type" },
+]
+[[visuals.steps]]
+note = "One round of the loop has finished. The first node has been freed, the next is taken, and nothing has piled up."
+stack = [
+  { frame = "drop's loop", name = "node", value = "Box", to = "b" },
+  { frame = "drop's loop", name = "current", value = "Box", to = "a" },
+]
+heap = [
+  { id = "c", label = "Node", freed = true },
+  { id = "b", label = "Node", text = "paste, below = None" },
+  { id = "a", label = "Node", text = "value = type" },
+]

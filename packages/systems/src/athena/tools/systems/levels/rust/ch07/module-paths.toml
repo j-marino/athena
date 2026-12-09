@@ -1,0 +1,219 @@
+format = 1
+id = "rust/module-paths"
+revision = 1
+title = "Split a crate into modules, with a small public face"
+chapter = "ch07"
+order = 10
+book = "https://doc.rust-lang.org/book/ch07-02-defining-modules-to-control-scope-and-privacy.html"
+teaches = ["modules", "pub", "use", "pub use", "files as modules", "E0603"]
+start_error = "E0603"
+goal = "Make level::net::parse_port and level::connect_line usable from outside the crate."
+brief = """
+This small crate has code in two files, src/lib.rs and src/net.rs. Nothing outside the crate can use
+the parser, and the crate doesn't even build.
+
+Everything in Rust is private until you say otherwise. That's on purpose: whatever you make public,
+other people come to depend on, and then you can't change it.
+
+Make these work:
+- level::connect_line("host", "80") gives Some("host:80")
+- level::net::parse_port("80") gives Some(80), and None for anything that isn't a port number
+
+The function that does the real work stays in the private module net::parsing. Outside code should
+reach it through net::parse_port, so you can move it later without breaking anyone.
+"""
+open = "src/net.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+mod net;
+
+/// Text for connecting to a host, like "example.com:443", if the port is valid.
+fn connect_line(host: &str, port: &str) -> Option<String> {
+    let port = net::parsing::read_port(port)?;
+    Some(format!("{host}:{port}"))
+}
+'''
+
+[[start]]
+path = "src/net.rs"
+text = '''
+mod parsing {
+    /// A port number. Port 0 can't be connected to, so it doesn't count.
+    fn read_port(text: &str) -> Option<u16> {
+        let port: u16 = text.parse().ok()?;
+        if port == 0 { None } else { Some(port) }
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_paths.rs"
+text = '''
+use level::connect_line;
+use level::net::parse_port;
+
+#[test]
+fn parse_port_is_reachable_and_works() {
+    assert_eq!(parse_port("80"), Some(80));
+    assert_eq!(parse_port("65535"), Some(65535));
+}
+
+#[test]
+fn it_refuses_what_is_not_a_port() {
+    assert_eq!(parse_port("0"), None, "port 0 can't be connected to");
+    assert_eq!(parse_port("65536"), None, "that doesn't fit in 16 bits");
+    assert_eq!(parse_port("http"), None);
+}
+
+#[test]
+fn connect_line_is_reachable_and_works() {
+    assert_eq!(connect_line("example.com", "443").as_deref(), Some("example.com:443"));
+    assert_eq!(connect_line("example.com", "nope"), None);
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0603"
+says = "Something on this path is private. Follow the path from left to right, and decide what should be public. A private module can stay private if a public name leads into it."
+
+[hints]
+steps = [
+  "Read the error's path from left to right. Each step has to be visible from where the code is. There are two separate problems: what lib.rs can see inside net, and what outside code can see.",
+  "Inside net.rs, 'pub fn' in a private module is enough for net itself to use it. Then 'pub use' can re-export it under a new name. Outside code also needs 'pub mod net' and 'pub fn connect_line' in lib.rs.",
+  "In lib.rs: pub mod net; pub fn connect_line, using net::parse_port. In net.rs: mark read_port as pub, and add: pub use parsing::read_port as parse_port;",
+]
+
+[[solutions]]
+why = "Re-export with pub use. The parsing module stays private, and only the name you chose is public."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+pub mod net;
+
+/// Text for connecting to a host, like "example.com:443", if the port is valid.
+pub fn connect_line(host: &str, port: &str) -> Option<String> {
+    let port = net::parse_port(port)?;
+    Some(format!("{host}:{port}"))
+}
+'''
+[[solutions.files]]
+path = "src/net.rs"
+text = '''
+mod parsing {
+    /// A port number. Port 0 can't be connected to, so it doesn't count.
+    pub fn read_port(text: &str) -> Option<u16> {
+        let port: u16 = text.parse().ok()?;
+        if port == 0 { None } else { Some(port) }
+    }
+}
+
+pub use parsing::read_port as parse_port;
+'''
+
+[[solutions]]
+why = "A small wrapper function does the same job. It's a line longer, and it gives you a place to change things later."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+pub mod net;
+
+/// Text for connecting to a host, like "example.com:443", if the port is valid.
+pub fn connect_line(host: &str, port: &str) -> Option<String> {
+    let port = net::parse_port(port)?;
+    Some(format!("{host}:{port}"))
+}
+'''
+[[solutions.files]]
+path = "src/net.rs"
+text = '''
+mod parsing {
+    /// A port number. Port 0 can't be connected to, so it doesn't count.
+    pub(super) fn read_port(text: &str) -> Option<u16> {
+        let port: u16 = text.parse().ok()?;
+        if port == 0 { None } else { Some(port) }
+    }
+}
+
+/// A port number, or None if the text isn't one.
+pub fn parse_port(text: &str) -> Option<u16> {
+    parsing::read_port(text)
+}
+'''
+
+[[not_solutions]]
+why = "This fixes the crate's own build, and leaves everything private to the crate, so nothing outside can use it."
+expect_error = "E0603"
+expect_says = "This is in Athena's tests"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+mod net;
+
+/// Text for connecting to a host, like "example.com:443", if the port is valid.
+pub fn connect_line(host: &str, port: &str) -> Option<String> {
+    let port = net::parse_port(port)?;
+    Some(format!("{host}:{port}"))
+}
+'''
+[[not_solutions.files]]
+path = "src/net.rs"
+text = '''
+mod parsing {
+    /// A port number. Port 0 can't be connected to, so it doesn't count.
+    pub fn read_port(text: &str) -> Option<u16> {
+        let port: u16 = text.parse().ok()?;
+        if port == 0 { None } else { Some(port) }
+    }
+}
+
+pub use parsing::read_port as parse_port;
+'''
+
+[explain]
+what_changed = "You chose what's public. The path level::net::parse_port is now a promise to users of the crate, and everything in parsing stays free to change."
+bites = "Marking everything pub is the fast way to make errors go away, and every one of those is something you can't change later without breaking someone. In published crates, changing a public item is a breaking change."
+real_world = "The API Guidelines recommend keeping internal layout private and re-exporting what's useful. Look at std itself: std::io::Error's real home is deep inside a private module."
+links = ["https://rust-lang.github.io/api-guidelines/future-proofing.html", "https://doc.rust-lang.org/reference/visibility-and-privacy.html"]
+
+[[visuals]]
+title = "What can be reached from where"
+kind = "art"
+[[visuals.steps]]
+note = "At the start: everything is private. A private item can only be seen from its own module and modules inside it. So lib.rs can't get into parsing, and nothing outside the crate can get in at all."
+art = '''
+  outside the crate
+     ╳
+  ┌─ crate level (lib.rs) ───────────────┐
+  │  fn connect_line             private │
+  │     ╳                                │
+  │  ┌─ mod net (net.rs) ──────  private │
+  │  │  ┌─ mod parsing ────────  private │
+  │  │  │  fn read_port          private │
+  │  │  └──                              │
+  │  └──                                 │
+  └──────────────────────────────────────┘
+'''
+[[visuals.steps]]
+note = "After the fix: a clear path from outside to parse_port, through the names you made public. The private module stays private. Its real location can change, and no outside code will notice."
+art = '''
+  outside the crate
+     │  level::connect_line
+     │  level::net::parse_port
+     ▼
+  ┌─ crate level (lib.rs) ───────────────┐
+  │  pub fn connect_line                 │
+  │     │                                │
+  │  ┌─ pub mod net (net.rs) ────────    │
+  │  │  pub use parsing::read_port       │
+  │  │       as parse_port               │
+  │  │  ┌─ mod parsing ────────  private │
+  │  │  │  pub fn read_port              │
+  │  │  └──                              │
+  │  └──                                 │
+  └──────────────────────────────────────┘
+'''

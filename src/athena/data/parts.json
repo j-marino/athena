@@ -100,6 +100,22 @@
     "practice git",
     "learn git"
    ]
+  },
+  "systems": {
+   "title": "Systems",
+   "summary": "Learn systems programming by writing real Rust, with pictures of memory.",
+   "tools": [
+    "systems"
+   ],
+   "topics": [
+    "rust",
+    "cargo",
+    "rustc",
+    "borrow checker",
+    "ownership",
+    "lifetime",
+    "systems programming"
+   ]
   }
  }
 }

@@ -1,0 +1,75 @@
+{
+ "cargo": {
+  "flags": {
+   "--version": "print cargo's version",
+   "--offline": "don't use the network, even if it's there"
+  }
+ },
+ "cargo test": {
+  "flags": {
+   "--no-run": "build the tests, and don't run them",
+   "--no-fail-fast": "run every test, even after one fails",
+   "--message-format": "how to print errors. json is for programs to read",
+   "--release": "build with optimizations, using the release profile",
+   "--features": "turn on these optional parts of the package",
+   "--all-targets": "include tests, examples and benches",
+   "--lib": "only the library's tests",
+   "--test": "only this file of integration tests",
+   "--quiet": "print one character per test, not one line",
+   "-q": "print one character per test, not one line",
+   "--offline": "don't use the network, even if it's there"
+  }
+ },
+ "cargo clippy": {
+  "flags": {
+   "--all-targets": "lint tests and examples too, not just the main code",
+   "--fix": "apply the suggested changes to your code",
+   "--message-format": "how to print errors. json is for programs to read",
+   "-D": "after --, treat this lint group as an error. -D warnings fails on any warning"
+  }
+ },
+ "cargo fmt": {
+  "flags": {
+   "--check": "change nothing, and fail if the formatting is different",
+   "--all": "format every package in the workspace"
+  }
+ },
+ "cargo build": {
+  "flags": {
+   "--release": "build with optimizations, into target/release",
+   "--features": "turn on these optional parts of the package",
+   "--message-format": "how to print errors. json is for programs to read",
+   "--all-targets": "include tests, examples and benches",
+   "--bin": "only this program",
+   "--offline": "don't use the network, even if it's there"
+  }
+ },
+ "cargo check": {
+  "flags": {
+   "--all-targets": "include tests, examples and benches",
+   "--message-format": "how to print errors. json is for programs to read",
+   "--offline": "don't use the network, even if it's there"
+  }
+ },
+ "cargo run": {
+  "flags": {
+   "--release": "build with optimizations, using the release profile",
+   "--features": "turn on these optional parts of the package",
+   "--bin": "which program to run, if there are several",
+   "--quiet": "don't print cargo's own messages",
+   "-q": "don't print cargo's own messages"
+  }
+ },
+ "rustc": {
+  "flags": {
+   "--edition": "which edition's rules to use, like 2024",
+   "--explain": "print a longer explanation of an error code",
+   "--print": "print some compiler information, like sysroot, and stop",
+   "--test": "build a test program from the #[test] functions",
+   "--emit": "which kinds of output to write, like asm or llvm-ir",
+   "--crate-type": "what to build, like bin or lib",
+   "-O": "optimize",
+   "-o": "where to write the output"
+  }
+ }
+}

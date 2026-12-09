@@ -1,0 +1,503 @@
+format = 1
+id = "rust/config-errors"
+revision = 1
+title = "A config loader that says what went wrong"
+chapter = "ch09"
+order = 10
+book = "https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html"
+teaches = ["Result", "the ? operator", "From", "Display", "std::error::Error", "source"]
+goal = "Make load return a Config, or a ConfigError that says what went wrong and on which line."
+brief = """
+This reads a small server config file. It panics on any problem. A person who has made a typo
+deserves better than a stack trace, and a program embedding this code can't recover from a panic.
+
+Lines look like key=value. Blank lines and lines starting with # are ignored. There are two keys:
+host, which is any text, and port, which is a number. port is required, and host defaults to
+"localhost". An unknown key is an error, so a typo doesn't get silently ignored.
+
+Finish it:
+- parse returns ConfigError::Syntax with the line number (counting from 1) and the bad line, when a
+  line has no = or an unknown key.
+- parse returns ConfigError::BadPort when port isn't a number, and ConfigError::MissingPort when
+  there isn't one.
+- load returns ConfigError::Read if the file can't be read.
+- ConfigError needs Display, std::error::Error and From conversions, so that ? works and so that
+  source() returns the underlying error for Read and BadPort.
+
+The picture shows what ? does.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::num::ParseIntError;
+use std::path::Path;
+use std::{fmt, fs, io};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Config {
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug)]
+pub enum ConfigError {
+    Read(io::Error),
+    Syntax { line: usize, text: String },
+    BadPort(ParseIntError),
+    MissingPort,
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        todo!("say what's wrong, in words a person can act on: {f:?}")
+    }
+}
+
+pub fn parse(text: &str) -> Result<Config, ConfigError> {
+    let mut host = String::from("localhost");
+    let mut port = None;
+    for line in text.lines() {
+        let (key, value) = line.split_once('=').unwrap();
+        match key {
+            "host" => host = value.to_string(),
+            "port" => port = Some(value.parse().unwrap()),
+            _ => panic!("unknown key"),
+        }
+    }
+    Ok(Config { host, port: port.unwrap() })
+}
+
+pub fn load(path: &Path) -> Result<Config, ConfigError> {
+    let text = fs::read_to_string(path).unwrap();
+    parse(&text)
+}
+'''
+
+[[hidden]]
+path = "tests/athena_config.rs"
+text = '''
+use level::{Config, ConfigError, load, parse};
+use std::error::Error;
+use std::path::Path;
+
+fn config(host: &str, port: u16) -> Config {
+    Config { host: host.to_string(), port }
+}
+
+#[test]
+fn a_good_file_parses() {
+    let text = "# my server\n\nhost=example.org\nport=8080\n";
+    assert_eq!(parse(text).unwrap(), config("example.org", 8080));
+}
+
+#[test]
+fn host_has_a_default() {
+    assert_eq!(parse("port=80").unwrap(), config("localhost", 80));
+}
+
+#[test]
+fn a_line_without_an_equals_sign_names_its_line() {
+    match parse("port=80\n\nnonsense\n") {
+        Err(ConfigError::Syntax { line, text }) => {
+            assert_eq!(line, 3, "lines count from 1, including blank ones");
+            assert_eq!(text, "nonsense");
+        }
+        other => panic!("expected Syntax, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_unknown_key_is_a_syntax_error() {
+    assert!(matches!(parse("prot=80"), Err(ConfigError::Syntax { line: 1, .. })));
+}
+
+#[test]
+fn a_bad_port_is_its_own_error_and_keeps_the_cause() {
+    let error = parse("port=eighty").unwrap_err();
+    assert!(matches!(error, ConfigError::BadPort(_)), "got {error:?}");
+    assert!(error.source().is_some(), "source() should return the ParseIntError");
+}
+
+#[test]
+fn a_port_too_big_is_a_bad_port() {
+    assert!(matches!(parse("port=70000"), Err(ConfigError::BadPort(_))));
+}
+
+#[test]
+fn no_port_at_all_is_reported() {
+    assert!(matches!(parse("host=a"), Err(ConfigError::MissingPort)));
+}
+
+#[test]
+fn a_missing_file_is_a_read_error_and_keeps_the_cause() {
+    let error = load(Path::new("/no/such/file")).unwrap_err();
+    assert!(matches!(error, ConfigError::Read(_)), "got {error:?}");
+    assert!(error.source().is_some(), "source() should return the io::Error");
+}
+
+#[test]
+fn a_real_file_loads() {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("athena-config-test.conf");
+    std::fs::write(&path, "port=9000\n").unwrap();
+    assert_eq!(load(&path).unwrap(), config("localhost", 9000));
+}
+
+#[test]
+fn messages_are_written_for_people() {
+    let syntax = parse("port=80\nnonsense").unwrap_err().to_string();
+    assert!(syntax.contains('2'), "it should name the line number: {syntax}");
+    assert!(syntax.contains("nonsense"), "it should show the bad line: {syntax}");
+    let missing = parse("").unwrap_err().to_string();
+    assert!(missing.to_lowercase().contains("port"), "it should name what's missing: {missing}");
+}
+
+#[test]
+fn it_works_with_a_boxed_error() {
+    fn run() -> Result<(), Box<dyn Error>> {
+        parse("nonsense")?;
+        Ok(())
+    }
+    assert!(run().is_err(), "ConfigError must implement std::error::Error");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[hints]
+steps = [
+  "Work on one thing at a time, and run a check after each. Start by replacing each unwrap in parse with a real error. enumerate gives you line numbers.",
+  "ok_or_else turns an Option into a Result. impl From<ParseIntError> for ConfigError lets ? convert the error for you. impl std::error::Error for ConfigError, with a source method, is two match arms.",
+  "for (index, line) in text.lines().enumerate(), then line.split_once('=').ok_or_else(|| ConfigError::Syntax { line: index + 1, text: line.to_string() })?; and value.parse::<u16>()? once From is written. Finish with port.ok_or(ConfigError::MissingPort)?",
+]
+
+[[solutions]]
+why = "Use ? and From for conversions, so the normal path reads straight down."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::error::Error;
+use std::num::ParseIntError;
+use std::path::Path;
+use std::{fmt, fs, io};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Config {
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug)]
+pub enum ConfigError {
+    Read(io::Error),
+    Syntax { line: usize, text: String },
+    BadPort(ParseIntError),
+    MissingPort,
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ConfigError::Read(error) => write!(f, "couldn't read the config file: {error}"),
+            ConfigError::Syntax { line, text } => write!(f, "line {line} isn't valid: {text}"),
+            ConfigError::BadPort(error) => write!(f, "the port isn't a valid number: {error}"),
+            ConfigError::MissingPort => write!(f, "the config file needs a port=NUMBER line"),
+        }
+    }
+}
+
+impl Error for ConfigError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            ConfigError::Read(error) => Some(error),
+            ConfigError::BadPort(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for ConfigError {
+    fn from(error: io::Error) -> Self {
+        ConfigError::Read(error)
+    }
+}
+
+impl From<ParseIntError> for ConfigError {
+    fn from(error: ParseIntError) -> Self {
+        ConfigError::BadPort(error)
+    }
+}
+
+pub fn parse(text: &str) -> Result<Config, ConfigError> {
+    let mut host = String::from("localhost");
+    let mut port = None;
+    for (index, line) in text.lines().enumerate() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let syntax = || ConfigError::Syntax { line: index + 1, text: line.to_string() };
+        let (key, value) = line.split_once('=').ok_or_else(syntax)?;
+        match key {
+            "host" => host = value.to_string(),
+            "port" => port = Some(value.parse::<u16>()?),
+            _ => return Err(syntax()),
+        }
+    }
+    let port = port.ok_or(ConfigError::MissingPort)?;
+    Ok(Config { host, port })
+}
+
+pub fn load(path: &Path) -> Result<Config, ConfigError> {
+    let text = fs::read_to_string(path)?;
+    parse(&text)
+}
+'''
+
+[[solutions]]
+why = "map_err at each step does the same, without From. It's more typing, and the conversion is visible on each line."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::error::Error;
+use std::num::ParseIntError;
+use std::path::Path;
+use std::{fmt, fs, io};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Config {
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug)]
+pub enum ConfigError {
+    Read(io::Error),
+    Syntax { line: usize, text: String },
+    BadPort(ParseIntError),
+    MissingPort,
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(cause) => write!(f, "can't read the file ({cause})"),
+            Self::Syntax { line, text } => write!(f, "problem on line {line}: {text}"),
+            Self::BadPort(cause) => write!(f, "bad port ({cause})"),
+            Self::MissingPort => f.write_str("no port was set"),
+        }
+    }
+}
+
+impl Error for ConfigError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Read(cause) => Some(cause),
+            Self::BadPort(cause) => Some(cause),
+            Self::Syntax { .. } | Self::MissingPort => None,
+        }
+    }
+}
+
+pub fn parse(text: &str) -> Result<Config, ConfigError> {
+    let mut config_host = None;
+    let mut config_port = None;
+    for (index, line) in text.lines().enumerate() {
+        let wrong = ConfigError::Syntax { line: index + 1, text: line.to_string() };
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        match line.split_once('=') {
+            Some(("host", value)) => config_host = Some(value),
+            Some(("port", value)) => {
+                config_port = Some(value.parse::<u16>().map_err(ConfigError::BadPort)?);
+            }
+            _ => return Err(wrong),
+        }
+    }
+    match config_port {
+        Some(port) => Ok(Config { host: config_host.unwrap_or("localhost").to_string(), port }),
+        None => Err(ConfigError::MissingPort),
+    }
+}
+
+pub fn load(path: &Path) -> Result<Config, ConfigError> {
+    parse(&fs::read_to_string(path).map_err(ConfigError::Read)?)
+}
+'''
+
+[[not_solutions]]
+why = "This forgets the cause. Flattening an error into text loses what a caller could have looked at."
+expect_says = "source() should return"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::error::Error;
+use std::num::ParseIntError;
+use std::path::Path;
+use std::{fmt, fs, io};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Config {
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug)]
+pub enum ConfigError {
+    Read(io::Error),
+    Syntax { line: usize, text: String },
+    BadPort(ParseIntError),
+    MissingPort,
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(cause) => write!(f, "can't read the file ({cause})"),
+            Self::Syntax { line, text } => write!(f, "problem on line {line}: {text}"),
+            Self::BadPort(cause) => write!(f, "bad port ({cause})"),
+            Self::MissingPort => f.write_str("no port was set"),
+        }
+    }
+}
+
+impl Error for ConfigError {}
+
+impl From<io::Error> for ConfigError {
+    fn from(error: io::Error) -> Self {
+        ConfigError::Read(error)
+    }
+}
+
+impl From<ParseIntError> for ConfigError {
+    fn from(error: ParseIntError) -> Self {
+        ConfigError::BadPort(error)
+    }
+}
+
+pub fn parse(text: &str) -> Result<Config, ConfigError> {
+    let mut host = String::from("localhost");
+    let mut port = None;
+    for (index, line) in text.lines().enumerate() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let wrong = || ConfigError::Syntax { line: index + 1, text: line.to_string() };
+        let (key, value) = line.split_once('=').ok_or_else(wrong)?;
+        match key {
+            "host" => host = value.to_string(),
+            "port" => port = Some(value.parse::<u16>()?),
+            _ => return Err(wrong()),
+        }
+    }
+    Ok(Config { host, port: port.ok_or(ConfigError::MissingPort)? })
+}
+
+pub fn load(path: &Path) -> Result<Config, ConfigError> {
+    parse(&fs::read_to_string(path)?)
+}
+'''
+
+[[not_solutions]]
+why = "The types all say Result, and one unwrap is left inside. It still panics on a bad port."
+expect_says = "called `Result::unwrap()` on an `Err` value"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::error::Error;
+use std::num::ParseIntError;
+use std::path::Path;
+use std::{fmt, fs, io};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Config {
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug)]
+pub enum ConfigError {
+    Read(io::Error),
+    Syntax { line: usize, text: String },
+    BadPort(ParseIntError),
+    MissingPort,
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl Error for ConfigError {}
+
+pub fn parse(text: &str) -> Result<Config, ConfigError> {
+    let mut host = String::from("localhost");
+    let mut port = None;
+    for (index, line) in text.lines().enumerate() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let wrong = || ConfigError::Syntax { line: index + 1, text: line.to_string() };
+        let (key, value) = line.split_once('=').ok_or_else(wrong)?;
+        match key {
+            "host" => host = value.to_string(),
+            "port" => port = Some(value.parse::<u16>().unwrap()),
+            _ => return Err(wrong()),
+        }
+    }
+    Ok(Config { host, port: port.ok_or(ConfigError::MissingPort)? })
+}
+
+pub fn load(path: &Path) -> Result<Config, ConfigError> {
+    parse(&fs::read_to_string(path).map_err(ConfigError::Read)?)
+}
+'''
+
+[explain]
+what_changed = "Failures became values with a type. A caller can match on ConfigError and decide what to do, a person gets a message they can act on, and source() keeps the original cause."
+bites = "Display is for the person, and Debug is for the programmer. A Display message shouldn't repeat its source's text if something is also going to print the chain, or the same words appear twice. The API Guidelines cover this."
+real_world = "Crates like thiserror and anyhow generate much of this, and they're what most real projects use. Writing it by hand once shows you what they're doing. In C, this job falls to return codes and errno, which can be ignored without a word. A Result can't be used without handling the failure."
+links = ["https://doc.rust-lang.org/std/error/trait.Error.html", "https://rust-lang.github.io/api-guidelines/interoperability.html#error-types-are-meaningful-and-well-behaved-c-good-err", "https://doc.rust-lang.org/reference/expressions/operator-expr.html#the-question-mark-operator"]
+
+[[visuals]]
+title = "What ? does"
+kind = "art"
+source = '''
+let port = value.parse::<u16>()?;
+'''
+[[visuals.steps]]
+line = 1
+note = "parse returns a Result. It's either a value or an error, and you can't use the number without saying what happens otherwise."
+art = '''
+  value.parse::<u16>()
+        │
+        ├── Ok(8080)
+        │
+        └── Err(ParseIntError)
+'''
+[[visuals.steps]]
+line = 1
+note = "If it's Ok, ? unwraps it, and your code carries on with the number."
+art = '''
+  value.parse::<u16>()?
+        │
+        ├── Ok(8080) ───▶ port = 8080, and on to the next line
+        │
+        └── Err(ParseIntError)
+'''
+[[visuals.steps]]
+line = 1
+note = "If it's Err, ? returns from the function at once, converting the error with From. That's why you wrote impl From<ParseIntError> for ConfigError. Nothing panics: your caller decides what happens."
+art = '''
+  value.parse::<u16>()?
+        │
+        ├── Ok(8080) ───▶ port = 8080, and on to the next line
+        │
+        └── Err(ParseIntError)
+                 │  From::from
+                 ▼
+            ConfigError::BadPort(..) ───▶ return Err(..) to the caller
+'''
