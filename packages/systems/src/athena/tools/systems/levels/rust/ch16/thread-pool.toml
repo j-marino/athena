@@ -82,17 +82,19 @@ fn watched(work: impl FnOnce() + Send + 'static) {
 
 #[test]
 fn every_job_runs_exactly_once() {
+    // Few enough jobs that a pool with a thread for each still fits in the sandbox's memory limit,
+    // since an unjoined thread keeps its stack. It then fails the thread count test, which says why.
     watched(|| {
         let count = Arc::new(AtomicUsize::new(0));
         let pool = ThreadPool::new(4);
-        for _ in 0..1000 {
+        for _ in 0..200 {
             let count = Arc::clone(&count);
             pool.execute(move || {
                 count.fetch_add(1, Ordering::SeqCst);
             });
         }
         drop(pool);
-        assert_eq!(count.load(Ordering::SeqCst), 1000, "dropping should wait for every job");
+        assert_eq!(count.load(Ordering::SeqCst), 200, "dropping should wait for every job");
     });
 }
 
@@ -129,7 +131,7 @@ fn it_uses_only_as_many_threads_as_it_was_asked_for() {
     watched(|| {
         let seen = Arc::new(Mutex::new(HashSet::new()));
         let pool = ThreadPool::new(3);
-        for _ in 0..500 {
+        for _ in 0..100 {
             let seen = Arc::clone(&seen);
             pool.execute(move || {
                 seen.lock().unwrap().insert(thread::current().id());
