@@ -18,6 +18,11 @@ CARGO_BUILD_JOBS = "2"
 CARGO_INCREMENTAL = "0"
 CARGO_TERM_COLOR = "never"
 RUST_BACKTRACE = "0"
+# Where there's no cgroup, the sandbox caps memory with ulimit -v, which counts address space that's
+# only reserved. glibc reserves 64 MiB for each thread's malloc arena, and rust-lld starts a thread
+# per core, so on a 16-core machine linking failed under the 2 GiB cap with "Resource temporarily
+# unavailable". Two arenas keep the cap about memory really used. It doesn't loosen the limit.
+MALLOC_ARENA_MAX = "2"
 
 [install]
 rustup = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
