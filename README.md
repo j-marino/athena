@@ -61,7 +61,7 @@ Flags ────────────────────────�
 | **Links & IPs** | Finds links, IPs, domains and CVE numbers in text, and cleans them up | `athena indicators scan TEXT` |
 | **OSINT** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
 | **Screen** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
-| **Games** | Teaches git by fixing real problems with the real program, in a sandbox | `athena games play git` |
+| **Games** | Teaches git, Linux, SQL, networking and more by fixing real problems with the real programs, in a sandbox | `athena games play git` |
 | **Ask** | Plain-English questions, matched to written answers, without AI | `athena ask "is this wifi safe"` |
 | **Packages** | Security updates, leftovers and broken packages. It changes nothing | `athena packages` |
 | **Tips** | Where your own commands could be shorter. Off until you turn it on | `athena tips` |

@@ -105,3 +105,10 @@ def test_flags_in_athenas_own_suggestions_are_explained(tmp_path):
                         if not clustered and f"{stage[0]} {name}" not in UNEXPLAINED:
                             missing.add(f"{stage[0]} {name}")
     assert missing == set()
+
+
+def test_no_program_is_listed_twice_in_the_notes():
+    """JSON lets a later entry silently replace an earlier one, which loses flags."""
+    pairs = json.loads(flag_notes.DATA_FILE.read_text(), object_pairs_hook=list)
+    names = [name for name, _entry in pairs]
+    assert len(names) == len(set(names))

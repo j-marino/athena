@@ -62,7 +62,9 @@
     "-l": "long form, with permissions, owner and size",
     "-a": "include hidden files",
     "-h": "sizes people can read, like 4.0K",
-    "-t": "newest first"
+    "-t": "newest first",
+    "-i": "show each file's inode number",
+    "-d": "show the folder itself, not its contents"
   }},
   "chmod": {"flags": {
     "-R": "also everything inside folders"
@@ -70,7 +72,8 @@
   "cp": {"clusters": true, "flags": {
     "-r": "copy folders and what's in them",
     "-a": "keep permissions and dates too",
-    "-i": "ask before overwriting"
+    "-i": "ask before overwriting",
+    "-t": "copy into this folder"
   }},
   "unzip": {"flags": {
     "-l": "list the contents, without extracting"
@@ -114,7 +117,8 @@
     "-u": "UDP sockets",
     "-l": "only what's listening",
     "-n": "show port numbers, not names",
-    "-p": "show which program owns each"
+    "-p": "show which program owns each",
+    "-H": "leave out the header line"
   }},
   "systemctl disable": {"flags": {
     "--now": "also stop it right away"
@@ -170,9 +174,6 @@
     "--stat": "list the files each commit changed",
     "-p": "show each commit's changes",
     "-S": "find commits that add or remove this text"
-  }},
-  "cp": {"flags": {
-    "-t": "copy into this folder"
   }},
   "sort": {"flags": {
     "-u": "keep only one of each repeated line",
@@ -263,18 +264,6 @@
   "du": {"flags": {
     "-a": "list files too, not just folders"
   }},
-  "ls": {"clusters": true, "flags": {
-    "-l": "long form, with permissions, size and time",
-    "-i": "show each file's inode number",
-    "-d": "show the folder itself, not its contents"
-  }},
-  "ss": {"clusters": true, "flags": {
-    "-l": "show only listening sockets",
-    "-t": "show TCP sockets",
-    "-n": "show port numbers, not service names",
-    "-p": "show the process using each socket",
-    "-H": "leave out the header line"
-  }},
   "jq": {"flags": {
     "-r": "print strings without their quotes",
     "-e": "exit status depends on the last output"
@@ -317,9 +306,6 @@
   }},
   "gpg": {"flags": {
     "--verify": "check a signature against a file"
-  }},
-  "chmod": {"flags": {
-    "-R": "also change everything inside folders"
   }},
   "tr": {"flags": {
     "-d": "delete these characters"

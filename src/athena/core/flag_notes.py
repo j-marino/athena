@@ -58,7 +58,7 @@ def _stages(command: str) -> list[list[str]]:
         return []
     stages: list[list[str]] = [[]]
     for word in words:
-        if set(word) <= _SEPARATORS:
+        if word and set(word) <= _SEPARATORS:
             stages.append([])
         else:
             stages[-1].append(word)
