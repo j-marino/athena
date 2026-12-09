@@ -118,3 +118,6 @@ expect_says = "backslashes are still eaten"
 [explain]
 what_changed = "read now hands over each line exactly as it is in the file."
 bites = "If the last line has no newline, read still fails on it and the loop skips it. Write while IFS= read -r line || [ -n \"$line\" ] if your files might end that way."
+links = [
+  { title = "BashFAQ: reading a file line by line", url = "https://mywiki.wooledge.org/BashFAQ/001" },
+]

@@ -75,8 +75,8 @@ bash /lab/job/nightly.sh /tmp/bad/orders.txt /tmp/bad/missing > /dev/null 2>&1 &
 [hints]
 steps = [
   "By default bash carries on after a failed command, and a script's exit status is that of its last command. Here that's the last echo, which always works.",
-  "Look at set -e, which stops a script at the first failing command. Or join the steps with &&, so each runs only if the one before worked.",
-  "Add the line set -e straight after #!/bin/bash.",
+  "You can say what happens when one step fails: cmd || exit stops the script with cmd's own status. set -e does that for every command, with some exceptions. Or join the steps with &&, so each runs only if the one before worked.",
+  "Put || exit at the end of the cp line. Or add the line set -e straight after #!/bin/bash.",
 ]
 
 [[solutions]]
@@ -101,6 +101,18 @@ cp "$1" "$2/orders.bak" &&
   echo "backup done" &&
   : > "$1" &&
   echo "orders cleared"
+EOF
+''']
+
+[[solutions]]
+why = "|| exit stops at that one step, with the status cp gave, so you choose exactly where the script may stop."
+run = ['''
+cat > nightly.sh <<'EOF'
+#!/bin/bash
+cp "$1" "$2/orders.bak" || exit
+echo "backup done"
+: > "$1"
+echo "orders cleared"
 EOF
 ''']
 
@@ -133,4 +145,8 @@ expect_says = "still empties the orders"
 
 [explain]
 what_changed = "A failed copy now stops the script before the orders are touched, and the non-zero status tells the scheduler."
-bites = "set -e has gaps. It doesn't stop for a failure inside an if test, or in a pipeline's earlier commands unless you also set -o pipefail. Don't treat it as complete error handling."
+bites = "set -e has gaps. It doesn't stop for a failure inside an if test, or in a pipeline's earlier commands unless you also set -o pipefail. Don't treat it as complete error handling. For the steps that matter, an explicit || exit is easier to read and to trust."
+links = [
+  { title = "BashFAQ: why set -e doesn't do what you expect", url = "https://mywiki.wooledge.org/BashFAQ/105" },
+  { title = "BashGuide: exit status", url = "https://mywiki.wooledge.org/BashGuide/TestsAndConditionals" },
+]
