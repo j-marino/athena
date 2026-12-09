@@ -32,6 +32,17 @@ def current_page(app):
     return app.query_one("#pages", ContentSwitcher).current
 
 
+async def rested(pilot, app, page):
+    """Wait for a page shown by key. The sidebar waits SETTLE_SECONDS for the highlight to rest,
+    then builds the page, so a key alone never switches it at once. Checking right after the
+    key raced that timer, and failed whenever the key's own handling took under 0.1 s."""
+    for _ in range(int(3 / (SETTLE_SECONDS / 4))):
+        if current_page(app) == page:
+            return
+        await pilot.pause(SETTLE_SECONDS / 4)
+    assert current_page(app) == page
+
+
 async def test_first_tool_opens_focused_and_its_keys_work():
     app = AthenaApp(Discovery(tools=[fake_tool("alpha"), fake_tool("beta")]))
     async with app.run_test() as pilot:
@@ -45,7 +56,7 @@ async def test_sidebar_switches_tools_and_enter_moves_into_the_tool():
     async with app.run_test() as pilot:
         app.query_one("#tools", OptionList).focus()
         await pilot.press("down")
-        assert current_page(app) == "tool-beta"
+        await rested(pilot, app, "tool-beta")
         await pilot.press("enter")
         assert app.focused is app.query_one("#tool-beta")
         await pilot.press("x")
@@ -156,8 +167,7 @@ async def test_welcome_comes_first_with_the_sidebar_focused_and_lists_tools():
         assert "Alpha" in text
         await pilot.press("down")
         # Moving by key shows the page once the highlight rests.
-        await pilot.pause(SETTLE_SECONDS + 0.1)
-        assert current_page(app) == "tool-alpha"
+        await rested(pilot, app, "tool-alpha")
         await pilot.press("enter")
         await pilot.press("x")
         assert app.query_one("#tool-alpha", FakePane).marked == 1
@@ -189,8 +199,7 @@ async def test_pages_are_only_built_when_first_shown():
         assert not app._panes["beta"][1].is_attached
         app.query_one("#tools", OptionList).focus()
         await pilot.press("down", "down")
-        await pilot.pause(SETTLE_SECONDS + 0.1)
-        assert current_page(app) == "tool-gamma"
+        await rested(pilot, app, "tool-gamma")
         assert app._panes["gamma"][1].is_attached
 
 
