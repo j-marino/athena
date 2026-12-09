@@ -95,11 +95,11 @@ Keyed by scope range only. No SSID, BSSID, IP address or location. Loading drops
   {"id": "device:192.168.1.254", "role": "router", "kind": "router", "confidence": "likely",
    "label": "Home router", "address": "192.168.1.254", "mac": "..", "maker": "..",
    "services": ["_usp-agt-mqtt._tcp"], "ports": [53, 80, 443, 5000], "new": false},
-  {"id": "device:192.168.1.70", "role": "device", "kind": "tv", "...": "same fields"}
+  {"id": "device:192.168.1.20", "role": "device", "kind": "tv", "...": "same fields"}
  ],
  "edges": [
   {"from": "self", "to": "device:192.168.1.254", "kind": "gateway"},
-  {"from": "device:192.168.1.254", "to": "device:192.168.1.70", "kind": "same network"}
+  {"from": "device:192.168.1.254", "to": "device:192.168.1.20", "kind": "same network"}
  ]}
 ```
 

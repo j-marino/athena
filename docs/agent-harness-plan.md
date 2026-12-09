@@ -61,7 +61,7 @@ Much of what an agent needs is already built, because the contract in `docs/plan
 
 **Gaps found while checking:**
 
-- **External text is inside titles and details today.** On this machine `athena overview --json` has `"title": "On Wi-Fi: EE-W9M3WF 1"`. A network's name is chosen by whoever runs it, so a hostile name lands in the field an agent trusts most. Process names, unit names, package names and account names also appear in titles and details. 11 of the 22 findings had `contains_external_text: true`, and the flag is per finding, so an agent can't tell which words are external.
+- **External text is inside titles and details today.** On this machine `athena overview --json` has `"title": "On Wi-Fi: <your network's name>"`. A network's name is chosen by whoever runs it, so a hostile name lands in the field an agent trusts most. Process names, unit names, package names and account names also appear in titles and details. 11 of the 22 findings had `contains_external_text: true`, and the flag is per finding, so an agent can't tell which words are external.
 - **`sanitize` keeps invisible format characters.** Tested: it keeps Unicode tag characters (U+E0000 to U+E007F), zero-width spaces and joiners, and the byte order mark. People can't see these, but models read them, and tag characters can spell out hidden instructions.
 - **`Report.to_json` uses `ensure_ascii=False`,** so whatever `sanitize` misses reaches the bytes. Plan 3.3 already noted this for bidi characters.
 - **JSON is large for agents** (section 3.1).
@@ -437,7 +437,7 @@ Cases this covers: a dedicated agent account (recommended), an agent running `su
 | An agent account | Read the owner's tips files, history, recipes, web scope, collected snapshot, OSINT profiles | Athena refuses to read another account's Athena folders for anything but a file named on the command line, and treats that as untrusted data |
 | An agent account | Write into the owner's folders, so the owner's Athena later trusts it | Athena never writes to a folder or file owned by another account |
 | A confused setup | `sudo -u agent athena ...` keeps the owner's `XDG_RUNTIME_DIR`, so Athena would use the owner's runtime folder | Detected and refused for that folder (below) |
-| Another person on the machine (this one has `julius`, also in `wheel`) | Point an agent at the owner's session | Same rules. Athena warns, and the files' own permissions are the real barrier |
+| Another person on the machine (this one has a second account, also in `wheel`) | Point an agent at the owner's session | Same rules. Athena warns, and the files' own permissions are the real barrier |
 
 #### What Athena detects, at start
 

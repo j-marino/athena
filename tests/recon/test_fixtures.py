@@ -37,7 +37,7 @@ def mac_is_placeholder(text: str) -> bool:
 
 
 def test_the_mac_check_catches_real_addresses():
-    for real in ("d0:1b:f4:00:72:50", "D0\\:1B\\:F4\\:00\\:72\\:52", "34-cf-f6-f5-68-10"):
+    for real in ("10:20:30:40:50:60", "AA\\:BB\\:CC\\:11\\:22\\:33", "12-34-56-78-9a-bc"):
         found = MAC.search(f"x {real} y")
         assert found and not mac_is_placeholder(found.group(0)), real
     assert mac_is_placeholder("00\\:00\\:5e\\:00\\:53\\:0a")
