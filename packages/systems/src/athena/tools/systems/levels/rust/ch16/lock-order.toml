@@ -1,0 +1,356 @@
+format = 1
+id = "rust/lock-order"
+revision = 1
+title = "Two threads, two locks, and a deadlock"
+chapter = "ch16"
+order = 20
+book = "https://doc.rust-lang.org/book/ch16-03-shared-state.html"
+teaches = ["Mutex", "deadlock", "lock ordering", "Mutex guards"]
+goal = "Make transfer move money between accounts from many threads, without ever deadlocking."
+brief = """
+Rust stops data races at compile time. It doesn't stop deadlocks. This code compiles and looks right,
+and when two threads move money in opposite directions at once, each can end up holding one lock
+while waiting forever for the other.
+
+Fix transfer so that this can't happen. Keep these rules:
+- It returns false, and changes nothing, if the source doesn't have enough money.
+- Moving money from an account to itself does nothing, and returns true. Locking the same Mutex
+  twice on one thread can deadlock or panic, so don't.
+
+Each account has a unique id. Step through the picture, and look for what the two threads do in a
+different order.
+
+The test runs real threads, with a watchdog: after 20 seconds, it reports that they got stuck.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::sync::Mutex;
+use std::thread;
+
+pub struct Account {
+    pub id: u32,
+    pub balance: Mutex<i64>,
+}
+
+impl Account {
+    pub fn new(id: u32, balance: i64) -> Account {
+        Account { id, balance: Mutex::new(balance) }
+    }
+}
+
+/// Moves money. Returns false, and changes nothing, if `from` doesn't have enough.
+pub fn transfer(from: &Account, to: &Account, amount: i64) -> bool {
+    let mut source = from.balance.lock().unwrap();
+    // A real service would do some work here, such as writing to a log.
+    thread::yield_now();
+    let mut target = to.balance.lock().unwrap();
+    if *source < amount {
+        return false;
+    }
+    *source -= amount;
+    *target += amount;
+    true
+}
+'''
+
+[[hidden]]
+path = "tests/athena_bank.rs"
+text = '''
+use level::{Account, transfer};
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::Duration;
+
+fn balance(account: &Account) -> i64 {
+    *account.balance.lock().unwrap()
+}
+
+/// Runs some work on another thread. If it doesn't finish in time, the threads are stuck.
+fn watched(work: impl FnOnce() + Send + 'static) {
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        work();
+        let _ = done.send(());
+    });
+    finished
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the threads got stuck waiting for each other: a deadlock");
+}
+
+#[test]
+fn a_simple_transfer() {
+    let a = Account::new(1, 100);
+    let b = Account::new(2, 0);
+    assert!(transfer(&a, &b, 30));
+    assert_eq!((balance(&a), balance(&b)), (70, 30));
+}
+
+#[test]
+fn not_enough_money_changes_nothing() {
+    let a = Account::new(1, 10);
+    let b = Account::new(2, 0);
+    assert!(!transfer(&a, &b, 11));
+    assert_eq!((balance(&a), balance(&b)), (10, 0));
+}
+
+#[test]
+fn it_works_when_the_higher_id_pays() {
+    let a = Account::new(9, 50);
+    let b = Account::new(1, 0);
+    assert!(transfer(&a, &b, 20), "the direction of payment shouldn't matter");
+    assert_eq!((balance(&a), balance(&b)), (30, 20));
+    assert!(!transfer(&a, &b, 31));
+    assert_eq!((balance(&a), balance(&b)), (30, 20));
+}
+
+#[test]
+fn moving_money_to_the_same_account_does_nothing() {
+    watched(|| {
+        let a = Account::new(1, 40);
+        assert!(transfer(&a, &a, 10));
+        assert_eq!(balance(&a), 40);
+    });
+}
+
+#[test]
+fn opposite_directions_do_not_get_stuck() {
+    watched(|| {
+        let a = Arc::new(Account::new(1, 1_000_000));
+        let b = Arc::new(Account::new(2, 1_000_000));
+        let mut threads = Vec::new();
+        for flip in [false, true, false, true] {
+            let (a, b) = (Arc::clone(&a), Arc::clone(&b));
+            threads.push(thread::spawn(move || {
+                for _ in 0..20_000 {
+                    if flip {
+                        transfer(&a, &b, 1);
+                    } else {
+                        transfer(&b, &a, 1);
+                    }
+                }
+            }));
+        }
+        for handle in threads {
+            handle.join().unwrap();
+        }
+        assert_eq!(balance(&a) + balance(&b), 2_000_000, "money should be neither made nor lost");
+    });
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "opposite_directions_do_not_get_stuck"
+says = "One thread locks A then B, while another locks B then A. Always take locks in the same order, whichever way the money is going. The ids give you a fixed order."
+
+[[feedback]]
+test = "moving_money_to_the_same_account_does_nothing"
+says = "That locks one Mutex twice on the same thread. Check whether the two accounts are the same before locking."
+
+[[feedback]]
+test = "it_works_when_the_higher_id_pays"
+says = "Sorting the locks by id is right, and the money still has to move in the direction it was asked to."
+
+[hints]
+steps = [
+  "A deadlock needs a cycle: thread 1 holds A and wants B, while thread 2 holds B and wants A. What if every thread always took the lower-numbered lock first?",
+  "Choose the order by id, not by from and to. Look at from.id and to.id to decide which to lock first. If they're equal, it's the same account: return true right away.",
+  "if from.id == to.id { return true; } let (mut source, mut target); if from.id < to.id { source = from.balance.lock().unwrap(); target = to.balance.lock().unwrap(); } else { target = to.balance.lock().unwrap(); source = from.balance.lock().unwrap(); }",
+]
+
+[[solutions]]
+why = "Every thread locks in the same global order, so no cycle can form."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::sync::Mutex;
+use std::thread;
+
+pub struct Account {
+    pub id: u32,
+    pub balance: Mutex<i64>,
+}
+
+impl Account {
+    pub fn new(id: u32, balance: i64) -> Account {
+        Account { id, balance: Mutex::new(balance) }
+    }
+}
+
+/// Moves money. Returns false, and changes nothing, if `from` doesn't have enough.
+pub fn transfer(from: &Account, to: &Account, amount: i64) -> bool {
+    if from.id == to.id {
+        return true;
+    }
+    // Lower ids are always locked first, so two threads can't wait on each other.
+    let (mut source, mut target);
+    if from.id < to.id {
+        source = from.balance.lock().unwrap();
+        thread::yield_now();
+        target = to.balance.lock().unwrap();
+    } else {
+        target = to.balance.lock().unwrap();
+        thread::yield_now();
+        source = from.balance.lock().unwrap();
+    }
+    if *source < amount {
+        return false;
+    }
+    *source -= amount;
+    *target += amount;
+    true
+}
+'''
+
+[[solutions]]
+why = "Never hold two locks at once. Take the money out, unlock, then put it in. No deadlock is possible, and a reader between the two steps can see the money missing from both."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::sync::Mutex;
+
+pub struct Account {
+    pub id: u32,
+    pub balance: Mutex<i64>,
+}
+
+impl Account {
+    pub fn new(id: u32, balance: i64) -> Account {
+        Account { id, balance: Mutex::new(balance) }
+    }
+}
+
+/// Moves money. Returns false, and changes nothing, if `from` doesn't have enough.
+pub fn transfer(from: &Account, to: &Account, amount: i64) -> bool {
+    if from.id == to.id {
+        return true;
+    }
+    {
+        let mut source = from.balance.lock().unwrap();
+        if *source < amount {
+            return false;
+        }
+        *source -= amount;
+    }
+    *to.balance.lock().unwrap() += amount;
+    true
+}
+'''
+
+[[not_solutions]]
+why = "Comparing from and to isn't a fixed order: from depends on which way the money moves. So this is the same deadlock as before."
+expect_says = "a deadlock"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::sync::Mutex;
+use std::thread;
+
+pub struct Account {
+    pub id: u32,
+    pub balance: Mutex<i64>,
+}
+
+impl Account {
+    pub fn new(id: u32, balance: i64) -> Account {
+        Account { id, balance: Mutex::new(balance) }
+    }
+}
+
+/// Moves money. Returns false, and changes nothing, if `from` doesn't have enough.
+pub fn transfer(from: &Account, to: &Account, amount: i64) -> bool {
+    if from.id == to.id {
+        return true;
+    }
+    let mut source = from.balance.lock().unwrap();
+    thread::yield_now();
+    let mut target = to.balance.lock().unwrap();
+    if *source < amount {
+        return false;
+    }
+    *source -= amount;
+    *target += amount;
+    true
+}
+'''
+
+[[not_solutions]]
+why = "This locks in id order, and then mixes up which is which when the higher id pays."
+expect_says = "the direction of payment shouldn't matter"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::sync::Mutex;
+
+pub struct Account {
+    pub id: u32,
+    pub balance: Mutex<i64>,
+}
+
+impl Account {
+    pub fn new(id: u32, balance: i64) -> Account {
+        Account { id, balance: Mutex::new(balance) }
+    }
+}
+
+/// Moves money. Returns false, and changes nothing, if `from` doesn't have enough.
+pub fn transfer(from: &Account, to: &Account, amount: i64) -> bool {
+    if from.id == to.id {
+        return true;
+    }
+    let (first, second) = if from.id < to.id { (from, to) } else { (to, from) };
+    let mut source = first.balance.lock().unwrap();
+    let mut target = second.balance.lock().unwrap();
+    if *source < amount {
+        return false;
+    }
+    *source -= amount;
+    *target += amount;
+    true
+}
+'''
+
+[explain]
+what_changed = "There's now one global order for locks, so a waiting cycle can't form. Other threads can still wait, but something always holds the lock that lets it finish."
+bites = "Lock order bugs usually only show up under load. The second solution avoids them entirely, by not holding two locks at once. It has its own cost: for a moment, the money is in neither account, so any total taken at that time would be wrong. Which trade is right depends on the program."
+real_world = "The Linux kernel has rules about lock order written down, and a tool called lockdep that checks them while the kernel runs. Databases deal with the same problem by detecting deadlocks and aborting one of the transactions. parking_lot, a popular Rust crate, can detect deadlocks in debug builds."
+simplified = "Real money would use a database transaction, not a Mutex, because it has to survive a crash and work across machines."
+links = ["https://doc.rust-lang.org/std/sync/struct.Mutex.html", "https://www.kernel.org/doc/html/latest/locking/lockdep-design.html"]
+
+[[visuals]]
+title = "How two threads get stuck"
+kind = "threads"
+lanes = ["thread 1", "thread 2", "lock A", "lock B"]
+[[visuals.steps]]
+at = "1"
+cells = ["lock A", "", "held by 1", "free"]
+note = "Thread 1 is paying from A to B. It takes A's lock."
+[[visuals.steps]]
+at = "2"
+cells = ["(busy)", "lock B", "held by 1", "held by 2"]
+note = "Thread 2 is paying from B to A. It takes B's lock, because from comes first."
+[[visuals.steps]]
+at = "3"
+cells = ["wants B ░░", "(busy)", "held by 1", "held by 2"]
+note = "Thread 1 now wants B. It's taken, so thread 1 sleeps until it's free."
+[[visuals.steps]]
+at = "4"
+cells = ["wants B ░░", "wants A ░░", "held by 1", "held by 2"]
+note = "Thread 2 wants A, which thread 1 holds. Each is waiting for the other, and neither can let go. This lasts forever, with no CPU in use and no error. The program just stops responding."
+[[visuals.steps]]
+at = "fix"
+cells = ["lock A", "wants A ░░", "held by 1", "free"]
+note = "With a fixed order, A before B: both threads want A first. Thread 2 waits here, while holding nothing."
+[[visuals.steps]]
+at = "fix"
+cells = ["lock B", "wants A ░░", "held by 1", "held by 1"]
+note = "Thread 1 takes B too, as nobody else is holding it. It can't be blocked, so it will finish."
+[[visuals.steps]]
+at = "fix"
+cells = ["done, unlocks", "lock A, lock B", "held by 2", "held by 2"]
+note = "Thread 1 finishes, and then thread 2 gets both. Nothing can get stuck, because no thread ever waits for a lower lock while holding a higher one."

@@ -1,0 +1,250 @@
+format = 1
+id = "rust/fix-manifest"
+revision = 1
+title = "Read and repair a Cargo.toml"
+chapter = "ch14"
+order = 10
+book = "https://doc.rust-lang.org/book/ch14-01-release-profiles.html"
+teaches = ["Cargo.toml", "features", "release profiles", "binary names", "overflow-checks"]
+goal = "Fix Cargo.toml so the fetchd command builds, has a `fast` feature, and keeps overflow checks in release."
+brief = """
+Most of what's wrong in this project isn't in the code: it's in the manifest, Cargo.toml. The Rust
+code is fine, and you shouldn't need to change it. Press v to see a Cargo.toml explained.
+
+Make these true, editing only Cargo.toml:
+
+1. It parses. Cargo has a complaint about the version: the value must have all three numbers. Make it
+   version 1.4.0.
+2. The program is named fetchd, and its code is in src/main.rs. At the moment the path is wrong.
+3. There's a feature called fast. It's off by default. The code already uses cfg(feature = "fast").
+4. In release builds, integer overflow should still panic. By default, it wraps silently, which is a
+   surprise waiting to happen in a network service. Find the setting under [profile.release].
+
+Run the real thing to see: cargo run --release --features fast
+"""
+open = "Cargo.toml"
+
+[[start]]
+path = "Cargo.toml"
+text = '''
+[package]
+name = "fetchd"
+version = "1.4"
+edition = "2024"
+
+[[bin]]
+name = "fetchd"
+path = "src/bin/fetchd.rs"
+'''
+
+[[start]]
+path = "src/main.rs"
+text = '''
+use std::env;
+
+fn main() {
+    let mode = if cfg!(feature = "fast") { "fast" } else { "safe" };
+    println!("mode: {mode}");
+    println!("version: {}", env!("CARGO_PKG_VERSION"));
+
+    // With an argument, it does a sum that overflows a u8, to show what this build does about it.
+    if let Some(number) = env::args().nth(1) {
+        let number: u8 = number.parse().expect("a number from 0 to 255");
+        println!("sum: {}", number + 200);
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_manifest.rs"
+text = '''
+use std::path::Path;
+use std::process::{Command, Output};
+
+/// Runs cargo inside the sandbox, the same one that's running this test.
+fn cargo(arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO"))
+        .args(arguments)
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .env("CARGO_TARGET_DIR", concat!(env!("CARGO_TARGET_TMPDIR"), "/inner"))
+        .output()
+        .expect("cargo should run")
+}
+
+fn text(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).to_string()
+}
+
+#[test]
+fn the_command_is_called_fetchd() {
+    let output = Command::new(env!("CARGO_BIN_EXE_fetchd")).output().unwrap();
+    assert!(output.status.success());
+    assert!(text(&output).contains("mode: safe"), "the fast feature should be off by default");
+}
+
+#[test]
+fn the_version_is_1_4_0() {
+    let output = Command::new(env!("CARGO_BIN_EXE_fetchd")).output().unwrap();
+    assert!(text(&output).contains("version: 1.4.0"), "got: {}", text(&output));
+}
+
+#[test]
+fn the_fast_feature_can_be_turned_on() {
+    let output = cargo(&["run", "--quiet", "--features", "fast"]);
+    assert!(
+        output.status.success(),
+        "the feature should exist: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(text(&output).contains("mode: fast"), "got: {}", text(&output));
+}
+
+#[test]
+fn a_release_build_panics_on_overflow() {
+    let output = cargo(&["run", "--quiet", "--release", "--", "100"]);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        errors.contains("attempt to add with overflow"),
+        "100 + 200 doesn't fit in a u8, and a release build wrapped it silently: {}",
+        text(&output)
+    );
+}
+
+#[test]
+fn a_release_build_still_does_normal_sums() {
+    let output = cargo(&["run", "--quiet", "--release", "--", "20"]);
+    assert!(text(&output).contains("sum: 220"), "got: {}", text(&output));
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "a_release_build_panics_on_overflow"
+says = "By default, overflow checks are only on in debug builds. Add [profile.release] with overflow-checks = true."
+
+[[feedback]]
+test = "the_fast_feature_can_be_turned_on"
+says = "A feature has to be declared. Add a [features] table with: fast = []"
+
+[hints]
+steps = [
+  "Read cargo's own error message first. It comes before any Rust compiler errors, because Cargo reads the manifest before anything else.",
+  "A version has three parts. A [[bin]] entry's path has to be where the file really is, and the default for a single binary is src/main.rs. Then add a [features] table and a [profile.release] table.",
+  "version = \"1.4.0\"; path = \"src/main.rs\"; then [features] with fast = [] and [profile.release] with overflow-checks = true",
+]
+
+[[solutions]]
+why = "Fix what's there, and add the two tables."
+[[solutions.files]]
+path = "Cargo.toml"
+text = '''
+[package]
+name = "fetchd"
+version = "1.4.0"
+edition = "2024"
+
+[[bin]]
+name = "fetchd"
+path = "src/main.rs"
+
+[features]
+fast = []
+
+[profile.release]
+overflow-checks = true
+'''
+
+[[solutions]]
+why = "Leave out [[bin]]. src/main.rs becomes a binary named after the package, by convention."
+[[solutions.files]]
+path = "Cargo.toml"
+text = '''
+[package]
+name = "fetchd"
+version = "1.4.0"
+edition = "2024"
+
+[features]
+default = []
+fast = []
+
+[profile.release]
+opt-level = 3
+overflow-checks = true
+'''
+
+[[not_solutions]]
+why = "This gets it building, and leaves the release profile silently wrapping."
+expect_says = "wrapped it silently"
+[[not_solutions.files]]
+path = "Cargo.toml"
+text = '''
+[package]
+name = "fetchd"
+version = "1.4.0"
+edition = "2024"
+
+[features]
+fast = []
+'''
+
+[[not_solutions]]
+why = "Having the feature on by default means nobody can get the safe mode without asking."
+expect_says = "off by default"
+[[not_solutions.files]]
+path = "Cargo.toml"
+text = '''
+[package]
+name = "fetchd"
+version = "1.4.0"
+edition = "2024"
+
+[features]
+default = ["fast"]
+fast = []
+
+[profile.release]
+overflow-checks = true
+'''
+
+[explain]
+what_changed = "You repaired a project through its manifest: a valid version, the right path, a feature that code can test for, and a build setting that changes how the program behaves."
+bites = "The default release profile disables overflow checks for speed, so a bug that panics in testing can silently wrap in production. Projects that handle money or untrusted input often turn them back on. Features also have to be additive: enabling one shouldn't break another, because Cargo combines them across a whole build."
+real_world = "This is what a real Rust project's root looks like. When you join a project, Cargo.toml is a good first file to read. It shows what the crate builds, what it depends on, and which options exist."
+links = ["https://doc.rust-lang.org/cargo/reference/manifest.html", "https://doc.rust-lang.org/cargo/reference/profiles.html#overflow-checks", "https://doc.rust-lang.org/cargo/reference/features.html"]
+
+[[visuals]]
+title = "Reading a Cargo.toml"
+kind = "art"
+[[visuals.steps]]
+note = "[package] says what this is. The version follows semver, with all three numbers. The edition chooses which version of the language's rules this code uses, and crates using different editions work together."
+art = '''
+  [package]
+  name = "fetchd"       the crate's name
+  version = "1.4.0"     major.minor.patch
+  edition = "2024"      which language rules to use
+'''
+[[visuals.steps]]
+note = "[[bin]] describes a program to build. The double brackets mean a list, because a package can hold several. You only need this if you're not following the defaults."
+art = '''
+  [[bin]]               one program among possibly many
+  name = "fetchd"       what the command is called
+  path = "src/main.rs"  where its main() is
+'''
+[[visuals.steps]]
+note = "[features] are switches for optional code. Code tests them with cfg(feature = \"fast\"), and the code that's turned off isn't even compiled."
+art = '''
+  [features]
+  default = []          on unless someone says otherwise
+  fast = []             cargo build --features fast
+'''
+[[visuals.steps]]
+note = "[profile.*] changes how the compiler builds. cargo build uses dev. cargo build --release uses release. Same code, different settings."
+art = '''
+                        dev (default)    release (default)
+  opt-level             0                3
+  debug                 yes              no
+  overflow-checks       yes              no  ◀ what you changed
+'''

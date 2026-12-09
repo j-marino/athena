@@ -1,0 +1,243 @@
+format = 1
+id = "rust/rate-limiter"
+revision = 1
+title = "A closure that keeps its own state"
+chapter = "ch13"
+order = 10
+book = "https://doc.rust-lang.org/book/ch13-01-closures.html"
+teaches = ["closures", "capture by move", "FnMut", "impl Trait in return position", "E0373"]
+start_error = "E0373"
+goal = "Make limiter return a closure that allows each key up to `limit` times, and refuses after that."
+brief = """
+Servers limit how often each client can do something, such as trying a password. A closure is a
+tidy way to do this: it's a function with some private state.
+
+limiter(3) returns a function. Each call passes a key, and gets back true if that key has been used
+no more than 3 times so far, counting this call. Each limiter has its own separate counts.
+
+The start doesn't build. Step through the picture to see why a closure can't borrow from a function
+that has already returned, then fix it.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+
+/// A function that allows each key `limit` times, then refuses it.
+pub fn limiter(limit: u32) -> impl FnMut(&str) -> bool {
+    let mut seen: HashMap<String, u32> = HashMap::new();
+    |key| {
+        let count = seen.entry(key.to_string()).or_insert(0);
+        *count += 1;
+        *count <= limit
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_limiter.rs"
+text = '''
+use level::limiter;
+
+#[test]
+fn it_allows_up_to_the_limit() {
+    let mut allow = limiter(2);
+    assert!(allow("ada"));
+    assert!(allow("ada"));
+    assert!(!allow("ada"), "the third try goes over a limit of 2");
+    assert!(!allow("ada"), "and it stays refused");
+}
+
+#[test]
+fn each_key_has_its_own_count() {
+    let mut allow = limiter(1);
+    assert!(allow("ada"));
+    assert!(allow("bob"));
+    assert!(!allow("ada"));
+}
+
+#[test]
+fn two_limiters_do_not_share_counts() {
+    let mut first = limiter(1);
+    let mut second = limiter(1);
+    assert!(first("ada"));
+    assert!(second("ada"), "each limiter should have its own memory");
+}
+
+#[test]
+fn a_limit_of_zero_allows_nothing() {
+    let mut allow = limiter(0);
+    assert!(!allow("ada"));
+}
+
+#[test]
+fn it_can_go_to_another_thread() {
+    let mut allow = limiter(1);
+    let handle = std::thread::spawn(move || (allow("ada"), allow("ada")));
+    assert_eq!(handle.join().unwrap(), (true, false));
+}
+
+#[test]
+fn it_does_not_overflow_when_called_a_lot() {
+    let mut allow = limiter(1);
+    let mut last = true;
+    // Past u8's limit, so a small counter type would show up here.
+    for _ in 0..70_000 {
+        last = allow("ada");
+    }
+    assert!(!last);
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0373"
+says = "The closure borrows seen and limit from limiter, and they're gone once limiter returns. Put move in front of the closure, so it takes them with it."
+
+[hints]
+steps = [
+  "Read the error. It says the closure may outlive the function, and it names what it borrows.",
+  "Closures capture by reference unless told otherwise. There's one small word that changes it, and the compiler suggests it.",
+  "Write move |key| { ... } rather than |key| { ... }",
+]
+
+[[solutions]]
+why = "move hands seen and limit to the closure. They now live as long as it does."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+
+/// A function that allows each key `limit` times, then refuses it.
+pub fn limiter(limit: u32) -> impl FnMut(&str) -> bool {
+    let mut seen: HashMap<String, u32> = HashMap::new();
+    move |key| {
+        let count = seen.entry(key.to_string()).or_insert(0);
+        *count += 1;
+        *count <= limit
+    }
+}
+'''
+
+[[solutions]]
+why = "The same state, written out as a struct. This is what the compiler turns the closure into."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+
+struct Limiter {
+    limit: u64,
+    seen: HashMap<String, u64>,
+}
+
+impl Limiter {
+    fn allow(&mut self, key: &str) -> bool {
+        let count = self.seen.entry(key.to_string()).or_default();
+        *count = count.saturating_add(1);
+        *count <= self.limit
+    }
+}
+
+/// A function that allows each key `limit` times, then refuses it.
+pub fn limiter(limit: u32) -> impl FnMut(&str) -> bool {
+    let mut state = Limiter { limit: u64::from(limit), seen: HashMap::new() };
+    move |key| state.allow(key)
+}
+'''
+
+[[not_solutions]]
+why = "A static shared by every limiter compiles, but all limiters then share one set of counts."
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+static SEEN: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+
+/// A function that allows each key `limit` times, then refuses it.
+pub fn limiter(limit: u32) -> impl FnMut(&str) -> bool {
+    move |key| {
+        let mut guard = SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let seen = guard.get_or_insert_with(HashMap::new);
+        let count = seen.entry(key.to_string()).or_insert(0);
+        *count += 1;
+        *count <= limit
+    }
+}
+'''
+
+[[not_solutions]]
+why = "A u8 counter passes small tests, then overflows and panics on a busy server."
+expect_says = "it does not overflow when called a lot"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+
+/// A function that allows each key `limit` times, then refuses it.
+pub fn limiter(limit: u32) -> impl FnMut(&str) -> bool {
+    let mut seen: HashMap<String, u8> = HashMap::new();
+    move |key| {
+        let count = seen.entry(key.to_string()).or_insert(0);
+        *count += 1;
+        u32::from(*count) <= limit
+    }
+}
+'''
+
+[explain]
+what_changed = "move gave the closure ownership of what it uses. It's FnMut because each call changes its state, and the caller has to keep it in a mut binding. The compiler picks a hidden struct type for it, and that's why it's returned as impl FnMut."
+bites = "The counter in the first solution still counts forever. It has a real problem: this limiter's map only grows, so a client sending new keys uses up your memory. Real limiters forget old keys, usually after a time window."
+real_world = "move closures are everywhere in Rust servers: every thread::spawn and most task spawns use one. In C, the same thing takes a function pointer plus a void* for the state, and nothing checks that the state is still alive when the callback runs."
+simplified = "A real limiter works per time window, using something like a token bucket, and forgets old entries."
+links = ["https://doc.rust-lang.org/error_codes/E0373.html", "https://doc.rust-lang.org/reference/types/closure.html", "https://doc.rust-lang.org/std/ops/trait.FnMut.html"]
+
+[[visuals]]
+title = "What a move closure takes with it"
+kind = "memory"
+source = '''
+fn limiter(limit: u32) -> impl FnMut(&str) -> bool {
+    let mut seen = HashMap::new();
+    move |key| { /* uses seen and limit */ }
+}
+let mut allow = limiter(3);
+'''
+[[visuals.steps]]
+line = 2
+note = "While limiter runs, limit and seen are locals in its stack frame. seen owns a table on the heap."
+stack = [
+  { frame = "limiter", name = "limit", value = "3" },
+  { frame = "limiter", name = "seen", value = "HashMap", to = "table" },
+]
+heap = [{ id = "table", label = "hash table", text = "(empty)" }]
+[[visuals.steps]]
+line = 3
+note = "A closure is a hidden struct with a field for each thing it uses. Without move, those fields would be references to limit and seen. So the compiler refuses: they're about to be gone."
+stack = [
+  { frame = "limiter", name = "limit", value = "3" },
+  { frame = "limiter", name = "seen", value = "HashMap", to = "table" },
+  { frame = "limiter", name = "closure", value = "refs: refused", to = "seen", dead = true },
+]
+heap = [{ id = "table", label = "hash table", text = "(empty)" }]
+[[visuals.steps]]
+line = 3
+note = "With move, the closure's fields hold the values themselves. The table has a new owner, and the closure can leave the function."
+stack = [
+  { frame = "limiter", name = "limit", value = "(moved)" },
+  { frame = "limiter", name = "seen", value = "(moved)" },
+  { frame = "limiter", name = "closure", value = "limit=3, seen", to = "table" },
+]
+heap = [{ id = "table", label = "hash table", text = "(empty)" }]
+[[visuals.steps]]
+line = 5
+note = "limiter has returned, and its frame is gone. allow owns everything it needs. Each call changes the table inside it, which is why it has to be a mut binding, and why it's FnMut."
+stack = [
+  { frame = "main", name = "allow", value = "limit=3, seen", to = "table" },
+]
+heap = [{ id = "table", label = "hash table", text = "ada: 2\nbob: 1" }]

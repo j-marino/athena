@@ -55,17 +55,17 @@ fn names(items: &[&str]) -> Vec<String> {
 #[test]
 fn only_log_files_are_counted() {
     let files = names(&["a.log", "b.txt", "c.log"]);
-    assert_eq!(log_bytes(&files, &[10, 20, 30]), 40);
+    assert_eq!(log_bytes(&files, &vec![10, 20, 30]), 40);
 }
 
 #[test]
 fn no_files_is_zero() {
-    assert_eq!(log_bytes(&[], &[]), 0);
+    assert_eq!(log_bytes(&Vec::new(), &Vec::new()), 0);
 }
 
 #[test]
 fn nothing_to_report_is_right() {
-    assert!(nothing_to_report(&[]));
+    assert!(nothing_to_report(&Vec::new()));
     assert!(!nothing_to_report(&names(&["a.log"])));
 }
 '''
