@@ -1,0 +1,586 @@
+import json
+import os
+import pwd
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from athena.cli import build_app
+from athena.core.registry import discover
+from athena.domains.system.overview import collect, root_collect, rules
+from athena.safety import probe
+
+runner = CliRunner()
+NOW = "2026-12-09T12:00:00+00:00"
+
+
+def bluez(powered=True, discoverable=False, phone=True):
+    def value(data):
+        return {"type": "x", "data": data}
+
+    objects = {"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": value(powered)}}}
+    objects["/org/bluez/hci0"]["org.bluez.Adapter1"]["Discoverable"] = value(discoverable)
+    if phone:
+        objects["/org/bluez/hci0/dev"] = {
+            "org.bluez.Device1": {
+                "Alias": value("Sam's phone"),
+                "Connected": value(True),
+                "Paired": value(True),
+            }
+        }
+    return json.dumps({"type": "a{oa{sa{sv}}}", "data": [objects]})
+
+
+def snapshot(**stdout):
+    base = {name: "" for name in collect.COMMANDS}
+    base.update(
+        ssh_active="active\n",
+        ssh_enabled="enabled\n",
+        firewall_state="running\n",
+        firewall_services="dhcpv6-client ssh\n",
+        passwd="root:x:0:0::/root:/bin/bash\nsam:x:1000:1000::/home/sam:/bin/bash\n"
+        "daemon:x:2:2::/:/sbin/nologin\n",
+        group="wheel:x:10:sam\ndocker:x:990:sam\n",
+        connections="Home\\:Net:802-11-wireless:wlp2s0:activated\nlo:loopback:lo:activated\n",
+        wifi="*:WPA2\n :WPA1\n",
+        routes='[{"dst":"default","gateway":"192.168.1.1","dev":"wlp2s0"}]',
+        rfkill='{"rfkilldevices":[{"type":"bluetooth","soft":"unblocked","hard":"unblocked"}]}',
+        bluetooth=bluez(),
+        listening="tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\ntcp LISTEN 0 5 127.0.0.1:631 0.0.0.0:*\n",
+        selinux="Enforcing\n",
+        secure_boot="SecureBoot enabled\n",
+        disks='{"blockdevices":[{"name":"a","fstype":null,"children":[{"fstype":"crypto_LUKS"}]}]}',
+        df="Mounted on Use%\n/ 40%\n",
+        ntp="NTPSynchronized=yes\n",
+        kernel="7.0.0\n",
+        kernels="kernel-7.0.0 Mon\n",
+        failed_system="[]",
+        failed_user="[]",
+        memory_by_program="1048576 firefox\n1048576 firefox\n524288 code\n",
+    )
+    base.update(stdout)
+    return {
+        "schema": collect.SNAPSHOT_SCHEMA,
+        "kind": "overview",
+        "collected_at": NOW,
+        "host": {"os_id": "fedora", "os_version": "45", "arch": "x86_64", "init": "systemd"},
+        "user": "sam",
+        "sources": {
+            name: {"argv": [], "exit_code": 0, "failure": "", "stdout": text}
+            for name, text in base.items()
+        },
+        "files": {
+            "meminfo": "MemTotal: 16000000 kB\nMemAvailable: 8000000 kB\n",
+            "uptime": "3600.0 100.0\n",
+            "pressure_cpu": "some avg10=0.0 avg60=1.00 avg300=0.0 total=1\n",
+            "pressure_memory": "full avg10=0.0 avg60=0.00 avg300=0.0 total=1\n",
+            "pressure_io": "some avg10=0.0 avg60=0.00 avg300=0.0 total=1\n",
+            "nsswitch": "passwd: files systemd\n",
+        },
+        "authorized_keys": [],
+        "screen_lock": "",
+        "backup_tools": ["restic"],
+        "trusted_networks": [],
+        "root": None,
+    }
+
+
+def found(snap, section=()):
+    return rules.report(snap, tuple(section) if section else ())
+
+
+def by_rule(snap):
+    return {f.rule: f for f in found(snap).findings}
+
+
+def fail(snap, name, reason="missing_program"):
+    snap["sources"][name].update(failure=reason, stdout="")
+    return snap
+
+
+def test_ssh_reachable_needs_attention_and_says_how_to_stop_it():
+    finding = by_rule(snapshot())["ssh.reachable"]
+    assert finding.severity == "medium"
+    [stop] = finding.actions
+    assert stop.needs_root and stop.effect == "system_change" and not stop.safe_to_run
+    assert stop.undo == ("sudo", "systemctl", "enable", "--now", "sshd")
+
+
+def test_ssh_off_is_only_information():
+    rule = by_rule(snapshot(ssh_active="inactive\n"))
+    assert rule["ssh.off"].severity == "info" and "ssh.reachable" not in rule
+
+
+def test_what_needs_root_is_reported_and_never_guessed():
+    report = found(snapshot(), ("ssh",))
+    skipped = {c.id: c.reason for c in report.checks if c.status == "skipped"}
+    assert skipped == {"ssh.settings": "needs_root", "ssh.other_keys": "needs_root"}
+    assert report.status == "partial"
+    assert not any(f.rule in ("ssh.password_login", "ssh.root_login") for f in report.findings)
+
+
+def with_root(**data):
+    snap = snapshot()
+    snap["root"] = {
+        "schema": collect.ROOT_SCHEMA,
+        "collected_at": data.pop("collected_at", NOW),
+        "sshd": data.pop("sshd", "permitrootlogin yes\npasswordauthentication yes\n"),
+        "keys": data.pop("keys", {"sam": [], "other": [{"type": "ssh-ed25519"}]}),
+        "empty_passwords": data.pop("empty_passwords", ["guest"]),
+    }
+    return snap
+
+
+def test_collected_data_answers_who_can_get_in():
+    rule = by_rule(with_root())
+    assert rule["ssh.root_login"].severity == "high"
+    assert rule["ssh.password_login"].severity == "medium"
+    assert "other (1)" in rule["ssh.other_keys"].detail
+    assert "guest" in rule["accounts.empty_passwords"].title
+    assert "from today" in rule["ssh.root_login"].confidence_basis
+
+
+def test_passwords_on_a_network_you_do_not_trust_is_the_serious_combination():
+    assert by_rule(with_root())["ssh.reachable"].severity == "high"
+    snap = with_root()
+    snap["trusted_networks"] = ["Home:Net"]
+    assert by_rule(snap)["ssh.reachable"].severity == "medium"
+
+
+def test_old_collected_data_is_ignored():
+    rule = by_rule(with_root(collected_at="2026-10-01T00:00:00+00:00"))
+    assert "ssh.root_login" not in rule
+
+
+def test_collected_data_from_the_future_is_ignored():
+    assert "ssh.root_login" not in by_rule(with_root(collected_at="2030-01-01T00:00:00+00:00"))
+
+
+def test_docker_is_explained_as_root_equivalent():
+    finding = by_rule(snapshot())["accounts.docker_group"]
+    assert finding.severity == "medium" and "as good as having root" in finding.detail
+
+
+def test_passwordless_sudo_is_noticed():
+    assert "accounts.passwordless_sudo" in by_rule(snapshot(sudo_self="(ALL) NOPASSWD: ALL\n"))
+    assert "accounts.passwordless_sudo" not in by_rule(snapshot(sudo_self=""))
+
+
+def test_directory_accounts_are_admitted():
+    snap = snapshot()
+    snap["files"]["nsswitch"] = "passwd: files sss\n"
+    finding = by_rule(snap)["accounts.logins"]
+    assert finding.confidence == "likely" and "directory service" in finding.detail
+
+
+def test_escaped_network_names_are_read_properly():
+    assert by_rule(snapshot())["net.current"].title == "On Wi-Fi: Home:Net"
+
+
+@pytest.mark.parametrize(
+    "security, rule, severity",
+    [
+        ("", "net.wifi.open", "high"),
+        ("--", "net.wifi.open", "high"),
+        ("WEP", "net.wifi.weak", "medium"),
+        ("WPA1", "net.wifi.weak", "medium"),
+    ],
+)
+def test_weak_wifi_is_warned_about(security, rule, severity):
+    assert by_rule(snapshot(wifi=f"*:{security}\n"))[rule].severity == severity
+
+
+@pytest.mark.parametrize("security", ["WPA2", "WPA3", "WPA1 WPA2", "WPA2 802.1X"])
+def test_good_wifi_is_not_warned_about(security):
+    rule = by_rule(snapshot(wifi=f"*:{security}\n"))
+    assert "net.wifi.open" not in rule and "net.wifi.weak" not in rule
+
+
+def test_trusting_a_network_only_removes_that_note():
+    snap = snapshot()
+    assert "net.wifi.unknown" in by_rule(snap)
+    snap["trusted_networks"] = ["Home:Net"]
+    assert "net.wifi.unknown" not in by_rule(snap)
+
+
+def test_a_strange_network_name_never_reaches_a_command():
+    name = "x$(rm -rf ~)"
+    connections = f"{name}:802-11-wireless:w:activated\n"
+    finding = by_rule(snapshot(connections=connections, wifi="*:\n"))["net.wifi.open"]
+    for action in finding.actions:
+        assert name not in action.argv
+
+
+def test_safe_network_names_can_be_disconnected_by_you():
+    connections = "Cafe:802-11-wireless:w:activated\n"
+    [action] = by_rule(snapshot(connections=connections, wifi="*:\n"))["net.wifi.open"].actions
+    assert action.argv == ("nmcli", "connection", "down", "Cafe") and not action.safe_to_run
+
+
+def test_a_vpn_softens_the_untrusted_note():
+    connections = "Cafe:802-11-wireless:w:activated\nwork:vpn:tun0:activated\n"
+    assert by_rule(snapshot(connections=connections))["net.wifi.unknown"].severity == "info"
+
+
+def test_only_ports_beyond_this_machine_count():
+    finding = by_rule(snapshot())["ports.listening"]
+    assert "TCP: 22." in finding.detail and "631" not in finding.detail
+
+
+def test_an_open_port_with_the_firewall_off_needs_attention():
+    snap = snapshot(firewall_state="not running\n", firewall_services="")
+    assert by_rule(snap)["ports.listening"].severity == "medium"
+    assert by_rule(snap)["sec.firewall"].severity == "medium"
+
+
+def test_bluetooth_lists_what_is_connected():
+    assert "Sam's phone" in by_rule(snapshot())["bt.on"].detail
+
+
+def test_bluetooth_that_could_not_be_asked_is_not_called_empty():
+    report = found(fail(snapshot(), "bluetooth", "timeout"), ("bluetooth",))
+    [finding] = report.findings
+    assert finding.title == "Bluetooth isn't switched off"
+    assert {c.id: c.status for c in report.checks}["bluetooth.devices"] == "failed"
+
+
+def test_bluetooth_powered_off_and_discoverable():
+    assert "bt.off" in by_rule(snapshot(bluetooth=bluez(powered=False)))
+    assert (
+        by_rule(snapshot(bluetooth=bluez(discoverable=True)))["bt.discoverable"].severity == "low"
+    )
+
+
+def test_no_bluetooth_radio_is_fine():
+    assert "bt.absent" in by_rule(snapshot(rfkill='{"rfkilldevices":[]}'))
+
+
+def test_encryption_is_found_inside_nested_devices():
+    assert by_rule(snapshot())["sec.disk_encryption"].severity == "info"
+    plain = '{"blockdevices":[{"name":"a","fstype":"btrfs"}]}'
+    assert by_rule(snapshot(disks=plain))["sec.disk_encryption"].severity == "medium"
+
+
+def test_secure_boot_off_is_explained_without_alarm():
+    finding = by_rule(snapshot(secure_boot="SecureBoot disabled\n"))["sec.secure_boot"]
+    assert finding.severity == "low" and "not urgent" in finding.detail
+
+
+def test_screen_lock_off_is_noticed():
+    snap = snapshot()
+    snap["screen_lock"] = "[Daemon]\nAutolock=false\n"
+    assert "sec.screen_lock" in by_rule(snap)
+
+
+def test_a_waiting_kernel_is_noticed():
+    assert "updates.reboot_kernel" in by_rule(snapshot(kernels="kernel-7.1.0 Tue\n"))
+    assert "updates.reboot_kernel" not in by_rule(snapshot())
+
+
+def test_memory_says_what_is_free_and_what_is_biggest():
+    finding = by_rule(snapshot())["health.memory"]
+    assert finding.title.startswith("7.6 GB of memory is free")
+    assert "firefox 2.0 GB" in finding.detail and finding.severity == "info"
+
+
+def test_low_memory_needs_attention():
+    snap = snapshot()
+    snap["files"]["meminfo"] = "MemTotal: 16000000 kB\nMemAvailable: 500000 kB\n"
+    assert by_rule(snap)["health.memory"].severity == "high"
+
+
+def test_a_limit_on_one_program_is_not_called_running_out():
+    log = "Memory cgroup out of memory: Killed process 5 (python3)\n"
+    rule = by_rule(snapshot(oom=log))
+    assert rule["health.oom_limited"].severity == "info"
+    assert "isn't your machine running out" in rule["health.oom_limited"].detail
+    assert "health.oom_system" not in rule
+
+
+def test_really_running_out_is_serious():
+    log = "Out of memory: Killed process 5 (firefox)\n"
+    assert by_rule(snapshot(oom=log))["health.oom_system"].severity == "high"
+
+
+def test_pressure_is_a_bottleneck_only_when_high():
+    assert "health.cpu_pressure" not in by_rule(snapshot())
+    snap = snapshot()
+    snap["files"]["pressure_cpu"] = "some avg10=0 avg60=70.00 avg300=0 total=1\n"
+    assert by_rule(snap)["health.cpu_pressure"].severity == "medium"
+
+
+def test_power_saver_is_only_mentioned_when_the_cpu_is_busy():
+    assert "health.power_saver" not in by_rule(snapshot(power="power-saver\n"))
+    snap = snapshot(power="power-saver\n")
+    snap["files"]["pressure_cpu"] = "some avg10=0 avg60=15.00 avg300=0 total=1\n"
+    assert "health.power_saver" in by_rule(snap)
+
+
+def test_a_full_disk_is_noticed():
+    assert by_rule(snapshot(df="M U\n/ 98%\n"))["health.disk_full"].severity == "high"
+    assert "health.disk_full" not in by_rule(snapshot(df="M U\n/ 70%\n"))
+
+
+def test_failed_services_are_listed_but_a_strange_name_gets_no_command():
+    units = '[{"unit":"$(rm).service"}]'
+    finding = by_rule(snapshot(failed_system=units))["health.failed_system"]
+    assert finding.actions == () and finding.contains_external_text
+    good = '[{"unit":"x.service"}]'
+    [action] = by_rule(snapshot(failed_user=good))["health.failed_user"].actions
+    assert action.argv == ("systemctl", "--user", "status", "x.service") and action.safe_to_run
+
+
+@pytest.mark.parametrize("name", sorted(collect.COMMANDS))
+def test_any_one_source_failing_never_crashes_or_invents_a_result(name):
+    for reason in ("missing_program", "timeout", "failed"):
+        report = found(fail(snapshot(), name, reason))
+        assert report.findings
+
+
+def test_nothing_read_at_all_gives_no_false_comfort():
+    snap = snapshot()
+    for name in collect.COMMANDS:
+        fail(snap, name)
+    report = found(snap)
+    titles = [f.title for f in report.findings]
+    assert report.status == "partial"
+    assert not any("firewall is on" in title or "SSH server is off" in title for title in titles)
+    assert not any("encrypted" in title for title in titles)
+
+
+def test_every_finding_explains_itself_and_every_command_declares_its_effect():
+    for snap in (snapshot(), with_root(), snapshot(wifi="*:\n", ssh_active="inactive\n")):
+        for finding in found(snap).findings:
+            assert finding.title and finding.detail and finding.confidence_basis
+            for action in finding.actions:
+                assert action.effect in ("read_only", "user_change", "system_change", "destructive")
+                if action.needs_root:
+                    assert not action.safe_to_run
+
+
+def test_the_same_problem_keeps_its_id():
+    first = by_rule(snapshot())["ssh.reachable"].id
+    assert by_rule(snapshot(who="x\n"))["ssh.reachable"].id == first
+
+
+def test_identical_snapshots_give_identical_bytes_under_any_hash_seed(tmp_path):
+    file = tmp_path / "s.json"
+    file.write_text(json.dumps(snapshot()))
+    outputs = set()
+    for seed in ("1", "2"):
+        code = (
+            "import sys; from athena.cli import app; "
+            "sys.argv = ['athena', 'overview', '--json', '--stable', "
+            f"'--from-snapshot', {str(file)!r}]; app()"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            check=True,
+        )
+        outputs.add(done.stdout)
+    assert len(outputs) == 1 and NOW.encode() not in outputs.pop()
+
+
+def test_bad_snapshots_are_refused(tmp_path):
+    file = tmp_path / "s.json"
+    file.write_text('{"schema": "nope"}')
+    result = runner.invoke(
+        build_app(discover()), ["overview", "--json", "--from-snapshot", str(file)]
+    )
+    assert result.exit_code == 1 and json.loads(result.stdout)["status"] == "error"
+
+
+def test_text_from_the_system_is_shown_safely(tmp_path):
+    snap = snapshot(connections="[red]\x1b[31mevil:802-11-wireless:w:activated\n")
+    file = tmp_path / "s.json"
+    file.write_text(json.dumps(snap))
+    result = runner.invoke(
+        build_app(discover()), ["overview", "--details", "--from-snapshot", str(file)]
+    )
+    assert result.exit_code == 0 and "\x1b" not in result.stdout and "[red]" in result.stdout
+
+
+def test_a_section_can_be_asked_for_alone(tmp_path):
+    file = tmp_path / "s.json"
+    file.write_text(json.dumps(snapshot()))
+    result = runner.invoke(
+        build_app(discover()), ["overview", "ssh", "--json", "--from-snapshot", str(file)]
+    )
+    data = json.loads(result.stdout)
+    assert {f["rule"].split(".")[0] for f in data["findings"]} == {"ssh"}
+
+
+def test_only_you_add_trusted_networks():
+    app = build_app(discover())
+    assert runner.invoke(app, ["overview", "trust", "add", "Home"]).exit_code == 0
+    assert collect.trusted_networks() == ["Home"]
+    assert runner.invoke(app, ["overview", "trust", "remove", "Home"]).exit_code == 0
+    assert collect.trusted_networks() == []
+
+
+def test_the_network_is_never_scanned_and_nothing_can_prompt():
+    assert ("nmcli", "-t", "-f", "IN-USE,SECURITY", "device", "wifi", "list", "--rescan", "no") in (
+        probe.ALLOWED
+    )
+    assert ("sudo", "-n", "-l") in probe.ALLOWED
+    for argv in probe.ALLOWED:
+        if argv[0] == "sudo":
+            assert "-n" in argv
+        if argv[0] == "nmcli" and "wifi" in argv:
+            assert argv[-2:] == ("--rescan", "no")
+
+
+def test_every_command_the_overview_uses_is_on_the_list():
+    assert set(collect.COMMANDS.values()) <= probe.ALLOWED
+
+
+def test_nothing_on_the_lists_can_change_the_machine():
+    verbs = {"disable", "enable", "start", "stop", "restart", "down", "up", "set", "remove"}
+    verbs |= {"install", "rm", "off", "on", "kill", "reboot", "add", "delete"}
+    for argv in probe.ALLOWED | probe.ROOT_ALLOWED:
+        assert not verbs & set(argv), argv
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        ("sudo", "-l", "-U", "x; rm -rf /"),
+        ("sudo", "-l", "-U", "$(id)"),
+        ("sudo", "-l", "-U", "-h"),
+        ("sudo", "reboot"),
+        ("sshd", "-D"),
+    ],
+)
+def test_root_commands_are_only_the_fixed_list(bad):
+    with pytest.raises(probe.NotAllowed):
+        probe.run_as_root(bad)
+
+
+def test_keys_are_identified_without_keeping_the_key(tmp_path):
+    blob = "AAAAC3NzaC1lZDI1NTE5AAAAIJdpdGVzdGtleWJsb2JmaWxsZXJmaWxsZXJmaWxsZXI="
+    file = tmp_path / "authorized_keys"
+    file.write_text(
+        f"# a comment\nssh-ed25519 {blob} me@laptop\n"
+        f'command="/bin/backup",no-pty ssh-rsa {blob} backup\n\nnot a key\n'
+    )
+    keys = collect.read_keys(file)
+    assert [key["comment"] for key in keys] == ["me@laptop", "backup"]
+    assert keys[1]["options"] == 'command="/bin/backup",no-pty'
+    assert keys[0]["fingerprint"].startswith("SHA256:")
+    assert blob not in json.dumps(keys)
+
+
+def test_a_key_file_that_is_a_link_or_missing_is_not_followed(tmp_path):
+    secret = tmp_path / "secret"
+    secret.write_text("ssh-ed25519 AAAA hidden\n")
+    link = tmp_path / "authorized_keys"
+    link.symlink_to(secret)
+    assert collect.read_keys(link) is None
+    assert collect.read_keys(tmp_path / "nothing") is None
+
+
+def test_empty_passwords_are_found_without_keeping_hashes(tmp_path):
+    shadow = tmp_path / "shadow"
+    shadow.write_text("root:$6$PLANTEDHASH:1::::::\nguest::1::::::\nlocked:!:1::::::\n")
+    found_names = root_collect.empty_password_accounts(shadow)
+    assert found_names == ["guest"]
+    assert "PLANTEDHASH" not in json.dumps(found_names)
+
+
+def account():
+    return pwd.getpwuid(os.getuid())
+
+
+def test_collecting_refuses_without_root(monkeypatch):
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+    with pytest.raises(root_collect.CollectError, match="sudo"):
+        root_collect.run()
+    result = runner.invoke(build_app(discover()), ["collect"])
+    assert result.exit_code == 1
+
+
+def fake_root(monkeypatch, tmp_path):
+    """Pretend to be root, without being it, so saving can be tested."""
+    me = account()
+    home = tmp_path / "person"
+    home.mkdir()
+    person = pwd.struct_passwd((me.pw_name, "x", me.pw_uid, me.pw_gid, "", str(home), me.pw_shell))
+    monkeypatch.setattr(os, "seteuid", lambda _uid: None)
+    monkeypatch.setattr(os, "setegid", lambda _gid: None)
+    return person, home
+
+
+def test_saving_is_private_and_owned_by_you(monkeypatch, tmp_path):
+    person, home = fake_root(monkeypatch, tmp_path)
+    file = root_collect.save({"schema": collect.ROOT_SCHEMA}, person)
+    assert file == home / ".local/share/athena/collected/root.json"
+    assert file.stat().st_mode & 0o777 == 0o600 and file.stat().st_uid == os.getuid()
+
+
+def test_saving_replaces_a_planted_link_instead_of_following_it(monkeypatch, tmp_path):
+    person, home = fake_root(monkeypatch, tmp_path)
+    target = tmp_path / "target"
+    target.write_text("safe")
+    folder = home / ".local/share/athena/collected"
+    folder.mkdir(parents=True)
+    (folder / "root.json").symlink_to(target)
+    file = root_collect.save({"schema": collect.ROOT_SCHEMA}, person)
+    assert target.read_text() == "safe" and not file.is_symlink()
+
+
+def test_collected_data_is_only_trusted_if_private_and_yours():
+    file = collect.collected_file()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"schema": collect.ROOT_SCHEMA}))
+    file.chmod(0o644)
+    assert collect.read_collected() is None
+    file.chmod(0o600)
+    assert collect.read_collected() == {"schema": collect.ROOT_SCHEMA}
+    file.write_text('{"schema": "other"}')
+    assert collect.read_collected() is None
+
+
+def test_collected_data_that_is_a_link_is_ignored(tmp_path):
+    target = tmp_path / "t"
+    target.write_text(json.dumps({"schema": collect.ROOT_SCHEMA}))
+    target.chmod(0o600)
+    file = collect.collected_file()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.symlink_to(target)
+    assert collect.read_collected() is None
+
+
+def test_forgetting_deletes_it():
+    file = collect.collected_file()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text("{}")
+    result = runner.invoke(build_app(discover()), ["collect", "--forget"])
+    assert result.exit_code == 0 and not Path(file).exists()
+
+
+async def test_the_page_shows_the_overview_without_freezing(monkeypatch):
+    from textual.widgets import Static
+
+    from athena.core.registry import Discovery
+    from athena.tools.overview import TOOL
+    from athena.tui.app import AthenaApp
+
+    monkeypatch.setattr(collect, "collect", snapshot)
+    app = AthenaApp(Discovery(tools=[TOOL]))
+    async with app.run_test(size=(120, 40)) as pilot:
+        output = app.query_one("#overview-output", Static)
+        for _ in range(40):
+            if "SSH" in str(output.content):
+                break
+            await pilot.pause(0.1)
+        assert "SSH server" in str(output.content) and "Not checked" in str(output.content)
+
+
+def test_a_radio_with_no_service_is_described_plainly():
+    snap = fail(snapshot(bt_service="inactive\n"), "bluetooth", "failed")
+    assert "bt.no_service" in by_rule(snap)

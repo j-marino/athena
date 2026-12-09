@@ -62,6 +62,7 @@ Flags ────────────────────────�
 | **OSINT** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
 | **Screen** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
 | **Games** | Teaches git by fixing real problems with the real program, in a sandbox | `athena games play git` |
+| **Overview** | Your machine on one screen: who can get in, and what to improve. It only reads | `athena overview` |
 | **System** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
 
 ## Games
@@ -86,6 +87,24 @@ Inside a level, these help:
 | `exit` | Leave. Your work stays until you run `athena games reset ID` |
 
 **Safety and privacy.** Levels run in a sandbox with no network, and none of your files, git config or credentials. They need bubblewrap, and without it they can't start. What you type in a level is kept in memory to explain what you did, and is never saved. Your progress is only which levels you solved, when, and how many hints you used, in `~/.local/share/athena/games/progress.json`. Your work on a level is in `~/.cache/athena/games/run/`.
+
+## Your machine
+
+`athena overview` shows your machine on one screen: who can get in, what's exposed, and what's worth improving. `athena overview ssh` shows one part, and the others are `accounts`, `network`, `ports`, `bluetooth`, `security`, `updates`, `recovery` and `health`.
+
+It only reads. It changes nothing, sends nothing, never scans your network, and never asks for your password. Any command it suggests is yours to run, with what it does and how to undo it. Add `--json` for output a script or an AI can read.
+
+**It says what it couldn't check,** so a short list isn't mistaken for a clean bill of health. It can't prove a network is safe either: it can only give reasons for care. `athena overview trust add NAME` says you trust a Wi-Fi network. Only you add to that list, and Athena doesn't keep a record of networks you've been on.
+
+**Some answers need root.** Who can really log in over SSH depends on settings only root can read. To include them:
+
+```sh
+sudo "$(which athena)" collect   # reads, saves one file only you can read, and exits
+athena overview                  # now includes it
+athena collect --forget          # deletes it
+```
+
+`collect` runs a fixed list of read-only commands. It never keeps password hashes (only the names of accounts with an empty password), never reads private keys, and changes nothing. After 30 days what it saved is ignored. `athena collect --print` shows what it gathered without saving. Everything else in Athena refuses to run as root.
 
 ## System
 
@@ -124,7 +143,7 @@ Only the folder you give is scanned, without its subfolders, unless you turn on 
 
 **Safety.** Athena never runs challenge files. Its own checks only read them, and archives are read in memory, never extracted to disk. Those checks also run in the sandbox, since a crafted file could exploit a bug in something like an image decoder. They can see only the file or folder you're scanning (for a single file, the folder it's in), with no network and no home folder. Tools like `binwalk` run only in a sandbox too (see [Recipes](#recipes)). Without bubblewrap, Athena's own checks still run, with your normal access, and a warning says so. If you run a suggested command yourself, check it first, and run challenge binaries only in a VM.
 
-**Root.** Athena won't run as root, because it reads files from strangers, and nothing it does needs root. Only help and `athena explain` still work under `sudo`. If you're sure, for example inside a container, start with `athena --allow-root`. Anything that reads files, like CTF, Steg or the TUI, then also needs bubblewrap.
+**Root.** Athena won't run as root, because it reads files from strangers. Only help, `athena explain` and `athena collect` work under `sudo`. If you're sure, for example inside a container, start with `athena --allow-root`. Anything that reads files, like CTF, Steg or the TUI, then also needs bubblewrap.
 
 ## Recipes
 

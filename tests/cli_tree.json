@@ -21,6 +21,10 @@
  "assist uninstall": [
   "shell"
  ],
+ "collect": [
+  "--forget",
+  "--print"
+ ],
  "ctf": [],
  "ctf analyze": [
   "--details",
@@ -122,6 +126,75 @@
   "--json",
   "--no-sherlock",
   "name"
+ ],
+ "overview": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--save-snapshot",
+  "--stable"
+ ],
+ "overview accounts": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
+ "overview bluetooth": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
+ "overview health": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
+ "overview network": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
+ "overview ports": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
+ "overview recovery": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
+ "overview security": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
+ "overview ssh": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
+ ],
+ "overview trust": [],
+ "overview trust add": [
+  "name"
+ ],
+ "overview trust list": [],
+ "overview trust remove": [
+  "name"
+ ],
+ "overview updates": [
+  "--details",
+  "--from-snapshot",
+  "--json",
+  "--stable"
  ],
  "parts": [
   "--json"

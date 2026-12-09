@@ -6,6 +6,7 @@ time and output limits. A check can never run a command built from text it read 
 """
 
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -19,6 +20,44 @@ ALLOWED: frozenset[tuple[str, ...]] = frozenset(
         ("systemd-analyze", "time", "--no-pager"),
         ("systemd-analyze", "blame", "--no-pager", "--json=short"),
         ("systemd-analyze", "critical-chain", "--no-pager"),
+        ("systemctl", "is-active", "sshd"),
+        ("systemctl", "is-enabled", "sshd"),
+        ("systemctl", "is-active", "bluetooth"),
+        ("systemctl", "--failed", "--output=json", "--no-pager"),
+        ("systemctl", "--user", "--failed", "--output=json", "--no-pager"),
+        ("ss", "-H", "-tuln"),
+        ("firewall-cmd", "--state"),
+        ("firewall-cmd", "--list-services"),
+        ("ufw", "status"),
+        ("getent", "passwd"),
+        ("getent", "group"),
+        ("sudo", "-n", "-l"),
+        ("who",),
+        ("nmcli", "-t", "-f", "NAME,TYPE,DEVICE,STATE", "connection", "show", "--active"),
+        ("nmcli", "-t", "-f", "IN-USE,SECURITY", "device", "wifi", "list", "--rescan", "no"),
+        ("ip", "-j", "route", "show", "default"),
+        ("resolvectl", "dns"),
+        (
+            "busctl",
+            "--json=short",
+            "call",
+            "org.bluez",
+            "/",
+            "org.freedesktop.DBus.ObjectManager",
+            "GetManagedObjects",
+        ),
+        ("rfkill", "-J"),
+        ("getenforce",),
+        ("aa-enabled",),
+        ("mokutil", "--sb-state"),
+        ("lsblk", "-J", "-o", "NAME,TYPE,FSTYPE,MOUNTPOINTS"),
+        ("df", "--output=target,pcent", "-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs"),
+        ("timedatectl", "show", "-p", "NTPSynchronized"),
+        ("uname", "-r"),
+        ("rpm", "-q", "--last", "kernel"),
+        ("powerprofilesctl", "get"),
+        ("ps", "-eo", "rss=,comm=", "--sort=-rss"),
+        ("journalctl", "-k", "-b", "-o", "cat", "--no-pager", "-g", "Out of memory|oom-kill"),
     }
 )
 
@@ -40,9 +79,32 @@ class ProbeResult:
         return not self.failure
 
 
+# Only `athena collect` uses these, when a person runs it with sudo. `sudo -l -U NAME` also appears
+# there, with a checked account name.
+ROOT_ALLOWED: frozenset[tuple[str, ...]] = frozenset(
+    {
+        ("sshd", "-T"),
+        ("ss", "-H", "-tulnp"),
+    }
+)
+_ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}\$?")
+
+
 def run(argv: tuple[str, ...], timeout: int = DEFAULT_TIMEOUT) -> ProbeResult:
     if argv not in ALLOWED:
         raise NotAllowed(" ".join(argv))
+    return _execute(argv, timeout)
+
+
+def run_as_root(argv: tuple[str, ...], timeout: int = DEFAULT_TIMEOUT) -> ProbeResult:
+    """For `athena collect` only: a fixed list, plus the sudo rules of a checked account name."""
+    named = len(argv) == 4 and argv[:3] == ("sudo", "-l", "-U") and _ACCOUNT.fullmatch(argv[3])
+    if argv not in ROOT_ALLOWED and not named:
+        raise NotAllowed(" ".join(argv))
+    return _execute(argv, timeout)
+
+
+def _execute(argv: tuple[str, ...], timeout: int) -> ProbeResult:
     if shutil.which(argv[0]) is None:
         return ProbeResult(argv, failure="missing_program")
     try:
