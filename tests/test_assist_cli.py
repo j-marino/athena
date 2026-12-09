@@ -85,3 +85,40 @@ def test_flag_notes_can_be_left_out(out):
     item = Suggestion("assist", "Extract", COPY, "binwalk -e a.png", "Why.")
     assist_cli._print(Command("1", 0, "/tmp", "binwalk a.png"), [item], True, None)
     assert "extract the file types" not in out.getvalue()
+
+
+def test_a_parts_ideas_can_be_turned_off_from_the_command_line():
+    from typer.testing import CliRunner
+
+    from athena.cli import build_app
+    from athena.core import cli_assist
+    from athena.core.registry import discover
+
+    app, runner = build_app(discover()), CliRunner()
+    listed = runner.invoke(app, ["assist", "ideas"]).stdout
+    assert "ctf: off" in listed and "linux: on" in listed and "ctf-hint: on" in listed
+    assert "ctf ideas are on" in runner.invoke(app, ["assist", "ideas", "ctf", "on"]).stdout
+    assert "ctf: on" in runner.invoke(app, ["assist", "ideas"]).stdout
+    assert "ctf ideas are off" in runner.invoke(app, ["assist", "ideas", "ctf", "off"]).stdout
+    assert cli_assist.ideas_off() == {"ctf"}
+    assert "ctf: off" in runner.invoke(app, ["assist", "ideas"]).stdout
+    assert runner.invoke(app, ["assist", "ideas", "ctf", "maybe"]).exit_code == 1
+    assert runner.invoke(app, ["assist", "ideas", "nopart", "off"]).exit_code == 1
+    runner.invoke(app, ["assist", "ideas", "ctf", "on"])
+    assert cli_assist.ideas_off() == set()
+
+
+def test_e_and_a_number_explains_every_flag_with_its_source(out, monkeypatch):
+    from athena.domains.shell import command_help, commands
+
+    manual = "OPTIONS\n       -Z     Zap the frobs.\n"
+    monkeypatch.setattr(commands.explain, "__defaults__", (lambda name: manual,))
+    item = Suggestion("assist", "Look", COPY, "tar -x -Z -q a.tar", "Why.")
+    assist_cli._choose("e1", [item])
+    text = out.getvalue()
+    assert "tar -x  extract the contents   (from Athena's notes)" in text
+    assert "tar -Z  zap the frobs   (from its manual page)" in text
+    assert "tar -q  Athena doesn't know this one. Try: man tar" in text
+    assert command_help.explain_all("ls") == []
+    assist_cli._choose("e1", [Suggestion("assist", "x", COPY, "ls", "Why.")])
+    assert "no flags to explain" in out.getvalue()

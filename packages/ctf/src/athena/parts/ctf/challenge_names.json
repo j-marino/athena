@@ -1,0 +1,10 @@
+{
+"_about": "Names that make a folder look like a CTF challenge, so the assistant can mention that CTF ideas are off. Only names are read, never what's in the files. 'words' match one word of a name, split at anything that isn't a letter or digit, so 'pwn-100' matches pwn. 'whole_names' must be the whole name, because they're short words that turn up inside ordinary names: 'rev' mustn't match 'prev' or 'rev-parse'. 'extensions' match the end of a file name. A file whose name is 'flag', or 'flag' followed by digits, '_', '-' or '.', always counts. Known flag prefixes like picoctf and htb come from flags.py.",
+"words": [
+ "ctf", "ctfs", "challenge", "challenges", "chall", "challs", "chal", "pwn", "pwnable",
+ "crypto", "forensics", "stego", "steg", "steganography", "writeup", "writeups",
+ "reversing", "jeopardy", "ctftime", "pcap"
+],
+"whole_names": ["rev"],
+"extensions": [".pcap", ".pcapng", ".elf"]
+}

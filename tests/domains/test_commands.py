@@ -1,3 +1,4 @@
+import functools
 import json
 import shutil
 
@@ -113,28 +114,198 @@ def test_substitutions_give_no_explanation_rather_than_a_wrong_one():
     assert commands.explain("rm $(cat list) -rf", fake_manual) == []
 
 
-REAL = [
-    ("tar", "--extract", "extract"),
-    ("grep", "--invert-match", "select"),
-    ("ls", "--all", "ignore"),
-    ("cp", "--archive", "same"),
-    ("curl", "--location", ""),
-    ("rm", "--force", "ignore"),
-    ("ssh", "-v", "verbose"),
-    ("rsync", "--archive", "equivalent"),
-    ("sed", "--in-place", "edit"),
-    ("journalctl", "--follow", ""),
-]
+# Each flag, and a word its real meaning must contain. Checked by hand against the manuals on
+# Fedora 45 (coreutils 9, GNU grep, tar and sed, curl 8, wget2, OpenSSH, util-linux, git 2).
+# When the parser gives a meaning, it must have the word, or the test fails: it's wrong. When it
+# gives none, it passes, since saying nothing is always allowed.
+REAL = {
+    "tar": {
+        "-x": "extract",
+        "--extract": "extract",
+        "-t": "list",
+        "--list": "list",
+        "-c": "create",
+        "--create": "create",
+        "-v": "verbos",
+        "--verbose": "verbos",
+        "-z": "gzip",
+        "--gzip": "gzip",
+        "-f": "archive",
+        "--file": "archive",
+        "-C": "change to",
+        "-j": "bzip2",
+    },
+    "grep": {
+        "-i": "case",
+        "--ignore-case": "case",
+        "-v": "invert",
+        "--invert-match": "select",
+        "-r": "recursive",
+        "-n": "line number",
+        "-l": "name",
+        "-c": "count",
+        "-E": "extended",
+        "-w": "whole words",
+        "-o": "only",
+        "-A": "after",
+    },
+    "ls": {
+        "-a": "starting with .",
+        "--all": "starting with .",
+        "-l": "long",
+        "-h": "sizes",
+        "-R": "recursive",
+        "-t": "time",
+        "-S": "size",
+        "-r": "reverse",
+        "-d": "directories themselves",
+    },
+    "cp": {
+        "-r": "recursive",
+        "-a": "preserve",
+        "--archive": "preserve",
+        "-i": "prompt",
+        "-v": "explain",
+        "-p": "preserve",
+        "-u": "update",
+    },
+    "mv": {"-i": "prompt", "-f": "do not prompt", "-n": "do not overwrite", "-v": "explain"},
+    "rm": {
+        "-r": "recursive",
+        "-f": "ignore",
+        "--force": "ignore",
+        "-i": "prompt",
+        "-v": "explain",
+        "-d": "empty",
+    },
+    "mkdir": {"-p": "parent", "-v": "message", "-m": "mode"},
+    "chmod": {"-R": "recursive", "-v": "diagnostic"},
+    "chown": {"-R": "recursive", "-h": "symbolic"},
+    "curl": {
+        "-o": "file",
+        "-O": "remote file",
+        "-L": "moved",
+        "--location": "moved",
+        "-s": "silent",
+        "-I": "headers",
+        "-i": "headers",
+        "-k": "secure",
+        "-X": "method",
+        "-H": "header",
+        "-d": "data",
+        "-f": "fail",
+        "-u": "username",
+    },
+    "wget": {"-O": "document", "-q": "output", "-c": "continue", "-r": "recursive"},
+    "ssh": {
+        "-p": "port",
+        "-i": "identity",
+        "-v": "verbose",
+        "-L": "local",
+        "-N": "remote command",
+        "-X": "x11",
+        "-J": "jump",
+        "-T": "pseudo-terminal",
+    },
+    "scp": {"-r": "recursive", "-P": "port", "-i": "identity"},
+    "rsync": {
+        "-a": "archive",
+        "--archive": "equivalent",
+        "-v": "verbos",
+        "-z": "compress",
+        "-n": "trial run",
+        "--delete": "delete",
+        "-P": "partial",
+    },
+    "sed": {"-i": "in place", "--in-place": "edit", "-n": "suppress", "-E": "extended"},
+    "journalctl": {
+        "-b": "boot",
+        "-u": "unit",
+        "-f": "new entries",
+        "--follow": "new entries",
+        "-e": "end",
+        "-x": "explanation",
+        "-k": "kernel",
+        "-p": "priority",
+    },
+    "systemctl": {"--user": "user", "--now": "started", "--failed": "failed", "-a": "all"},
+    "du": {"-h": "human", "-s": "total", "-a": "all files"},
+    "df": {"-h": "sizes", "-T": "type"},
+    "head": {"-n": "lines", "-c": "bytes"},
+    "tail": {"-n": "lines", "-f": "grows"},
+    "sort": {"-n": "numerical", "-r": "reverse", "-u": "first", "-h": "human", "-k": "key"},
+    "uniq": {"-c": "occurrences", "-d": "duplicate", "-u": "unique"},
+    "wc": {"-l": "newline", "-w": "word", "-c": "byte"},
+    "diff": {"-u": "unified", "-r": "recursive", "-q": "differ"},
+    "file": {"-b": "brief", "-i": "mime", "-L": "symlink"},
+    "xxd": {"-r": "reverse", "-p": "hex", "-l": "octets"},
+    "strings": {"-n": "characters", "-a": "whole"},
+    "base64": {"-d": "decode", "-w": "wrap"},
+    "unzip": {"-l": "list", "-d": "directory", "-o": "overwrite"},
+    "gzip": {"-d": "decompress", "-k": "keep"},
+    "ln": {"-s": "symbolic", "-f": "remove"},
+    "cat": {"-n": "number", "-A": "-vet"},
+    "touch": {"-t": "time", "-a": "access"},
+    "date": {"-u": "utc", "-d": "string"},
+    "uname": {"-a": "all", "-r": "release"},
+    "free": {"-h": "human"},
+    "lsblk": {"-f": "filesystems"},
+    "ps": {"-e": "all processes", "-f": "full"},
+    "git-log": {
+        "--oneline": "oneline",
+        "--stat": "diffstat",
+        "--graph": "graph",
+        "--all": "refs",
+        "-p": "patch",
+    },
+    "git-commit": {"-m": "message", "-a": "stage", "--amend": "tip"},
+    "git-push": {"-u": "upstream", "--force-with-lease": "force"},
+    "git-clone": {"--depth": "shallow"},
+    "nmap": {"-sV": "version", "-p": "port"},
+    "less": {"-N": "line number"},
+    "find": {"-name": "name", "-type": "type"},
+}
+REAL_PAIRS = [(p, flag, word) for p, flags in REAL.items() for flag, word in flags.items()]
 
 
-@pytest.mark.parametrize("program, flag, word", REAL)
+@functools.cache
+def _parsed(page: str) -> dict[str, str]:
+    return commands.parse_manual(probe.read_manual(page))
+
+
+def test_the_hand_checked_table_is_big_enough():
+    assert len(REAL_PAIRS) >= 60
+
+
+@pytest.mark.parametrize("program, flag, word", REAL_PAIRS)
 def test_real_manuals_give_the_right_meaning_or_none(program, flag, word):
     """Hand-checked. A wrong meaning fails, and no meaning passes."""
-    if shutil.which("man") is None or shutil.which(program) is None:
+    binary = program.split("-", 1)[0]
+    if shutil.which("man") is None or shutil.which(binary) is None:
         pytest.skip("needs the program and its manual")
-    found = commands.parse_manual(probe.read_manual(program))
-    if flag in found and word:
-        assert word in found[flag].casefold(), found[flag]
+    found = _parsed(program)
+    if flag in found:
+        assert word.casefold() in found[flag].casefold(), found[flag]
+
+
+def test_a_meaning_that_does_not_tell_two_flags_apart_is_not_used():
+    """Found on grep's manual, where -c and -l both began 'Suppress normal output'."""
+    text = """\
+       -c, --count
+              Suppress normal output; instead print a count of matching lines.
+
+       -l, --files-with-matches
+              Suppress normal output; instead print the name of each file.
+
+       -a, --all
+              do not ignore entries starting with .
+
+       -I     (HTTP FTP FILE) Fetch the headers only!
+"""
+    found = commands.parse_manual(text)
+    assert "-c" not in found and "-l" not in found and "--count" not in found
+    assert "-a" not in found, "It stops mid-sentence once the full stop goes."
+    assert found["-I"] == "fetch the headers only!"
 
 
 def test_git_log_stat_has_its_own_meaning():
@@ -218,3 +389,28 @@ def test_nothing_in_this_module_runs_the_command():
     source = commands.__file__
     text = open(source).read()
     assert "subprocess" not in text and "os.system" not in text
+
+
+def test_manuals_are_cached_until_the_program_changes(tmp_path, monkeypatch):
+    program = tmp_path / "bin" / "frob"
+    program.parent.mkdir()
+    program.write_text("")
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", str(program.parent))
+    reads = []
+
+    def read(name):
+        reads.append(name)
+        return "NAME\n       frob - frobs\n\nOPTIONS\n       -z     Zap the frobs.\n"
+
+    monkeypatch.setattr(commands.probe, "read_manual", read)
+    for _ in range(2):
+        [stage] = commands.explain("frob -z")
+        assert stage.flags[0].meaning == "zap the frobs" and stage.summary == "frobs"
+    assert reads == ["frob"], "The second time came from the cache."
+    program.write_text("a newer version")
+    commands.explain("frob -z")
+    assert reads == ["frob", "frob"]
+    cache = next(commands._cache_dir().glob("frob-*.json"))
+    cache.write_text("{not json")
+    assert commands.explain("frob -z")[0].flags[0].meaning == "zap the frobs"

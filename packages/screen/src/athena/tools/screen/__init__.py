@@ -17,7 +17,7 @@ def _pane():
 
 TOOL = Tool(
     name="screen",
-    title="Screen",
+    title="Screen text & QR",
     description="Capture the screen or a region, then read QR codes and text.",
     cli=_cli,
     pane=_pane,

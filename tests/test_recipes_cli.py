@@ -1,3 +1,5 @@
+import json
+
 from typer.testing import CliRunner
 
 from athena.cli import build_app
@@ -34,3 +36,15 @@ def test_ctf_analyze_only_goes_into_subfolders_with_recursive(tmp_path):
     (tmp_path / "inner" / "a.txt").write_text("flag{deep_down}")
     assert "flag{deep_down}" not in run("ctf", "analyze", str(tmp_path)).output
     assert "flag{deep_down}" in run("ctf", "analyze", str(tmp_path), "--recursive").output
+
+
+def test_show_explains_the_flags_it_knows():
+    folder = recipes.user_dir() / "notes"
+    folder.mkdir(parents=True)
+    (folder / "look.sh").write_text("# athena: title = Look\nstrings {file} | grep -v x\n")
+    result = run("recipes", "show", "notes", "look")
+    assert "What the flags mean:" in result.output
+    assert "grep -v show lines that don't match" in result.output
+    data = json.loads(run("recipes", "show", "notes", "look", "--json").output)
+    note = {"program": "grep", "flag": "-v", "meaning": "show lines that don't match"}
+    assert note in data["data"]["explain"]

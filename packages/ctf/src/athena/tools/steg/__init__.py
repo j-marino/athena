@@ -23,7 +23,7 @@ def _suggest(text):
 
 TOOL = Tool(
     name="steg",
-    title="Steg",
+    title="Hidden data (steg)",
     description="Look for hidden data in images, audio and video.",
     cli=_cli,
     pane=_pane,

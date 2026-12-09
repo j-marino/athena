@@ -16,6 +16,10 @@
  "assist hook": [
   "shell"
  ],
+ "assist ideas": [
+  "part",
+  "state"
+ ],
  "assist install": [
   "--yes",
   "-y",

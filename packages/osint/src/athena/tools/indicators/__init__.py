@@ -27,7 +27,7 @@ def _suggest(text):
 
 TOOL = Tool(
     name="indicators",
-    title="Links & IPs",
+    title="Links, IPs & CVEs",
     description="Find links, IPs, domains and CVE numbers in text, and clean them up.",
     cli=_cli,
     pane=_pane,

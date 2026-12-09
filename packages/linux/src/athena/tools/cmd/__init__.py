@@ -11,7 +11,7 @@ def _cli():
 
 TOOL = Tool(
     name="cmd",
-    title="Commands",
+    title="Explain a command",
     description="Explain a command and warn about risky ones, without running it.",
     cli=_cli,
 )

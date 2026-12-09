@@ -23,7 +23,7 @@ def _suggest(text):
 
 TOOL = Tool(
     name="web",
-    title="Web",
+    title="Web challenges",
     description="Look at web challenges for hidden clues and unlinked pages, in scope only.",
     cli=_cli,
     pane=_pane,

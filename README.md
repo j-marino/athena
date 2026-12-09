@@ -108,23 +108,25 @@ Flags ────────────────────────�
 
 ## Tools
 
-| Tool | What it does | Command line |
+The sidebar names each page by what it does, and the commands keep their short names.
+
+| Page | What it does | Command line |
 |---|---|---|
-| **CTF** | Reads challenge files for flags and clues, and says how it found them | `athena ctf analyze PATH` |
-| **Steg** | Looks for hidden data in images, audio and video | `athena steg analyze PATH` |
-| **Decode** | Decodes base64, hex, base32 and more, through every layer, and identifies hashes | `athena decode auto TEXT` |
-| **Web** | Finds clues and unlinked pages on websites you're allowed to test | `athena web inspect URL` |
+| **Analyze challenge** | Reads challenge files for flags and clues, and says how it found them | `athena ctf analyze PATH` |
+| **Hidden data (steg)** | Looks for hidden data in images, audio and video | `athena steg analyze PATH` |
+| **Decode text** | Decodes base64, hex, base32 and more, through every layer, and identifies hashes | `athena decode auto TEXT` |
+| **Web challenges** | Finds clues and unlinked pages on websites you're allowed to test | `athena web inspect URL` |
 | **Wordlists** | Downloads and chooses wordlists for passwords, web paths and fuzzing | `athena wordlists get rockyou` |
-| **Links & IPs** | Finds links, IPs, domains and CVE numbers in text, and cleans them up | `athena indicators scan TEXT` |
-| **OSINT** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
-| **Screen** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
-| **Games** | Teaches git, Linux, SQL, networking and more by fixing real problems with the real programs, in a sandbox | `athena games play git` |
-| **Systems** | Teaches Rust in the order of the book, by writing real code, with pictures of memory | `athena systems play rust` |
-| **Ask** | Plain-English questions, matched to written answers, without AI | `athena ask "is this wifi safe"` |
-| **Packages** | Security updates, leftovers and broken packages. It changes nothing | `athena packages` |
-| **Tips** | Where your own commands could be shorter. Off until you turn it on | `athena tips` |
-| **Overview** | Your machine on one screen: who can get in, and what to improve. It only reads | `athena overview` |
-| **System** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
+| **Links, IPs & CVEs** | Finds links, IPs, domains and CVE numbers in text, and cleans them up | `athena indicators scan TEXT` |
+| **Username search** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
+| **Screen text & QR** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
+| **Practice games** | Teaches git, Linux, SQL, networking and more by fixing real problems with the real programs, in a sandbox | `athena games play git` |
+| **Rust practice** | Teaches Rust in the order of the book, by writing real code, with pictures of memory | `athena systems play rust` |
+| **Ask a question** | Plain-English questions, matched to written answers, without AI | `athena ask "is this wifi safe"` |
+| **Package health** | Security updates, leftovers and broken packages. It changes nothing | `athena packages` |
+| **Shell tips** | Where your own commands could be shorter. Off until you turn it on | `athena tips` |
+| **Machine overview** | Your machine on one screen: who can get in, and what to improve. It only reads | `athena overview` |
+| **Boot time** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
 
 ## Systems
 
@@ -267,7 +269,9 @@ It's meant to say very little. It only covers what you really repeat, stops once
 
 **What it keeps.** While it's on, your shell writes each command to a private file in memory. Commands that look like they hold a secret, or start with a space, aren't written. When a terminal closes, Athena keeps only shapes and counts by week, like `tar -x -f <arg>`, then deletes the commands. Your arguments are never kept, and neither is what your aliases do. A terminal left open for days keeps its commands in memory that long, and on a machine with swap on disk, they could reach the disk. It never reads your shell history or any output.
 
-`athena tips data` shows everything it has kept, `athena tips forget` deletes some or all of it, `athena tips ignore ssh` never records a program, and `athena tips off --purge` stops it and deletes everything. It needs the shell hook, so run `athena assist install` after turning it on.
+**It checks a name means the program.** When a terminal closes, Athena also reads its aliases and the names of its functions, in memory, then deletes them. A tip is never about a name that means something else in your shell, like a `grep` that's really another tool. A tip about a shorter spelling also checks that the program on your PATH is the one its manual describes, by reading the program's file. It never runs it. Athena keeps only the names of installed programs that were aliases or functions lately, and never what an alias or function does.
+
+`athena tips data` shows everything it has kept, `athena tips forget` deletes some or all of it, `athena tips ignore ssh` never records a program, `athena tips pause 2h` records nothing for a while, and `athena tips off --purge` stops it and deletes everything. `athena tips wrong ID` mutes a tip that was wrong and keeps it, on your machine only, so you can report it. `athena tips level fluent` skips basic tips, and `athena tips --alternatives` names different tools for jobs you do often, saying how they differ. It needs the shell hook, so run `athena assist install` after turning it on, or after updating Athena.
 
 ## System
 
@@ -439,11 +443,15 @@ Then, while the assistant is on in the TUI, each command you run in any terminal
 
 To use it without the TUI, run `athena assist` in a spare terminal or split pane, and it prints ideas as you work in the others. A line of `=` signs and the time mark the start of each command, so it's easy to look back through them. You get at most three new ideas per command, and an idea isn't repeated. Long scripts are shortened to what they run: type `s1` to read the first idea's whole script. Under a command, a dim line says what its flags mean, like `-e extract the file types it knows`. Each flag is only explained once, and flags Athena has no meaning for are left out. To turn this off, use `athena assist --no-flags`, or set `"explain_flags": false` in `~/.config/athena/settings.json`.
 
+The assistant also helps with ordinary commands, not just CTFs. When a command isn't found, it tells you how to find the package on Fedora, Debian, Ubuntu, Arch or openSUSE. It also explains exit codes 126 and 127, files you don't have permission to read, `sudo echo ... > file`, services that won't start, and common `ssh`, `tar` and `git` failures. It only sees the command and its exit code, never the output. So when something is only a possible cause, it says so.
+
+CTF ideas start off, so the assistant doesn't suggest CTF tools for everyday commands like `curl` and `git clone`. Turn them on with `athena assist ideas ctf on`. While they're off, a folder that looks like a challenge (a name like `ctf`, `pwn` or `forensics`, or a file like `flag.txt` or `capture.pcap`) gets one tip saying so, once per folder. Athena only reads the names to decide this, never what's in the files. To stop the tip: `athena assist ideas ctf-hint off`. `athena assist ideas` shows what's on. In `athena assist`, type `e1` to see what every flag in idea 1 means, and where each meaning came from. Meanings read from manual pages are cached in `~/.cache/athena/flag-notes/`, which holds only those meanings, never your commands.
+
 **Running an idea.** Nothing runs until you choose it. Ideas that work on one file, like the scripts built from your recipes, can be run for you: press **Run in sandbox** or `x` in the TUI, or type the idea's number and press Enter in `athena assist`. They run in the same sandbox as recipes: no network, no home folder, and the file is read-only. Files they save are copied to `~/.local/share/athena/artifacts/`, and the run is kept in the CTF history. Without bubblewrap, nothing runs.
 
 Ideas that need more than the sandbox allows stay copy-only: installing a program (`sudo`), connecting to a server (`nc`, `curl`, `nmap`), or using your own files. Read those before you run them yourself.
 
-**What the hook sends, and when.** Only the command you ran, its exit code and its folder, after it finishes. Never what you type before pressing Enter, and never output. If you've turned on [tips](#tips-on-your-commands), it also writes commands to a separate private file in memory, until that terminal closes. Apart from that, it only sends anything while an assistant is running, to a file in your private runtime folder (`$XDG_RUNTIME_DIR`, kept in memory and cleared when you log out), which Athena deletes when the last assistant stops. A command that starts with a space isn't sent, the same as for shell history. Passwords, tokens and keys in commands are hidden before Athena looks at them. `athena assist status` shows whether it's installed and watching, and `athena assist uninstall` removes it.
+**What the hook sends, and when.** Only the command you ran, its exit code and its folder, after it finishes. Never what you type before pressing Enter, and never output. If you've turned on [tips](#tips-on-your-commands), it also writes commands to a separate private file in memory, until that terminal closes. When it closes, the hook also writes that terminal's aliases and function names there, for Athena to read and delete. Apart from that, it only sends anything while an assistant is running, to a file in your private runtime folder (`$XDG_RUNTIME_DIR`, kept in memory and cleared when you log out), which Athena deletes when the last assistant stops. A command that starts with a space isn't sent, the same as for shell history. Passwords, tokens and keys in commands are hidden before Athena looks at them. `athena assist status` shows whether it's installed and watching, and `athena assist uninstall` removes it.
 
 ## Privacy
 

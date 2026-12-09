@@ -23,7 +23,7 @@ def _suggest(text):
 
 TOOL = Tool(
     name="osint",
-    title="OSINT",
+    title="Username search",
     description="Look up usernames and real names, and keep people profiles.",
     cli=_cli,
     pane=_pane,
