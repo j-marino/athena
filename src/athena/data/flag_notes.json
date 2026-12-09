@@ -127,7 +127,7 @@
     "--security": "only updates that fix security problems"
   }},
   "git commit": {"flags": {
-    "--fixup": "mark this commit to be folded into that one by a later rebase",
+    "--fixup": "mark this commit to fold into that one in a later rebase",
     "-S": "sign the commit",
     "-am": "stage tracked changes, and use this message",
     "-m": "use this as the commit message",
