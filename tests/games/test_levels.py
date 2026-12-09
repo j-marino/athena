@@ -51,6 +51,7 @@ def test_text_is_clean_and_helps(level):
     assert level.what_changed and level.bites and level.solutions
 
 
+@pytest.mark.slow
 @needs_sandbox
 @pytest.mark.parametrize("level", LEVELS, ids=IDS)
 def test_the_level_really_works(level, tmp_path):

@@ -8,7 +8,12 @@ import pytest
 
 from athena.core import sandbox
 
-pytestmark = pytest.mark.skipif(not sandbox.available(), reason="needs bubblewrap")
+# These fill the machine's process table, memory and disk on purpose, so they share one test worker
+# and never run alongside each other (see tests/conftest.py).
+pytestmark = [
+    pytest.mark.skipif(not sandbox.available(), reason="needs bubblewrap"),
+    pytest.mark.xdist_group("stress"),
+]
 TASKS_APPLY = sandbox._tasks_limit_is_per_sandbox()
 
 

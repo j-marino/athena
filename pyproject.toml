@@ -50,6 +50,7 @@ dev = [
     "athena-systems",
     "pytest>=8",
     "pytest-asyncio>=0.25",
+    "pytest-xdist>=3.6",
     "qrcode>=8",
     "ruff>=0.9",
 ]
@@ -75,9 +76,18 @@ packages = ["src/athena"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-addopts = "--import-mode=importlib"
+# Workers: tests/conftest.py picks how many, and runs in one process when a single test is named.
+# loadgroup keeps tests marked xdist_group("stress") on one worker, one at a time.
+addopts = "--import-mode=importlib -n auto --dist loadgroup"
 asyncio_default_fixture_loop_scope = "function"
-markers = ["slow: compiles real code for every level. Skip with -m 'not slow' while iterating"]
+markers = [
+    "slow: plays a level for real. Left out unless --full or ATHENA_FULL_TESTS=1",
+]
+filterwarnings = [
+    # A test worker has a thread for talking to the main process, so forking a terminal warns.
+    # The child only formats a string and calls exec, which is safe on the usual (GIL) Python.
+    "ignore:This process .* is multi-threaded, use of forkpty:DeprecationWarning",
+]
 
 [tool.ruff]
 line-length = 100
