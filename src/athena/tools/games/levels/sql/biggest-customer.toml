@@ -1,0 +1,67 @@
+format = 1
+id = "sql/biggest-customer"
+revision = 1
+title = "Join two tables to find the top customer"
+order = 40
+chapter = "joins"
+needs = ["python3"]
+teaches = ["JOIN", "SUM", "ORDER BY"]
+goal = "Say which customer has spent the most in total, with: game answer NAME"
+brief = """
+The owner wants to thank the biggest customer by name. shop.db has two tables. customers has id and name.
+orders has id, customer_id and amount, and customer_id matches an id in customers. Use the name as stored.
+Ask with: python3 -m sqlite3 shop.db "SELECT ...", or sqlite3 shop.db if you have it. The database is in the folder shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import random, sqlite3, sys
+names = ["Ana Ruiz", "Bram Visser", "Chen Wei", "Dita Novak", "Emeka Obi", "Farah Khan", "Goran Ilic", "Hana Sato", "Ivo Marek", "Jun Park"]
+random.shuffle(names)
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT)")
+db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER)")
+db.executemany("INSERT INTO customers (id, name) VALUES (?, ?)", list(enumerate(names, 1)))
+orders = []
+# The top spender has few large orders. Someone else has the most orders, and someone else the
+# largest single order, so the wrong questions get a different name.
+orders += [(1, random.randint(800, 1000)) for _ in range(3)]
+orders += [(2, random.randint(5, 20)) for _ in range(30)]
+orders += [(3, 1500)]
+for customer in range(4, 11):
+    orders += [(customer, random.randint(20, 300)) for _ in range(random.randint(1, 5))]
+random.shuffle(orders)
+db.executemany("INSERT INTO orders (customer_id, amount) VALUES (?, ?)", orders)
+db.commit()
+open(sys.argv[1], "w").write(names[0])
+' "$ATHENA_SECRET/answer"
+'''
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "The money is in orders and the names are in customers, so you need both. And the most money isn't always the most orders, or the largest one.",
+  "JOIN customers ON customers.id = orders.customer_id links the rows. GROUP BY customers.id makes one group per customer, and SUM adds up each group's amounts.",
+  "SELECT c.name, SUM(o.amount) AS total FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY total DESC LIMIT 1",
+]
+
+[[solutions]]
+why = "Join, group by customer, add up, and take the top row."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY SUM(o.amount) DESC LIMIT 1" | tr -d "(),'")"''']
+
+[[not_solutions]]
+why = "The most orders isn't the most money."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY COUNT(*) DESC LIMIT 1" | tr -d "(),'")"''']
+
+[[not_solutions]]
+why = "The largest single order isn't the largest total."
+run = ['''game answer "$(python3 -m sqlite3 shop.db "SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id ORDER BY o.amount DESC LIMIT 1" | tr -d "(),'")"''']
+
+[explain]
+what_changed = "Nothing in the database changed. The join paired each order with its customer, and the rest was adding up."
+bites = "Group by the id and not the name. Two customers can share a name, and grouping by name would add their spending together."

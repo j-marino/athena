@@ -1,0 +1,123 @@
+format = 1
+id = "bash/spaces"
+revision = 1
+title = "Cope with spaces in file names"
+order = 10
+chapter = "files"
+needs = ["bash"]
+teaches = ["quoting", "globs"]
+goal = "copy-notes.sh should copy every .txt file from one folder to another, whatever spaces the names contain."
+brief = """
+A colleague's notes folder has names like "march report.txt", and this script falls apart on them.
+Try it: ./copy-notes.sh notes out. The script is in the folder called job.
+Athena tests it with other names and folders, so don't write in these particular ones.
+"""
+
+[setup]
+cwd = "job"
+script = '''
+cd job
+chmod +x copy-notes.sh
+mkdir out
+'''
+
+[[setup.files]]
+path = "job/copy-notes.sh"
+text = '''
+#!/bin/bash
+# Copy every .txt file from one folder to another.
+# Usage: ./copy-notes.sh FROM TO
+src=$1
+dest=$2
+for f in $(ls $src); do
+  case $f in
+    *.txt) cp $src/$f $dest/ ;;
+  esac
+done
+'''
+
+[[setup.files]]
+path = "job/notes/march report.txt"
+text = "Sales were up.\n"
+
+[[setup.files]]
+path = "job/notes/todo.txt"
+text = "Call the bank.\n"
+
+[[setup.files]]
+path = "job/notes/photo.png"
+text = "not a note\n"
+
+[[checks]]
+type = "script"
+script = '''
+mkdir -p "/tmp/team notes" "/tmp/out box" /tmp/elsewhere
+echo one > "/tmp/team notes/q1 report.txt"
+echo two > "/tmp/team notes/two  spaces.txt"
+echo three > "/tmp/team notes/plain.txt"
+echo skip > "/tmp/team notes/skip this.log"
+cd /tmp/elsewhere
+bash /lab/job/copy-notes.sh "/tmp/team notes" "/tmp/out box" || exit 1
+[ "$(cat "/tmp/out box/q1 report.txt")" = one ] || exit 1
+[ "$(cat "/tmp/out box/two  spaces.txt")" = two ] || exit 1
+[ "$(cat "/tmp/out box/plain.txt")" = three ] || exit 1
+[ "$(ls "/tmp/out box" | wc -l)" = 3 ]
+'''
+
+[[feedback]]
+says = "A folder with a space works now, but file names with spaces still break. $(ls) hands the loop plain text, which is split into words before your quotes can help."
+when = { type = "script", script = '''
+mkdir -p "/tmp/a folder" /tmp/to
+echo x > "/tmp/a folder/plain.txt"
+bash /lab/job/copy-notes.sh "/tmp/a folder" /tmp/to || exit 1
+[ -f /tmp/to/plain.txt ]
+''' }
+
+[hints]
+steps = [
+  "The shell splits unquoted text at spaces. $(ls) gives one long piece of text, so a name with a space becomes two words before the loop starts.",
+  "Let the shell list the files itself with a pattern like \"$src\"/*.txt. Each match stays one word. Then put double quotes around every variable you use.",
+  "for f in \"$src\"/*.txt; do cp \"$f\" \"$dest\"/; done",
+]
+
+[[solutions]]
+why = "A pattern gives whole names, one at a time, and quotes keep them whole."
+run = ['''
+cat > copy-notes.sh <<'EOF'
+#!/bin/bash
+src=$1
+dest=$2
+for f in "$src"/*.txt; do
+  cp "$f" "$dest"/
+done
+EOF
+''']
+
+[[solutions]]
+why = "find hands each name straight to cp, so the shell never gets to split it."
+run = ['''
+cat > copy-notes.sh <<'EOF'
+#!/bin/bash
+find "$1" -maxdepth 1 -type f -name '*.txt' -exec cp -t "$2" {} +
+EOF
+''']
+
+[[not_solutions]]
+why = "Quoting the variables is right, but $(ls) has already split the names."
+run = ['''
+cat > copy-notes.sh <<'EOF'
+#!/bin/bash
+src=$1
+dest=$2
+for f in $(ls "$src"); do
+  case "$f" in
+    *.txt) cp "$src/$f" "$dest/" ;;
+  esac
+done
+EOF
+''']
+expect_says = "file names with spaces still break"
+
+[explain]
+what_changed = "The script gets whole file names from a pattern, and every variable is quoted, so a space is just another character."
+bites = "If nothing matches, the pattern stays as the literal text *.txt, and cp complains about it. Run shopt -s nullglob first if an empty folder is normal."

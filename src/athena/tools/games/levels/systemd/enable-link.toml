@@ -1,0 +1,123 @@
+format = 1
+id = "systemd/enable-link"
+revision = 1
+title = "Enable a unit, and see that it's a link"
+order = 40
+chapter = "units"
+needs = ["systemd-analyze", "systemctl"]
+teaches = ["systemctl enable", "systemctl disable", "--root", ".wants folders"]
+goal = "Inside the folder called root, new-backup.service is enabled and old-backup.service is disabled, with both unit files kept."
+brief = """
+The folder called root stands in for a server's disk, so use systemctl --root=root. Backups are moving
+to a new service, and only that one should start at the next boot. Nothing starts here. systemctl will
+warn that multi-user.target doesn't exist. That's only because root is nearly empty. Look at what changed.
+"""
+
+[setup]
+script = """
+mkdir -p root/etc/systemd/system/multi-user.target.wants
+ln -s /etc/systemd/system/old-backup.service root/etc/systemd/system/multi-user.target.wants/old-backup.service
+"""
+
+[[setup.files]]
+path = "root/etc/systemd/system/old-backup.service"
+text = """
+[Unit]
+Description=Old backup job
+
+[Service]
+ExecStart=/usr/bin/true
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+[[setup.files]]
+path = "root/etc/systemd/system/new-backup.service"
+text = """
+[Unit]
+Description=New backup job
+
+[Service]
+ExecStart=/usr/bin/true
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+[[checks]]
+type = "cmd"
+argv = ["systemctl", "--root=/lab/root", "is-enabled", "new-backup.service"]
+output = "enabled"
+
+[[checks]]
+type = "cmd"
+argv = ["systemctl", "--root=/lab/root", "is-enabled", "old-backup.service"]
+exit = 1
+output = "disabled"
+
+[[feedback]]
+says = "old-backup.service's unit file is gone. Disabling keeps the file and removes only the link, so the job can come back later if you need it."
+[feedback.when]
+type = "file.absent"
+path = "root/etc/systemd/system/old-backup.service"
+
+[[feedback]]
+says = "new-backup.service is enabled, but old-backup.service is too. Both would start at the next boot, and two backups would run at once."
+[feedback.when]
+type = "cmd"
+argv = ["systemctl", "--root=/lab/root", "is-enabled", "new-backup.service"]
+output = "enabled"
+
+[[feedback]]
+says = "old-backup.service is disabled now, so no backup would start at the next boot. The new one isn't enabled yet."
+[feedback.when]
+type = "cmd"
+argv = ["systemctl", "--root=/lab/root", "is-enabled", "old-backup.service"]
+exit = 1
+output = "disabled"
+
+[hints]
+steps = [
+  "Enabling means: at boot, this target wants this unit. Look in root/etc/systemd/system/multi-user.target.wants to see how that is recorded.",
+  "systemctl has enable, disable and is-enabled. With --root=root they work on the folder rather than the running system.",
+  "systemctl --root=root disable old-backup.service, then systemctl --root=root enable new-backup.service. See the result with ls -l root/etc/systemd/system/multi-user.target.wants.",
+]
+
+[[solutions]]
+why = "Let systemctl read each unit's [Install] section and change the links."
+run = [
+  "systemctl --root=root disable old-backup.service",
+  "systemctl --root=root enable new-backup.service",
+  "systemctl --root=root is-enabled new-backup.service",
+]
+
+[[solutions]]
+why = "Make the same links by hand, to prove that's all enabling is."
+run = [
+  "cd root/etc/systemd/system/multi-user.target.wants",
+  "rm old-backup.service",
+  "ln -s /etc/systemd/system/new-backup.service new-backup.service",
+]
+
+[[not_solutions]]
+why = "Enabling the new one leaves the old one enabled too."
+run = ["systemctl --root=root enable new-backup.service"]
+expect_says = "old-backup.service is too"
+
+[[not_solutions]]
+why = "Disabling the old one leaves nothing to run at boot."
+run = ["systemctl --root=root disable old-backup.service"]
+expect_says = "isn't enabled yet"
+
+[[not_solutions]]
+why = "Deleting the unit file loses the job and leaves its link pointing nowhere."
+run = [
+  "systemctl --root=root enable new-backup.service",
+  "rm root/etc/systemd/system/old-backup.service",
+]
+expect_says = "unit file is gone"
+
+[explain]
+what_changed = "One symbolic link was removed and another was made in multi-user.target.wants. That is all enabling did: it decides what starts at boot, and nothing was started or stopped."
+bites = "On a real machine, enable doesn't start a service and disable doesn't stop one, so the old job keeps running until you stop it. Adding --now does both at once. Hand-made links work, but systemctl reads [Install] for you and gets them right."

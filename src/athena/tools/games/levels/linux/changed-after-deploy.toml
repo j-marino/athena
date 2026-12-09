@@ -1,0 +1,57 @@
+format = 1
+id = "linux/changed-after-deploy"
+revision = 1
+title = "Count the files changed after a deploy"
+order = 60
+chapter = "finding"
+needs = ["find", "wc"]
+teaches = ["find -newer", "find -mtime", "find -type"]
+goal = "Say how many files, not folders, under site changed after the deploy, with game answer NUMBER."
+brief = """
+The website was fine after the last deploy, five days ago, and it's broken now. Someone must have made
+changes by hand. deploy.stamp is an empty file that has the time the deploy finished. Before you read
+through anything, find out how many files under site were changed since then.
+"""
+
+[setup]
+script = '''
+mkdir -p site/pages/blog site/css site/img/icons site/conf
+for name in pages/home pages/about pages/contact pages/blog/one pages/blog/two pages/blog/three \
+  css/main css/print img/logo img/icons/menu img/icons/close conf/nginx conf/cache conf/users \
+  conf/rewrite pages/terms pages/privacy img/banner; do
+  echo "$name" > "site/$name.txt"
+  touch -d "$((10 + RANDOM % 300)) days ago" "site/$name.txt"
+done
+touch -d '5 days ago' deploy.stamp
+count=$((3 + RANDOM % 6))
+for file in $(find site -type f | shuf -n "$count"); do
+  touch -d "$((1 + RANDOM % 40)) hours ago" "$file"
+done
+echo "$count" > "$ATHENA_SECRET/answer"
+'''
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "Every file records when its contents last changed, called its modification time. ls -l shows it, and find can test it across all the folders at once.",
+  "find has -newer FILE, for changed more recently than that file. -mtime -5 means changed less than 5 days ago. Folders have times too, so ask for files only.",
+  "find site -type f -newer deploy.stamp lists them. Add | wc -l to count them. Then: game answer followed by the number.",
+]
+
+[[solutions]]
+why = "Compare with the stamp file. This stays correct however long ago the deploy was."
+run = ["find site -type f -newer deploy.stamp", "game answer \"$(find site -type f -newer deploy.stamp | wc -l)\""]
+
+[[solutions]]
+why = "Ask for files changed in the last 5 days."
+run = ["find site -type f -mtime -5", "game answer \"$(find site -type f -mtime -5 | wc -l)\""]
+
+[[not_solutions]]
+why = "Without -type f this counts folders as well. Adding a file changes a folder's time."
+run = ["game answer \"$(find site -newer deploy.stamp | wc -l)\""]
+
+[explain]
+what_changed = "Nothing changed. You now know how many files to look at, and find can list them again whenever you need it."
+bites = "Modification times can be set to anything, as this level's setup did with touch -d. They're a useful clue, but not proof of when something really happened."

@@ -1,0 +1,137 @@
+format = 1
+id = "git/rebase-on-main"
+revision = 1
+title = "Move your branch onto the latest main"
+order = 200
+chapter = "history"
+needs = ["git"]
+teaches = ["rebase"]
+goal = "feature/search should sit on top of the latest main, in a straight line with no merge commit. main stays as it is."
+brief = """
+You started feature/search a while ago, and main has moved on since. Your team likes a straight
+history, so a merge commit isn't wanted here. Your branch hasn't been shared. You're on feature/search,
+in the folder called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+echo 'The Corner Shop' > name.txt
+git add name.txt
+git commit -qm 'Add shop name'
+git switch -qc feature/search
+echo 'search box' > search.txt
+git add search.txt
+git commit -qm 'Add search box'
+echo 'search results' >> search.txt
+git commit -qam 'Show search results'
+git switch -q main
+echo '9 to 5' > hours.txt
+git add hours.txt
+git commit -qm 'Add opening hours'
+echo 'Call 555-0142' > contact.txt
+git add contact.txt
+git commit -qm 'Add contact details'
+git switch -q feature/search
+"""
+
+[[checks]]
+type = "git.is_ancestor"
+repo = "shop"
+ancestor = "refs/heads/main"
+of = "refs/heads/feature/search"
+
+[[checks]]
+type = "git.merge_count"
+repo = "shop"
+ref = "refs/heads/feature/search"
+count = 0
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/feature/search"
+count = 5
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "feature/search"
+subject = "Show search results"
+
+[[checks]]
+type = "git.in_history"
+repo = "shop"
+ref = "refs/heads/feature/search"
+subject = "Add search box"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/feature/search"
+path = "search.txt"
+contains = "search results"
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Add contact details"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/main"
+count = 3
+
+[[checks]]
+type = "git.clean"
+repo = "shop"
+
+[[feedback]]
+when = { type = "not", check = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Add contact details" } }
+says = "main has moved, and it should stay put. Check which branch you ran that on. git reflog main shows where it was."
+
+[[feedback]]
+when = { type = "git.merge_count", repo = "shop", ref = "refs/heads/feature/search", count = 1 }
+says = "That made a merge commit. Everything's there, but the history isn't a straight line. git reset --hard HEAD~1 undoes the merge."
+
+[[feedback]]
+when = { type = "not", check = { type = "git.in_history", repo = "shop", ref = "refs/heads/feature/search", subject = "Add search box" } }
+says = "Your search commits aren't on feature/search now. git reflog shows where the branch was."
+
+[hints]
+steps = [
+  "Your branch starts from an old commit. You want it to start from the newest one, as if you'd only begun today.",
+  "git rebase takes your commits and replays them, one at a time, on top of another commit.",
+  "From feature/search: git rebase main",
+]
+
+[[solutions]]
+why = "Replay your two commits on top of main."
+run = ["git rebase main"]
+
+[[solutions]]
+why = "The same by hand: a new branch from main, your two commits copied onto it, then take over the name."
+run = [
+  "git switch -c search-new main",
+  "git cherry-pick feature/search~2..feature/search",
+  "git branch -M search-new feature/search",
+]
+
+[[not_solutions]]
+why = "A merge gets the latest work, but it isn't a straight line."
+run = ["git merge --no-edit main"]
+expect_says = "made a merge commit"
+
+[[not_solutions]]
+why = "This goes the wrong way, and puts your unreviewed work on main."
+run = ["git switch main", "git merge --no-edit feature/search"]
+expect_says = "main has moved"
+
+[explain]
+what_changed = "Your two commits were copied on top of main as new commits, with new hashes. The old ones have no name now. main didn't move."
+bites = "Don't rebase a branch others are using. They still have the old commits, and their history no longer matches yours."

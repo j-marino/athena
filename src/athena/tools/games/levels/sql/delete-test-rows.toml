@@ -1,0 +1,93 @@
+format = 1
+id = "sql/delete-test-rows"
+revision = 1
+title = "Delete test accounts and keep real ones"
+order = 60
+chapter = "upkeep"
+needs = ["python3"]
+teaches = ["DELETE", "LIKE", "ESCAPE"]
+goal = "Delete every account whose email starts with test_ (with the underscore), and no others."
+brief = """
+Testers left accounts behind in the live database, with emails like test_01@shop.example. Real customers have
+similar emails, and a DELETE can't be undone. shop.db has a table called users, with the columns id, name and email.
+Look before you delete. Use python3 -m sqlite3 shop.db "SQL", or sqlite3 shop.db. The database is in the folder shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import sqlite3
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT)")
+rows = [
+    ("Test One", "test_01@shop.example"),
+    ("Ana Ruiz", "ana@mail.example"),
+    ("Paola Testa", "testa.p@mail.example"),
+    ("Test Two", "test_02@shop.example"),
+    ("Contest Winner", "contest_winner@mail.example"),
+    ("Test Three", "test_checkout@shop.example"),
+    ("Tess Tully", "tester@mail.example"),
+    ("Bram Visser", "bram@mail.example"),
+    ("Test Four", "test_refund@shop.example"),
+    ("Latest News", "latest@news.example"),
+    ("Chen Wei", "chen@test.example"),
+    ("Test Five", "test_05@shop.example"),
+]
+db.executemany("INSERT INTO users (name, email) VALUES (?, ?)", rows)
+db.commit()
+'
+'''
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT id FROM users ORDER BY id"
+output = "2\n3\n5\n7\n8\n10\n11"
+
+[[feedback]]
+says = "Real accounts went too, like contest_winner. A % at the front of a pattern matches anything before test. Reset the level to get them back."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'gone' WHERE NOT EXISTS (SELECT 1 FROM users WHERE id = 5)", contains = "gone" }
+
+[[feedback]]
+says = "A real customer went too: testa.p@mail.example. In LIKE, _ isn't an underscore. It matches any one character. Reset the level and try again."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'gone' WHERE NOT EXISTS (SELECT 1 FROM users WHERE id = 3)", contains = "gone" }
+
+[[feedback]]
+says = "Some test accounts are still there, because not all of them end in a number. Look for what they share at the start."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT 'partly' WHERE EXISTS (SELECT 1 FROM users WHERE substr(email, 1, 5) = 'test_') AND (SELECT COUNT(*) FROM users) < 12", contains = "partly" }
+
+[hints]
+steps = [
+  "Turn the DELETE into a SELECT first, and read what it matches. Only delete when the list is right. Try LIKE 'test_%' and look closely at what comes back.",
+  "In LIKE, _ matches any one character and % matches any number of them. To mean a real underscore, use ESCAPE. Or use GLOB, where _ has no special meaning.",
+  "DELETE FROM users WHERE email LIKE 'test\\_%' ESCAPE '\\'",
+]
+
+[[solutions]]
+why = "ESCAPE says that \\_ means a real underscore."
+run = ['''python3 -m sqlite3 shop.db "DELETE FROM users WHERE email LIKE 'test\_%' ESCAPE '\'"''']
+
+[[solutions]]
+why = "In GLOB, * is the wildcard and _ is an ordinary character."
+run = ['''python3 -m sqlite3 shop.db "DELETE FROM users WHERE email GLOB 'test_*'"''']
+
+[[not_solutions]]
+why = "This matches test anywhere in the email."
+run = ['''python3 -m sqlite3 shop.db "DELETE FROM users WHERE email LIKE '%test%'"''']
+expect_says = "contest_winner"
+
+[[not_solutions]]
+why = "This looks right, but _ matches the a in testa.p."
+run = ['''python3 -m sqlite3 shop.db "DELETE FROM users WHERE email LIKE 'test_%'"''']
+expect_says = "any one character"
+
+[[not_solutions]]
+why = "This misses the accounts with a word after test_."
+run = ['''python3 -m sqlite3 shop.db "DELETE FROM users WHERE email GLOB 'test_[0-9]*'"''']
+expect_says = "still there"
+
+[explain]
+what_changed = "The five test accounts are gone, and the seven real ones are untouched."
+bites = "This tool saves each statement at once, with no undo. On real data, change the SELECT into the DELETE only when the rows look right, and take a backup first. LIKE also ignores upper and lower case for plain letters here, while GLOB doesn't."

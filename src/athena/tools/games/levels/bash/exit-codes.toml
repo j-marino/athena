@@ -1,0 +1,136 @@
+format = 1
+id = "bash/exit-codes"
+revision = 1
+title = "Report errors the way other programs expect"
+order = 50
+chapter = "failure"
+needs = ["bash"]
+teaches = ["stderr", "exit status"]
+goal = "When the file is missing, count-orders.sh should print nothing on stdout, name the file on stderr, and exit non-zero."
+brief = """
+Another program reads the number count-orders.sh prints. When the file is missing, that program gets the words
+"cannot read" in place of a number, and an exit status of 0 saying all is well. The script is in the folder job.
+Try: ./count-orders.sh orders.txt and ./count-orders.sh nope.txt
+"""
+
+[setup]
+cwd = "job"
+script = '''
+chmod +x job/count-orders.sh
+'''
+
+[[setup.files]]
+path = "job/count-orders.sh"
+text = '''
+#!/bin/bash
+# Print how many orders are in a file.
+# Usage: ./count-orders.sh FILE
+file=$1
+if [ -f "$file" ]; then
+  wc -l < "$file"
+else
+  echo "cannot read $file"
+fi
+'''
+
+[[setup.files]]
+path = "job/orders.txt"
+text = "order 1\norder 2\n"
+
+[[checks]]
+type = "script"
+script = '''
+printf 'a\nb\nc\n' > /tmp/orders.txt
+out=$(bash /lab/job/count-orders.sh /tmp/orders.txt) || exit 1
+[ "$out" = 3 ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+out=$(bash /lab/job/count-orders.sh /tmp/gone.txt 2> /tmp/err)
+status=$?
+[ "$status" != 0 ] || exit 1
+[ -z "$out" ] || exit 1
+grep -q gone.txt /tmp/err
+'''
+
+[[feedback]]
+says = "The exit status is right now, but the message still goes to stdout, where the next program reads it as the result. Send it to stderr with >&2."
+when = { type = "script", script = '''
+out=$(bash /lab/job/count-orders.sh /tmp/gone.txt 2> /dev/null)
+[ "$?" != 0 ] && [ -n "$out" ]
+''' }
+
+[[feedback]]
+says = "The message goes to stderr now, but the script still exits 0, which means success. Other programs can't tell it failed."
+when = { type = "script", script = '''
+out=$(bash /lab/job/count-orders.sh /tmp/gone.txt 2> /tmp/err) || exit 1
+[ -z "$out" ] && [ -s /tmp/err ]
+''' }
+
+[hints]
+steps = [
+  "Programs have two output streams. stdout is for results, and stderr is for messages to people. The exit status is how a program says whether it worked: 0 means yes.",
+  "Add >&2 to an echo to send it to stderr. exit 1 ends the script with that status.",
+  "In the else branch: echo \"cannot read $file\" >&2, then exit 1",
+]
+
+[[solutions]]
+why = "Keep the check, send the message to stderr, and exit with a failure status."
+run = ['''
+cat > count-orders.sh <<'EOF'
+#!/bin/bash
+file=$1
+if [ -f "$file" ]; then
+  wc -l < "$file"
+else
+  echo "cannot read $file" >&2
+  exit 1
+fi
+EOF
+''']
+
+[[solutions]]
+why = "Let the failure speak for itself: the shell reports the missing file on stderr, and the script's status is that of the failed command."
+run = ['''
+cat > count-orders.sh <<'EOF'
+#!/bin/bash
+wc -l < "$1"
+EOF
+''']
+
+[[not_solutions]]
+why = "The status is right, but the message is still mixed in with the results."
+run = ['''
+cat > count-orders.sh <<'EOF'
+#!/bin/bash
+file=$1
+if [ -f "$file" ]; then
+  wc -l < "$file"
+else
+  echo "cannot read $file"
+  exit 1
+fi
+EOF
+''']
+expect_says = "still goes to stdout"
+
+[[not_solutions]]
+why = "The message is in the right place, but the script claims it worked."
+run = ['''
+cat > count-orders.sh <<'EOF'
+#!/bin/bash
+file=$1
+if [ -f "$file" ]; then
+  wc -l < "$file"
+else
+  echo "cannot read $file" >&2
+fi
+EOF
+''']
+expect_says = "still exits 0"
+
+[explain]
+what_changed = "A missing file now gives no output, a message on stderr, and a non-zero status. So $(...) stays empty, and if or && can see the failure."
+bites = "$? changes after every command, even an echo. Save it straight away with status=$? if you need it after printing something."

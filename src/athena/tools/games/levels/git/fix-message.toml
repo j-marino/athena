@@ -3,6 +3,7 @@ id = "git/fix-message"
 revision = 1
 title = "Fix the last commit's message"
 order = 20
+chapter = "basics"
 needs = ["git"]
 teaches = ["commit --amend"]
 goal = "The last commit's message has a typo. Change it to exactly: Add opening hours"

@@ -1,0 +1,171 @@
+format = 1
+id = "bash/rename-files"
+revision = 1
+title = "Rename a folder of files"
+order = 30
+chapter = "files"
+needs = ["bash"]
+teaches = ["for", "parameter expansion", "mv"]
+goal = "fix-names.sh FOLDER should change the ending of every .JPG file in FOLDER to .jpg, and nothing else."
+brief = """
+The camera saves photos as NAME.JPG, and the gallery only takes NAME.jpg. This script tries to rename them
+all at once, and mv refuses. Try it: ./fix-names.sh photos. The script is in the folder job.
+It must work when run from any folder. The rest of each name stays as it is.
+"""
+
+[setup]
+cwd = "job"
+script = '''
+chmod +x job/fix-names.sh
+'''
+
+[[setup.files]]
+path = "job/fix-names.sh"
+text = '''
+#!/bin/bash
+# Change .JPG to .jpg on every photo in a folder.
+# Usage: ./fix-names.sh FOLDER
+folder=$1
+mv "$folder"/*.JPG "$folder"/*.jpg
+'''
+
+[[setup.files]]
+path = "job/photos/IMG_0041.JPG"
+text = "photo one\n"
+
+[[setup.files]]
+path = "job/photos/Beach Day.JPG"
+text = "photo two\n"
+
+[[setup.files]]
+path = "job/photos/logo.png"
+text = "not a photo\n"
+
+[[checks]]
+type = "script"
+script = '''
+d="/tmp/my shots"
+mkdir -p "$d" /tmp/elsewhere
+echo a > "$d/IMG 0001.JPG"
+echo b > "$d/Trip_2.JPG"
+echo c > "$d/JPG scan.JPG"
+echo d > "$d/logo.png"
+echo e > "$d/done.jpg"
+cd /tmp/elsewhere
+bash /lab/job/fix-names.sh "$d" || exit 1
+[ "$(cat "$d/IMG 0001.jpg")" = a ] || exit 1
+[ "$(cat "$d/Trip_2.jpg")" = b ] || exit 1
+[ "$(cat "$d/JPG scan.jpg")" = c ] || exit 1
+[ "$(cat "$d/logo.png")" = d ] || exit 1
+[ "$(cat "$d/done.jpg")" = e ] || exit 1
+[ "$(ls "$d" | wc -l)" = 5 ]
+'''
+
+[[feedback]]
+says = "The whole name went lower case. Only the ending should change, so a photo called Trip keeps its capital T."
+when = { type = "script", script = '''
+mkdir -p /tmp/s
+echo a > /tmp/s/Trip.JPG
+bash /lab/job/fix-names.sh /tmp/s
+[ -e /tmp/s/trip.jpg ]
+''' }
+
+[[feedback]]
+says = "A name with JPG in the middle changed in the wrong place. Remove the ending from the end of the name, not the first match."
+when = { type = "script", script = '''
+mkdir -p /tmp/s
+echo a > "/tmp/s/JPG scan.JPG"
+bash /lab/job/fix-names.sh /tmp/s
+[ -e "/tmp/s/jpg scan.JPG" ]
+''' }
+
+[[feedback]]
+says = "Photos ended up in the folder the script was run from. Keep the folder in the new name."
+when = { type = "script", script = '''
+mkdir -p /tmp/s /tmp/here
+echo a > /tmp/s/one.JPG
+cd /tmp/here
+bash /lab/job/fix-names.sh /tmp/s
+[ -e /tmp/here/one.jpg ]
+''' }
+
+[hints]
+steps = [
+  "mv renames one thing at a time. With many names, it treats the last as a folder to move them into. So you need a loop.",
+  "Inside the loop, ${f%.JPG} is the name with .JPG cut off the end. Add .jpg to what's left. Quote everything.",
+  "for f in \"$folder\"/*.JPG; do mv \"$f\" \"${f%.JPG}.jpg\"; done",
+]
+
+[[solutions]]
+why = "${f%.JPG} is the name with .JPG cut off the end, with no other program needed."
+run = ['''
+cat > fix-names.sh <<'EOF'
+#!/bin/bash
+for f in "$1"/*.JPG; do
+  mv "$f" "${f%.JPG}.jpg"
+done
+EOF
+''']
+
+[[solutions]]
+why = "basename cuts an ending off, and you put the folder back yourself."
+run = ['''
+cat > fix-names.sh <<'EOF'
+#!/bin/bash
+folder=$1
+for f in "$folder"/*.JPG; do
+  mv "$f" "$folder/$(basename "$f" .JPG).jpg"
+done
+EOF
+''']
+
+[[solutions]]
+why = "sed can change just the end of the name, because $ in its pattern means the end."
+run = ['''
+cat > fix-names.sh <<'EOF'
+#!/bin/bash
+for f in "$1"/*.JPG; do
+  mv "$f" "$(printf '%s' "$f" | sed 's/\.JPG$/.jpg/')"
+done
+EOF
+''']
+
+[[not_solutions]]
+why = "Lower-casing everything also changes the name you wanted to keep."
+run = ['''
+cat > fix-names.sh <<'EOF'
+#!/bin/bash
+for f in "$1"/*.JPG; do
+  mv "$f" "${f,,}"
+done
+EOF
+''']
+expect_says = "whole name went lower case"
+
+[[not_solutions]]
+why = "${f/JPG/jpg} replaces the first JPG it finds, which may not be the ending."
+run = ['''
+cat > fix-names.sh <<'EOF'
+#!/bin/bash
+for f in "$1"/*.JPG; do
+  mv "$f" "${f/JPG/jpg}"
+done
+EOF
+''']
+expect_says = "changed in the wrong place"
+
+[[not_solutions]]
+why = "Leaving out the folder moves the photos to wherever you are."
+run = ['''
+cat > fix-names.sh <<'EOF'
+#!/bin/bash
+for f in "$1"/*.JPG; do
+  mv "$f" "$(basename "$f" .JPG).jpg"
+done
+EOF
+''']
+expect_says = "folder the script was run from"
+
+[explain]
+what_changed = "A loop renames each photo in turn, changing only the last four characters of its name."
+bites = "mv replaces an existing file without asking, so a.JPG overwrites any a.jpg already there. mv -n won't overwrite. Try a rename with echo in front of mv first."

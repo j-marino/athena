@@ -1,0 +1,99 @@
+format = 1
+id = "sql/group-having"
+revision = 1
+title = "Report on groups, not rows"
+order = 30
+chapter = "reading"
+needs = ["python3"]
+teaches = ["GROUP BY", "HAVING", "VIEW"]
+goal = "Make a view called overloaded, with the columns agent and open_tickets, listing only agents with more than 5 open tickets."
+brief = """
+The support lead wants a saved report of who has too much on. shop.db has a table called tickets, with the columns
+id, agent and status, where status is open or closed. A view is a saved query you can select from like a table.
+Use python3 -m sqlite3 shop.db "SQL", or sqlite3 shop.db if you have it. The database is in the folder shop.
+"""
+
+[setup]
+cwd = "shop"
+script = '''
+mkdir shop
+python3 -c '
+import random, sqlite3
+db = sqlite3.connect("shop/shop.db")
+db.execute("CREATE TABLE tickets (id INTEGER PRIMARY KEY, agent TEXT, status TEXT)")
+counts = {"Ana": (7, 2), "Bo": (3, 9), "Cy": (9, 0), "Di": (5, 1), "Eli": (1, 1)}
+rows = []
+for agent, (opened, closed) in counts.items():
+    rows += [(agent, "open")] * opened + [(agent, "closed")] * closed
+random.shuffle(rows)
+db.executemany("INSERT INTO tickets (agent, status) VALUES (?, ?)", rows)
+db.commit()
+'
+'''
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT agent, open_tickets FROM overloaded ORDER BY agent"
+output = "Ana|7\nCy|9"
+
+[[checks]]
+type = "sql.query"
+db = "shop/shop.db"
+sql = "SELECT type FROM sqlite_master WHERE name = 'overloaded'"
+output = "view"
+
+[[feedback]]
+says = "It's listing every agent. HAVING keeps only the groups you want, once they've been counted."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT agent FROM overloaded WHERE agent = 'Eli'", contains = "Eli" }
+
+[[feedback]]
+says = "Bo is in there, with few open tickets but plenty of closed ones. WHERE removes rows before they're grouped, so use it to count only open tickets."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT agent FROM overloaded WHERE agent = 'Bo'", contains = "Bo" }
+
+[[feedback]]
+says = "Di has exactly 5 open tickets, and the report wants more than 5."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT agent FROM overloaded WHERE agent = 'Di'", contains = "Di" }
+
+[[feedback]]
+says = "That's a table, so it's a copy of today's numbers that will go out of date. Remove it with DROP TABLE overloaded, and make a view."
+when = { type = "sql.query", db = "shop/shop.db", sql = "SELECT type FROM sqlite_master WHERE name = 'overloaded'", output = "table" }
+
+[hints]
+steps = [
+  "This takes two filters at different times. One picks rows before they're counted, and the other picks groups after they're counted.",
+  "WHERE filters rows and HAVING filters groups. GROUP BY agent makes one group per agent, and COUNT(*) AS open_tickets names the column.",
+  "CREATE VIEW overloaded AS SELECT agent, COUNT(*) AS open_tickets FROM tickets WHERE status = 'open' GROUP BY agent HAVING COUNT(*) > 5",
+]
+
+[[solutions]]
+why = "WHERE narrows to open tickets, and HAVING then keeps the big groups."
+run = ['''python3 -m sqlite3 shop.db "CREATE VIEW overloaded AS SELECT agent, COUNT(*) AS open_tickets FROM tickets WHERE status = 'open' GROUP BY agent HAVING COUNT(*) > 5"''']
+
+[[solutions]]
+why = "Without WHERE: in SQLite a true comparison is 1, so SUM adds up the open tickets."
+run = ['''python3 -m sqlite3 shop.db "CREATE VIEW overloaded AS SELECT agent, SUM(status = 'open') AS open_tickets FROM tickets GROUP BY agent HAVING SUM(status = 'open') > 5"''']
+
+[[not_solutions]]
+why = "Without HAVING, every agent is listed."
+run = ['''python3 -m sqlite3 shop.db "CREATE VIEW overloaded AS SELECT agent, COUNT(*) AS open_tickets FROM tickets WHERE status = 'open' GROUP BY agent"''']
+expect_says = "listing every agent"
+
+[[not_solutions]]
+why = "Without WHERE, closed tickets are counted too."
+run = ['''python3 -m sqlite3 shop.db "CREATE VIEW overloaded AS SELECT agent, COUNT(*) AS open_tickets FROM tickets GROUP BY agent HAVING COUNT(*) > 5"''']
+expect_says = "Bo is in there"
+
+[[not_solutions]]
+why = ">= also lets in an agent with exactly 5."
+run = ['''python3 -m sqlite3 shop.db "CREATE VIEW overloaded AS SELECT agent, COUNT(*) AS open_tickets FROM tickets WHERE status = 'open' GROUP BY agent HAVING COUNT(*) >= 5"''']
+expect_says = "exactly 5"
+
+[[not_solutions]]
+why = "A table is a snapshot, and won't follow new tickets."
+run = ['''python3 -m sqlite3 shop.db "CREATE TABLE overloaded AS SELECT agent, COUNT(*) AS open_tickets FROM tickets WHERE status = 'open' GROUP BY agent HAVING COUNT(*) > 5"''']
+expect_says = "That's a table"
+
+[explain]
+what_changed = "shop.db has a new view. It stores the question, not the answer, so the report is worked out again each time."
+bites = "A condition on a total can't go in WHERE: SQLite refuses it with a misuse of aggregate error. And the view's speed is the query's speed, as nothing is stored."

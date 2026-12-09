@@ -1,0 +1,144 @@
+format = 1
+id = "bash/trap-cleanup"
+revision = 1
+title = "Clean up a temp file, even on failure"
+order = 60
+chapter = "failure"
+needs = ["bash"]
+teaches = ["trap", "mktemp"]
+goal = "clean-list.sh should leave no temp file behind, whether it works or fails, and still exit non-zero on failure."
+brief = """
+A server's /tmp filled up with thousands of files from this script. It removes its temp file on its last line,
+and set -e stops it before that line whenever a step fails. Try: ./clean-list.sh nope.txt out.txt, then ls /tmp.
+The script is in the folder job. It should keep stopping at the first failure.
+"""
+
+[setup]
+cwd = "job"
+script = '''
+chmod +x job/clean-list.sh
+'''
+
+[[setup.files]]
+path = "job/clean-list.sh"
+text = '''
+#!/bin/bash
+# Sort a list and remove the repeats.
+# Usage: ./clean-list.sh INPUT OUTPUT
+set -e
+tmp=$(mktemp)
+sort "$1" > "$tmp"
+uniq "$tmp" > "$2"
+rm -f "$tmp"
+'''
+
+[[setup.files]]
+path = "job/names.txt"
+text = "pear\napple\npear\n"
+
+[[checks]]
+type = "script"
+script = '''
+mkdir /tmp/case
+printf 'b\na\nb\n' > /tmp/case/in
+bash /lab/job/clean-list.sh /tmp/case/in /tmp/case/out || exit 1
+[ "$(cat /tmp/case/out)" = "$(printf 'a\nb')" ] || exit 1
+[ -z "$(find /tmp -mindepth 1 -not -path '/tmp/case*')" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+mkdir /tmp/case
+bash /lab/job/clean-list.sh /tmp/case/gone /tmp/case/out 2> /dev/null && exit 1
+[ -z "$(find /tmp -mindepth 1 -not -path '/tmp/case*')" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+mkdir /tmp/case
+printf 'b\na\n' > /tmp/case/in
+bash /lab/job/clean-list.sh /tmp/case/in /tmp/case/no/such/out 2> /dev/null && exit 1
+[ -z "$(find /tmp -mindepth 1 -not -path '/tmp/case*')" ]
+'''
+
+[[feedback]]
+says = "The temp file goes now, but the script exits 0 when its input is missing. It still has to report the failure."
+when = { type = "script", script = '''
+mkdir /tmp/case
+bash /lab/job/clean-list.sh /tmp/case/gone /tmp/case/out 2> /dev/null || exit 1
+[ -z "$(find /tmp -mindepth 1 -not -path '/tmp/case*')" ]
+''' }
+
+[[feedback]]
+says = "A missing input is handled, but a failure at the next step still leaves the temp file. Cleaning up at each place that can fail is easy to get wrong. Look for one place that always runs."
+when = { type = "script", script = '''
+mkdir /tmp/case
+bash /lab/job/clean-list.sh /tmp/case/gone /tmp/case/out 2> /dev/null && exit 1
+[ -z "$(find /tmp -mindepth 1 -not -path '/tmp/case*')" ] || exit 1
+printf 'b\na\n' > /tmp/case/in
+bash /lab/job/clean-list.sh /tmp/case/in /tmp/case/no/such/out 2> /dev/null && exit 1
+[ -n "$(find /tmp -mindepth 1 -not -path '/tmp/case*')" ]
+''' }
+
+[hints]
+steps = [
+  "The cleanup is on the last line, so anything that stops the script early skips it. You want cleanup that runs however the script ends.",
+  "trap sets a command to run when something happens. The EXIT event fires however the script ends.",
+  "Straight after tmp=$(mktemp), add: trap 'rm -f \"$tmp\"' EXIT. Then the last line isn't needed.",
+]
+
+[[solutions]]
+why = "An EXIT trap runs when the script ends, for any reason, and the exit status is kept."
+run = ['''
+cat > clean-list.sh <<'EOF'
+#!/bin/bash
+set -e
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+sort "$1" > "$tmp"
+uniq "$tmp" > "$2"
+EOF
+''']
+
+[[solutions]]
+why = "The best temp file is none: sort can remove repeats by itself."
+run = ['''
+cat > clean-list.sh <<'EOF'
+#!/bin/bash
+set -e
+sort -u "$1" > "$2"
+EOF
+''']
+
+[[not_solutions]]
+why = "Without set -e the last line always runs, but now failures go unnoticed."
+run = ['''
+cat > clean-list.sh <<'EOF'
+#!/bin/bash
+tmp=$(mktemp)
+sort "$1" > "$tmp"
+uniq "$tmp" > "$2"
+rm -f "$tmp"
+EOF
+''']
+expect_says = "exits 0 when its input is missing"
+
+[[not_solutions]]
+why = "Cleaning up by hand at one failure misses the other."
+run = ['''
+cat > clean-list.sh <<'EOF'
+#!/bin/bash
+set -e
+tmp=$(mktemp)
+sort "$1" > "$tmp" || { rm -f "$tmp"; exit 1; }
+uniq "$tmp" > "$2"
+rm -f "$tmp"
+EOF
+''']
+expect_says = "still leaves the temp file"
+
+[explain]
+what_changed = "The trap removes the temp file however the script ends, and there's only one cleanup line to keep right."
+bites = "Use single quotes in the trap, so $tmp is read when it runs. In bash it also runs after Ctrl-C or kill, but nothing runs after kill -9, so a file can still be left behind."

@@ -1,0 +1,68 @@
+format = 1
+id = "linux/busiest-client"
+revision = 1
+title = "Find the busiest client in a web log"
+order = 110
+chapter = "everyday"
+needs = ["cut", "sort", "uniq", "shuf"]
+teaches = ["pipes", "sort", "uniq -c"]
+goal = "Say which client IP address made the most requests in access.log, with game answer ADDRESS."
+brief = """
+The website is slow and you suspect one client is hammering it. access.log has one request per line, with
+the client's address as the first thing on the line. Addresses also show up later on some lines, as part of
+what was requested, and those aren't clients.
+"""
+
+[setup]
+script = '''
+winner=$((RANDOM % 7))
+decoy="192.168.$((RANDOM % 250)).$((RANDOM % 250))"
+: > raw.log
+line=0
+for client in 0 1 2 3 4 5 6; do
+  address="10.$client.$((RANDOM % 250)).$((1 + RANDOM % 250))"
+  if [ "$client" = "$winner" ]; then
+    count=$((60 + RANDOM % 20))
+    echo "$address" > "$ATHENA_SECRET/answer"
+  else
+    count=$((20 + RANDOM % 20))
+  fi
+  for _ in $(seq "$count"); do
+    line=$((line + 1))
+    if [ $((line % 2)) = 0 ]; then
+      path="/proxy?from=$decoy"
+    else
+      path="/page/$((RANDOM % 40))"
+    fi
+    echo "$address - - [09/Mar/2026:10:00:00 +0000] \"GET $path HTTP/1.1\" 200 $((RANDOM % 9000))" >> raw.log
+  done
+done
+shuf raw.log > access.log
+rm raw.log
+'''
+
+[[checks]]
+type = "answer"
+
+[hints]
+steps = [
+  "One tool can't do this alone, but a chain can: take the first column, group the same addresses together, count each group, and put the largest count last.",
+  "cut -d ' ' -f 1 or awk '{print $1}' takes the first column. uniq -c counts lines that repeat, but only if they're next to each other, so sort first.",
+  "cut -d ' ' -f 1 access.log | sort | uniq -c | sort -n | tail -n 1, then game answer followed by the address it shows.",
+]
+
+[[solutions]]
+why = "Each program in the pipe does one small part."
+run = ["cut -d ' ' -f 1 access.log | sort | uniq -c | sort -n | tail -n 1", "game answer \"$(cut -d ' ' -f 1 access.log | sort | uniq -c | sort -n | tail -n 1 | awk '{print $2}')\""]
+
+[[solutions]]
+why = "awk can count by itself, using an array with a total for each address."
+run = ["awk '{n[$1]++} END {for (a in n) print n[a], a}' access.log | sort -n | tail -n 1", "game answer \"$(awk '{n[$1]++} END {for (a in n) print n[a], a}' access.log | sort -n | tail -n 1 | awk '{print $2}')\""]
+
+[[not_solutions]]
+why = "Matching any address on the line also counts the ones inside requests, and one of those wins."
+run = ["game answer \"$(grep -oE '[0-9]+(\\.[0-9]+){3}' access.log | sort | uniq -c | sort -n | tail -n 1 | awk '{print $2}')\""]
+
+[explain]
+what_changed = "Nothing changed. You have one address to look at, found with a chain of small programs."
+bites = "Many users can share one address behind a company or a phone network, so the busiest address might not be one person. Look at what it requested before blocking it."

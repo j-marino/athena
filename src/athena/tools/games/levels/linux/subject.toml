@@ -1,0 +1,9 @@
+title = "Linux"
+order = 20
+about = "Fix everyday problems with files, permissions, find, pipes and your shell."
+note = "Levels run in a throwaway folder with one user, GNU tools, and no real disks. Your own files aren't there."
+
+[install]
+Fedora = "sudo dnf install coreutils findutils tar gzip gawk"
+Debian-or-Ubuntu = "sudo apt install coreutils findutils tar gzip gawk"
+Arch = "sudo pacman -S coreutils findutils tar gzip gawk"

@@ -1,0 +1,116 @@
+format = 1
+id = "git/rejected-push"
+revision = 1
+title = "Get past a rejected push"
+order = 270
+chapter = "sharing"
+needs = ["git"]
+teaches = ["pull --rebase", "force push"]
+goal = "main on shop.git should have your commit 'Add winter hours' and Priya's 'Fix phone number'. Her commit must stay exactly as she pushed it."
+brief = """
+Try git push: the remote refuses it, because Priya pushed while you were working, and your push would wipe
+out her commit. You could force it, but then her work would be gone from the remote without any warning to her. The
+remote is shop.git, and your clone is the folder called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+git init -q --bare shop.git
+git clone -q shop.git shop
+cd shop
+echo '9 to 5' > hours.txt
+echo 'Call 555-0199' > contact.txt
+git add .
+git commit -qm 'Add first version'
+git push -q origin main
+cd ..
+git clone -q shop.git other
+cd other
+echo 'Call 555-0142' > contact.txt
+GIT_AUTHOR_NAME=Priya GIT_AUTHOR_EMAIL=priya@example.invalid \\
+GIT_COMMITTER_NAME=Priya GIT_COMMITTER_EMAIL=priya@example.invalid \\
+git commit -qam 'Fix phone number'
+git push -q origin main
+git rev-parse HEAD > "$ATHENA_SECRET/before"
+cd ..
+rm -rf other
+cd shop
+echo '10 to 4 in winter' >> hours.txt
+git commit -qam 'Add winter hours'
+"""
+
+[[checks]]
+type = "git.in_history"
+repo = "shop.git"
+ref = "refs/heads/main"
+subject = "Add winter hours"
+
+[[checks]]
+type = "script"
+script = 'git -C /lab/shop.git merge-base --is-ancestor "$(cat /athena-secret/before)" refs/heads/main'
+
+[[checks]]
+type = "git.file_at"
+repo = "shop.git"
+ref = "refs/heads/main"
+path = "hours.txt"
+contains = "10 to 4 in winter"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop.git"
+ref = "refs/heads/main"
+path = "contact.txt"
+contains = "555-0142"
+
+[[feedback]]
+when = { type = "not", check = { type = "script", script = 'git -C /lab/shop.git merge-base --is-ancestor "$(cat /athena-secret/before)" refs/heads/main' } }
+says = "Priya's commit is no longer on the remote's main, so a force push replaced what she pushed. On a real team, that's her work gone. Use game reset, and bring her commit in first."
+
+[[feedback]]
+when = { type = "git.in_history", repo = "shop", ref = "refs/heads/main", subject = "Fix phone number" }
+unless = { type = "git.in_history", repo = "shop.git", ref = "refs/heads/main", subject = "Add winter hours" }
+says = "Your main has both commits now. The remote doesn't have yours yet, so push again."
+
+[hints]
+steps = [
+  "The remote has a commit you don't have. Get it, and fit your commit in with it, and then your push will be accepted.",
+  "On its own, git pull stops here and asks how to combine the two. --rebase puts your commit on top of hers, which keeps the history straight.",
+  "git pull --rebase, then git push",
+]
+
+[[solutions]]
+why = "Bring in her commit, put yours on top of it, then push."
+run = ["git pull --rebase", "git push"]
+
+[[solutions]]
+why = "A merge is correct too. It keeps both commits, and adds a merge commit to join them."
+run = ["git pull --no-rebase --no-edit", "git push"]
+
+[[not_solutions]]
+why = "A force push replaces the remote's main with yours, so her commit is lost."
+run = ["git push --force"]
+expect_says = "force push replaced"
+
+[[not_solutions]]
+why = "Rebuilding her commit by hand under the same name is still a force push, and it's a different commit from hers."
+run = [
+  "git fetch",
+  "git reset --hard HEAD~1",
+  "echo 'Call 555-0142' > contact.txt",
+  "git commit -am 'Fix phone number'",
+  "echo '10 to 4 in winter' >> hours.txt",
+  "git commit -am 'Add winter hours'",
+  "git push --force",
+]
+expect_says = "force push replaced"
+
+[[not_solutions]]
+why = "Your clone is right, but nothing has reached the remote."
+run = ["git pull --rebase"]
+expect_says = "so push again"
+
+[explain]
+what_changed = "The remote has Priya's commit, untouched, and then yours. With --rebase, your commit was copied on top of hers, so it has a new hash."
+bites = "If you ever must force push your own branch, use --force-with-lease. It refuses when the remote has commits you haven't seen."

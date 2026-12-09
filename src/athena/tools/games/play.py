@@ -4,24 +4,30 @@ The shell gets a private terminal, and this passes keys and output between it an
 something running in the lab can't type into your real terminal. A prompt hook in the lab tells
 Athena when a command has run, over two pipes, and only a short list of requests is understood.
 Commands you run are kept in memory for this play's explanation, and never saved.
+
+This also runs from inside the TUI, while it's suspended. The TUI has other threads running, so the
+shell is started with subprocess rather than by forking this Python process: a fork with threads
+around can hang the child, and Python warns about it. setsid gives the shell its terminal instead.
 """
 
 import fcntl
 import os
-import pty
 import select
 import shlex
 import signal
 import struct
+import subprocess
 import sys
 import termios
+import threading
 import tty
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from athena.core import flag_notes, sandbox
+from athena.core import flag_notes, sandbox, settings
 from athena.core.sanitize import sanitize
-from athena.tools.games import lab, levels, progress
+from athena.tools.games import lab, levels, netlab, progress
+from athena.tools.games.escapes import EscapeFilter
 from athena.tools.games.levels import Level
 
 END = "@@athena-end@@"
@@ -29,41 +35,80 @@ MAX_LINE = 4096
 MAX_REPLY = 16 * 1024
 MAX_COMMANDS = 200
 SHOWN_COMMANDS = 8
-_RC = r"""
-ulimit -c 0 -f 262144 2>/dev/null
-unset HISTFILE
+DISK_WATCH_SECONDS = 5
+DETAIL_SETTING = "games_detail"
+DETAILS = ("full", "goal")
+NOTICE_SETTING = "games_noticed_subjects"
+NOTICE = (
+    "This wasn't written by Athena. It runs in the sandbox, with no network and no access to your "
+    "files."
+)
+# Nothing the prompt does may start a process. After a fork bomb the lab can't start any until it
+# ends, and a shell stuck retrying before each prompt would be slow to take even 'exit'.
+RC_TEMPLATE = r"""
+unset HISTFILE HISTTIMEFORMAT
 HISTCONTROL=
 HISTSIZE=1000
 exec 8<>{control}/in 9<>{control}/out
-_game_send() {{
-  printf '%s\n' "$*" >&8
+_game_read_reply() {{
   local line
   while IFS= read -r line <&9; do
     [[ $line == "{end}" ]] && break
     printf '%s\n' "$line"
   done
 }}
+_game_send() {{
+  printf '%s\n%s\n' "$*" "{end}" >&8
+  _game_read_reply
+}}
+_game_find_branch() {{
+  local dir=$PWD head=
+  _GAME_BRANCH=
+  while [[ -n $dir ]]; do
+    if [[ -f $dir/.git/HEAD ]]; then
+      IFS= read -r head < "$dir/.git/HEAD"
+      [[ $head == "ref: refs/heads/"* ]] && _GAME_BRANCH=" (${{head#ref: refs/heads/}})"
+      return
+    fi
+    dir=${{dir%/*}}
+  done
+}}
 _game_after() {{
-  local code=$? line
-  line=$(HISTTIMEFORMAT='' builtin history 1)
-  _game_send "ran $line"
+  local code=$?
+  {{ printf 'ran '; builtin history 1; printf '\n%s\n' "{end}"; }} >&8
+  _game_read_reply
+  _game_find_branch
   return $code
 }}
 game() {{
   case "$1" in
     quit) exit 0 ;;
     next) _game_send "game next"; exit 0 ;;
-    reset) _game_send "game reset"; cd {workdir} 2>/dev/null ;;
+    reset) {reset} ;;
     *) _game_send "game $*" ;;
   esac
-}}
-_game_branch() {{
-  local branch
-  branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) && printf ' (%s)' "$branch"
 }}
 PROMPT_COMMAND=_game_after
 PS1={prompt}
 """
+
+
+def detail() -> str:
+    """How much a level says on its own: 'full', or only the goal for people who know the basics."""
+    value = settings.get(DETAIL_SETTING, DETAILS[0])
+    return value if value in DETAILS else DETAILS[0]
+
+
+def notice_for(level: Level) -> str:
+    """Say once per subject that a level isn't Athena's. Empty if it's Athena's or already said."""
+    if not level.yours:
+        return ""
+    seen = settings.get(NOTICE_SETTING, [])
+    seen = seen if isinstance(seen, list) else []
+    if level.subject in seen:
+        return ""
+    settings.set_value(NOTICE_SETTING, [*seen, level.subject])
+    return NOTICE
 
 
 @dataclass
@@ -75,8 +120,17 @@ class Play:
     hints_used: int = 0
     solved_now: bool = False
     wants_next: bool = False
+    wants_restart: bool = False
     commands: list[str] = field(default_factory=list)
+    channel: netlab.Channel | None = None
+    given: str | None = None
+    too_big: bool = False
     _last_number: str = ""
+    _last_near: str = ""
+
+    @property
+    def _options(self) -> dict:
+        return {"live": self.channel.call if self.channel else None, "given": self.given}
 
     def handle(self, line: str) -> str:
         """Answer one request. Anything not on this short list is ignored."""
@@ -95,17 +149,27 @@ class Play:
         command = command.strip()
         if command and not command.startswith("game") and len(self.commands) < MAX_COMMANDS:
             self.commands.append(command)
-        return self._check_for_solved()
+        return self._check_for_solved() or self._near_miss_if_new()
 
     def _check_for_solved(self) -> str:
-        if self.solved_now or not lab.solved(self.level, self.root):
+        if self.solved_now or not lab.solved(self.level, self.root, **self._options):
             return ""
         self.solved_now = True
         progress.mark_solved(self.level.id, self.level.revision, self.hints_used)
         return solved_text(self.level, self.commands)
 
+    def _near_miss_if_new(self) -> str:
+        """Say what's off as soon as the state shows it, but only when that changes."""
+        if self.solved_now or not self.level.feedback:
+            return ""
+        said = lab.near_miss(self.level, self.root, **self._options)
+        if said == self._last_near:
+            return ""
+        self._last_near = said
+        return said
+
     def _game(self, request: str) -> str:
-        verb, _, _value = request.partition(" ")
+        verb, _, value = request.partition(" ")
         level = self.level
         if verb == "goal":
             return level.goal
@@ -120,26 +184,58 @@ class Play:
             return f"Hint {step + 1} of {len(level.hints)}: {level.hints[step]}{more}"
         if verb == "check":
             return self._check_text()
+        if verb == "answer":
+            return self._answer(value)
+        if verb == "explain":
+            return explain_text(level)
         if verb == "solution":
             return solution_text(level)
         if verb == "reset":
-            lab.clear(level, self.root)
-            lab.build(level, self.root)
-            self.commands.clear()
-            self.solved_now = False
-            return "Started this level again."
+            return self._reset()
         if verb == "next":
             self.wants_next = True
             return ""
         return (
-            "Try: game goal, game brief, game hint, game check, game solution, game reset, "
-            "game next, game quit."
+            "Try: game goal, game brief, game hint, game check, game answer VALUE, game explain, "
+            "game solution, game reset, game next, game quit."
         )
 
+    def _answer(self, value: str) -> str:
+        if not value.strip():
+            return "Say what you found, like: game answer 42"
+        self.given = value
+        if lab.solved(self.level, self.root, **self._options):
+            return self._check_for_solved() or "That's right, and this level is already solved."
+        said = lab.near_miss(self.level, self.root, **self._options)
+        return said or "That's not it. 'game hint' can help."
+
+    def _reset(self) -> str:
+        if self.level.backend == "netlab":
+            # This shell is running inside the lab, so the whole lab is started again from outside.
+            self.wants_restart = True
+            return "Starting this level again."
+        lab.clear(self.level, self.root)
+        lab.build(self.level, self.root)
+        self.commands.clear()
+        self.given = None
+        self.solved_now = False
+        self._last_near = ""
+        return "Started this level again."
+
     def _check_text(self) -> str:
-        if lab.solved(self.level, self.root):
+        failing = lab.failing(self.level, self.root, **self._options)
+        if not failing:
             return self._check_for_solved() or "This level is solved. 'game next' moves on."
-        return lab.near_miss(self.level, self.root) or "Not yet. 'game hint' can help."
+        if self.channel is not None and self.channel.broken:
+            return "This level's helper has stopped, so it can't be checked. Try 'game reset'."
+        said = lab.near_miss(self.level, self.root, **self._options)
+        self._last_near = said
+        total = len(self.level.checks)
+        passing = total - len(failing)
+        count = f"{passing} of {total} conditions are met."
+        if self.level.wants_answer and self.given is None:
+            count += " This level ends with 'game answer VALUE'."
+        return f"{said}\n{count}" if said else f"Not yet. {count} 'game hint' can help."
 
 
 def solution_text(level: Level) -> str:
@@ -152,8 +248,28 @@ def solution_text(level: Level) -> str:
     return "\n".join(lines)
 
 
+def explain_text(level: Level) -> str:
+    """What the level was about, for someone who has finished it or wants to read ahead."""
+    lines = []
+    if level.what_changed:
+        lines += [f"What changed: {level.what_changed}", ""]
+    if level.bites:
+        lines += [f"Where this bites: {level.bites}", ""]
+    if level.teaches:
+        lines.append(f"This covers: {', '.join(level.teaches)}")
+    return "\n".join(lines).strip()
+
+
 def solved_text(level: Level, commands: list[str]) -> str:
     """What just happened, what the flags did, another way, and where this can bite."""
+    following = levels.next_after(level)
+    moving_on = (
+        "'game next' moves on to the next level. 'exit' leaves."
+        if following
+        else "That's the last level here. 'exit' leaves."
+    )
+    if detail() == "goal":
+        return f"\nSolved: {level.title}\n'game explain' says more. {moving_on}"
     lines = ["", f"Solved: {level.title}", ""]
     if level.what_changed:
         lines += [f"What changed: {level.what_changed}", ""]
@@ -175,41 +291,30 @@ def solved_text(level: Level, commands: list[str]) -> str:
         lines.append("")
     if level.bites:
         lines += [f"Where this bites: {level.bites}", ""]
-    following = levels.next_after(level)
-    lines.append(
-        "'game next' moves on to the next level. 'exit' leaves."
-        if following
-        else "That's the last level here. 'exit' leaves."
-    )
+    lines.append(moving_on)
     return "\n".join(lines)
 
 
-def _rc_text(level: Level) -> str:
+def rc_text(level: Level) -> str:
     done, total = levels.position(level)
-    workdir = f"{sandbox.LAB_DIR}/{level.cwd}" if level.cwd != "." else sandbox.LAB_DIR
     label = f"[{level.subject} {done}/{total} {level.name}]"
-    prompt = shlex.quote(f"{label} \\w$(_game_branch) \\$ ")
-    return _RC.format(
+    prompt = shlex.quote(f"{label} \\w${{_GAME_BRANCH}} \\$ ")
+    if level.backend == "netlab":
+        reset = '_game_send "game reset"; exit 0'
+    else:
+        reset = f'_game_send "game reset"; cd {shlex.quote(level.workdir)} 2>/dev/null'
+    return RC_TEMPLATE.format(
         control=sandbox.LAB_CONTROL_DIR,
         end=END,
-        workdir=shlex.quote(workdir),
+        reset=reset,
         prompt=prompt,
     )
 
 
 def _prepare_control(level: Level, root: Path | None) -> Path:
-    control = lab.run_dir(level, root) / "control"
-    if control.exists():
-        import shutil
-
-        shutil.rmtree(control)
-    control.mkdir(mode=0o700)
+    control = netlab.prepare(lab.control_dir(level, root), level, rc_text(level))
     os.mkfifo(control / "in", 0o600)
     os.mkfifo(control / "out", 0o600)
-    (control / "rc").write_text(_rc_text(level), encoding="utf-8")
-    uid, gid = os.getuid(), os.getgid()
-    (control / "passwd").write_text(f"learner:x:{uid}:{gid}::/lab:/bin/bash\n", encoding="utf-8")
-    (control / "group").write_text(f"learner:x:{gid}:\n", encoding="utf-8")
     return control
 
 
@@ -232,47 +337,112 @@ def _send(descriptor: int, text: str) -> None:
         pass
 
 
+def _write_all(descriptor: int, data: bytes) -> None:
+    while data:
+        data = data[os.write(descriptor, data) :]
+
+
+def lab_command(level: Level, root: Path | None, control: Path) -> list[str]:
+    """The whole command for a lab's shell, with limits around it and a terminal of its own."""
+    arguments = sandbox.lab_arguments(
+        lab.lab_dir(level, root), control, interactive=True, workdir=level.workdir
+    )
+    if level.backend == "netlab":
+        inner = netlab.lab_command()
+    else:
+        rc = f"{sandbox.LAB_CONTROL_DIR}/rc"
+        inner = ["bash", "--noprofile", "--rcfile", rc, "-i"]
+    scope = sandbox.lab_scope()
+    limits = sandbox.lab_limits(memory=not scope)
+    return ["setsid", "--ctty", *scope, *arguments, *limits, *inner]
+
+
 def play(level: Level, root: Path | None = None) -> Play:
     """Run the level in this terminal until its shell ends. Files stay, so it can be resumed."""
     if not lab.exists(level, root):
         lab.build(level, root)
+    while True:
+        session = _play_once(level, root)
+        if not session.wants_restart:
+            return session
+        lab.clear(level, root)
+        lab.build(level, root)
+
+
+def _play_once(level: Level, root: Path | None) -> Play:
+    lab.touch(level, root)
     control = _prepare_control(level, root)
     session = Play(level, root)
-    workdir = f"{sandbox.LAB_DIR}/{level.cwd}" if level.cwd != "." else sandbox.LAB_DIR
-    arguments = sandbox.lab_arguments(
-        lab.lab_dir(level, root), control, interactive=True, workdir=workdir
-    )
-    command = [*arguments, "bash", "--noprofile", "--rcfile", f"{sandbox.LAB_CONTROL_DIR}/rc", "-i"]
     requests = os.open(control / "in", os.O_RDWR | os.O_NONBLOCK)
     replies = os.open(control / "out", os.O_RDWR | os.O_NONBLOCK)
+    if level.backend == "netlab":
+        session.channel = netlab.Channel(control)
     terminal = sys.stdin.fileno()
     saved = termios.tcgetattr(terminal)
-    pid, master = pty.fork()
-    if pid == 0:
-        try:
-            os.execvp(command[0], command)
-        finally:
-            os._exit(127)
+    master, child_end = os.openpty()
+    process = subprocess.Popen(
+        lab_command(level, root, control), stdin=child_end, stdout=child_end, stderr=child_end
+    )
+    os.close(child_end)
     _copy_size(terminal, master)
     previous = signal.signal(signal.SIGWINCH, lambda *_: _copy_size(terminal, master))
+    quit_watching = threading.Event()
+    grown = threading.Event()
+    threading.Thread(
+        target=_watch_disk, args=(lab.lab_dir(level, root), quit_watching, grown), daemon=True
+    ).start()
     try:
         tty.setraw(terminal)
-        _proxy(terminal, master, requests, replies, session)
+        _proxy(terminal, master, requests, replies, session, grown)
     finally:
+        quit_watching.set()
         termios.tcsetattr(terminal, termios.TCSADRAIN, saved)
         signal.signal(signal.SIGWINCH, previous)
         for descriptor in (requests, replies, master):
             os.close(descriptor)
-        os.waitpid(pid, 0)
+        if session.channel is not None:
+            session.channel.close()
+        _end(process)
     return session
 
 
-def _proxy(terminal: int, master: int, requests: int, replies: int, session: Play) -> None:
+def _end(process: subprocess.Popen) -> None:
+    """The shell gets a hangup when its terminal closes, and most end at once."""
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def _watch_disk(folder: Path, quit_watching: threading.Event, grown: threading.Event) -> None:
+    """One file is limited in size, but many files could still fill your disk."""
+    while not quit_watching.wait(DISK_WATCH_SECONDS):
+        if sandbox.lab_too_big(folder):
+            grown.set()
+            return
+
+
+def _proxy(
+    terminal: int,
+    master: int,
+    requests: int,
+    replies: int,
+    session: Play,
+    grown: threading.Event,
+) -> None:
     buffered = b""
+    pending = ""
     watching = [terminal, master, requests]
+    output = sys.stdout.fileno()
+    # Only levels you added are filtered. Athena's own need nothing taken out.
+    escapes = EscapeFilter() if session.level.yours else None
     while True:
+        if grown.is_set():
+            session.too_big = True
+            return
         try:
-            ready, _, _ = select.select(watching, [], [])
+            ready, _, _ = select.select(watching, [], [], 1)
         except InterruptedError:
             continue
         if master in ready:
@@ -282,16 +452,61 @@ def _proxy(terminal: int, master: int, requests: int, replies: int, session: Pla
                 return  # The shell has gone.
             if not data:
                 return
-            os.write(sys.stdout.fileno(), data)
+            _write_all(output, escapes.feed(data) if escapes else data)
         if terminal in ready:
             data = os.read(terminal, 65536)
             if not data:
                 return
-            os.write(master, data)
+            _write_all(master, data)
         if requests in ready:
             buffered += os.read(requests, MAX_LINE)
             *lines, buffered = buffered.split(b"\n")
             buffered = buffered[-MAX_LINE:]
+            # A request ends with its own marker, because a command can span several lines.
             for line in lines:
-                reply = session.handle(line.decode("utf-8", "replace")[:MAX_LINE])
+                text = line.decode("utf-8", "replace")
+                if text != END:
+                    pending = (pending + "\n" + text)[:MAX_LINE] if pending else text[:MAX_LINE]
+                    continue
+                reply = session.handle(pending)
+                pending = ""
                 _send(replies, sanitize(reply))
+
+
+def opening_text(level: Level, root: Path | None = None) -> list[str]:
+    """What a level says on starting. The longer brief comes the first time, unless turned off."""
+    lines = [f"\n{sanitize(level.title)}", sanitize(level.goal)]
+    fresh = not lab.exists(level, root) and not progress.is_solved(level.id)
+    if level.brief and fresh and detail() == "full":
+        lines += ["", sanitize(level.brief.strip())]
+    if level.backend == "netlab":
+        lines += ["", "This lab's network and programs start fresh each time you enter it."]
+    if lab.exists(level, root) and lab.changed_since_start(level, root):
+        lines += ["", "This level has changed since you started it. 'game reset' gets the new one."]
+    lines += ["", "Type 'game brief' for more, 'game hint' for help, 'exit' to leave."]
+    return lines
+
+
+def play_levels(level: Level | None, *, keep: bool = False, root: Path | None = None) -> None:
+    """Play a level, and the following ones if asked for. Shared by the CLI and the TUI."""
+    while level is not None:
+        missing = levels.missing_programs(level)
+        if missing:
+            print(
+                f"This level needs {', '.join(missing)}. 'athena games needs' says how to get it."
+            )
+            return
+        notice = notice_for(level)
+        if notice:
+            print(f"\n{notice}")
+        print("\n".join(opening_text(level, root)))
+        session = play(level, root)
+        if session.too_big:
+            print(
+                "\nThis level's folder grew past 1 GB, so Athena stopped it. "
+                f"'athena games reset {level.id}' clears it."
+            )
+            return
+        if session.solved_now and not keep:
+            lab.forget(level, root)
+        level = levels.next_after(level) if session.wants_next else None

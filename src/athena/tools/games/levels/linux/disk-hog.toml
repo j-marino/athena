@@ -1,0 +1,83 @@
+format = 1
+id = "linux/disk-hog"
+revision = 1
+title = "Remove the one file eating the space"
+order = 10
+chapter = "files"
+needs = ["du", "find", "sort"]
+teaches = ["du", "find -size"]
+goal = "The largest single file under srv is gone, and every other file is still there."
+brief = """
+A server has run out of space, and something under the srv folder grew far too large. The database
+and the backups are big as well, but they have to stay. Find the one runaway file and delete it.
+This is only a folder and not a real disk, but du and find work on it the same way.
+"""
+
+[setup]
+cwd = "srv"
+script = '''
+mkdir -p srv/app/.cache srv/app/logs srv/db srv/backups srv/site
+head -c 12M /dev/urandom > "srv/app/.cache/thumbs-$RANDOM.tmp"
+head -c 6M /dev/urandom > srv/db/main.db
+for week in 1 2 3 4; do
+  head -c 4M /dev/urandom > "srv/backups/week$week.tar"
+done
+head -c 1M /dev/urandom > srv/app/logs/app.log
+echo '<h1>Welcome</h1>' > srv/site/index.html
+echo 'listen 8080' > srv/app/app.conf
+'''
+
+[[checks]]
+type = "script"
+script = '''[ -z "$(find /lab/srv -name 'thumbs-*')" ]'''
+
+[[checks]]
+type = "script"
+script = '''
+cd /lab/srv || exit 1
+for name in db/main.db backups/week1.tar backups/week2.tar backups/week3.tar backups/week4.tar \
+  app/logs/app.log site/index.html app/app.conf; do
+  [ -f "$name" ] || exit 1
+done
+'''
+
+[[feedback]]
+when = { type = "script", script = '''[ "$(find /lab/srv/backups -type f 2>/dev/null | wc -l)" != 4 ]''' }
+says = "A backup is gone. The backups folder has a big total, but only because it holds several files. Use game reset and look for the largest single file."
+
+[[feedback]]
+when = { type = "file.absent", path = "srv/db/main.db" }
+says = "main.db is gone, and that was the live database. Use game reset, and compare the sizes of single files, not just the ones you can see with ls."
+
+[[feedback]]
+when = { type = "script", script = '''[ -n "$(find /lab/srv -name 'thumbs-*' -empty)" ]''' }
+says = "That file is empty now, which does free the space, but its name is still there. Remove it with rm."
+
+[hints]
+steps = [
+  "du adds up sizes, and a folder's total can mislead you. You want the largest single file, and it may be somewhere ls doesn't show by default.",
+  "du -a lists every file as well as every folder, hidden ones too. Pipe that through sort -n. Or ask find for files over a size with -size.",
+  "find . -type f -size +10M shows the file. Then: rm followed by the path it printed.",
+]
+
+[[solutions]]
+why = "Ask find for files over a size, then remove the one it names."
+run = ["find . -type f -size +10M", "rm \"$(find . -type f -size +10M)\""]
+
+[[solutions]]
+why = "List everything by size, and take the biggest file."
+run = ["du -a . | sort -n | tail -n 5", "find . -type f -printf '%s %p\\n' | sort -n | tail -n 1 | cut -d ' ' -f 2- | xargs rm"]
+
+[[not_solutions]]
+why = "The largest folder isn't the problem here: it just has several files in it."
+run = ["rm -r backups"]
+expect_says = "A backup is gone"
+
+[[not_solutions]]
+why = "This size also catches the database."
+run = ["find . -type f -size +5M -delete"]
+expect_says = "main.db is gone"
+
+[explain]
+what_changed = "The runaway file is gone. It was in a hidden folder, so ls alone wouldn't have shown it. du -a and find both look in hidden folders."
+bites = "If a running program still has a deleted file open, the space isn't freed until the program closes it or stops."

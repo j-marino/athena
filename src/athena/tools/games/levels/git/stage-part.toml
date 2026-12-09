@@ -1,0 +1,115 @@
+format = 1
+id = "git/stage-part"
+revision = 1
+title = "Commit part of a file"
+order = 50
+chapter = "basics"
+needs = ["git"]
+teaches = ["add -p"]
+goal = "Commit only the tea price change, with the message 'Fix tea price'. The SALE line should stay as an uncommitted change."
+brief = """
+prices.txt has two changes in it. The tea price is a real fix that should go out today. The SALE line
+at the bottom is an idea you haven't finished. They're in one file, so git add on the file would take
+both. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+for item in tea coffee juice water soda milk cake bread soup salad pie toast eggs jam; do
+  echo "$item 3.00" >> prices.txt
+done
+git add prices.txt
+git commit -qm 'Add price list'
+sed -i 's/^tea 3.00/tea 3.50/' prices.txt
+echo 'SALE everything half price' >> prices.txt
+"""
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+count = 2
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Fix tea price"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "main"
+path = "prices.txt"
+contains = "tea 3.50"
+
+[[checks]]
+type = "not"
+check = { type = "git.file_at", repo = "shop", ref = "main", path = "prices.txt", contains = "SALE" }
+
+[[checks]]
+type = "file.contains"
+path = "shop/prices.txt"
+text = "tea 3.50"
+
+[[checks]]
+type = "file.contains"
+path = "shop/prices.txt"
+text = "SALE everything"
+
+[[checks]]
+type = "git.path_status"
+repo = "shop"
+path = "prices.txt"
+status = " M"
+
+[[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "main", path = "prices.txt", contains = "SALE" }
+says = "The commit has the SALE line in it too, and that wasn't ready. git reset --soft HEAD~1 undoes the commit and keeps your changes."
+
+[[feedback]]
+when = { type = "not", check = { type = "file.contains", path = "shop/prices.txt", text = "SALE everything" } }
+says = "The SALE line isn't in your file any more, and it was never committed. Put it back, or use game reset to start again."
+
+[[feedback]]
+when = { type = "git.path_status", repo = "shop", path = "prices.txt", status = "MM" }
+says = "Part of the file is staged and part isn't. Check it with git diff --staged, and if only the tea price is there, commit it."
+
+[hints]
+steps = [
+  "git add can take part of a file. Git splits a file's changes into pieces, called hunks, and you choose.",
+  "Look at the -p option of git add. It asks about each hunk: y stages it, n leaves it.",
+  "git add -p prices.txt, answer y then n, then git commit -m 'Fix tea price'",
+]
+
+[[solutions]]
+why = "Stage the first hunk and not the second. The answers are piped in here, and you'd type them."
+run = ['''printf 'y\nn\n' | git add -p prices.txt''', "git commit -m 'Fix tea price'"]
+
+[[solutions]]
+why = "Without -p: keep a copy, make only the fix, commit it, then put your copy back."
+run = [
+  "cp prices.txt ../prices.keep",
+  "git restore prices.txt",
+  "sed -i 's/^tea 3.00/tea 3.50/' prices.txt",
+  "git add prices.txt",
+  "git commit -m 'Fix tea price'",
+  "mv ../prices.keep prices.txt",
+]
+
+[[not_solutions]]
+why = "Adding the whole file takes the unfinished line as well."
+run = ["git add prices.txt", "git commit -m 'Fix tea price'"]
+expect_says = "SALE line in it too"
+
+[[not_solutions]]
+why = "Throwing the changes away loses both of them."
+run = ["git restore prices.txt"]
+expect_says = "isn't in your file any more"
+
+[explain]
+what_changed = "The commit has the tea price only. The SALE line is still in your file, and git shows it as not committed."
+bites = "Changes close together land in one hunk. Then you need s to split it or e to edit it, and it's worth checking with git diff --staged."

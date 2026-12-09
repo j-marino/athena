@@ -1,0 +1,75 @@
+format = 1
+id = "networking/missing-route"
+revision = 1
+title = "Add the route to another network"
+order = 80
+chapter = "routes"
+backend = "netlab"
+needs = ["ip", "ss", "curl", "python3"]
+teaches = ["ip route", "gateways", "next hops"]
+goal = "curl http://10.47.0.2:8000/ works from your laptop."
+brief = """
+The file server moved to another network, 10.47.0.0/24. A router joins that network to yours, and your side of it is 10.46.0.2.
+curl can't connect from your laptop, because your laptop doesn't know that router leads there.
+You have the power to change routes here, with no sudo. On a real machine it'd be sudo ip route.
+"""
+
+[setup]
+boot = """
+lab_host router
+lab_host files
+lab_wire laptop 10.46.0.1/24 router 10.46.0.2/24
+lab_wire router 10.47.0.1/24 files 10.47.0.2/24
+lab_on files ip route add default via 10.47.0.1
+lab_on router sysctl -qw net.ipv4.ip_forward=1
+lab_service files files python3 -m http.server 8000 --directory /lab/files
+lab_wait_port files 8000
+"""
+
+[[setup.files]]
+path = "files/index.html"
+text = "<h1>Shared files</h1>\n"
+
+[[checks]]
+type = "net.http"
+url = "http://10.47.0.2:8000/"
+status = 200
+contains = "Shared files"
+
+[[feedback]]
+when = { type = "live.script", script = '''ip route get 10.47.0.2 2>/dev/null | grep -q ' via ' ''' }
+unless = { type = "live.script", script = '''ip route get 10.47.0.2 2>/dev/null | grep -q ' via 10.46.0.2 ' ''' }
+says = "That route went in, but it points at the wrong next hop. It should be the router's address on your own network."
+
+[[feedback]]
+when = { type = "live.script", script = '''ip route get 10.47.0.2 2>/dev/null | grep -q 'dev to-router' && ! ip route get 10.47.0.2 2>/dev/null | grep -q ' via ' ''' }
+says = "You told your laptop that 10.47.0.0/24 is directly on its cable, so it's asking for the server there and getting no reply. Packets for it have to go through the router, with via."
+
+[hints]
+steps = [
+  "Your laptop only knows how to reach the networks it's directly on. For anything else, a route has to say which machine to hand packets to.",
+  "ip route shows what your laptop knows. ip route add takes the network you want and, after via, a next hop on a network you can already reach.",
+  "ip route add 10.47.0.0/24 via 10.46.0.2",
+]
+
+[[solutions]]
+why = "A route for just that network, through the router."
+run = ["ip route add 10.47.0.0/24 via 10.46.0.2"]
+
+[[solutions]]
+why = "A default route: anything without a better route goes to the router."
+run = ["ip route add default via 10.46.0.2"]
+
+[[not_solutions]]
+why = "The next hop must be a machine that exists on your network."
+run = ["ip route add 10.47.0.0/24 via 10.46.0.9"]
+expect_says = "the wrong next hop"
+
+[[not_solutions]]
+why = "Without via, the laptop looks for the server on its own cable."
+run = ["ip route add 10.47.0.0/24 dev to-router"]
+expect_says = "Packets for it have to go through the router"
+
+[explain]
+what_changed = "Your laptop's routing table has a new entry, so packets for that network go to the router, and the router passes them on. The file server already had a route back."
+bites = "A route has to exist both ways. If the far side has no route back, your packets arrive and the replies vanish, which looks just like a block. Also, routes added with ip are gone after a reboot."

@@ -1,0 +1,173 @@
+format = 1
+id = "git/checkpoint-branches"
+revision = 1
+title = "Checkpoint: Sort out a morning on the wrong branch"
+order = 140
+chapter = "branches"
+needs = ["git"]
+teaches = ["branch", "stash", "cherry-pick", "reset"]
+goal = "main ends at 'Fix shop name' with no gift commits. feature/gifts has both gift commits. You're on feature/gifts, with your unfinished line still uncommitted."
+brief = """
+You worked on main all morning by mistake. Two commits about gifts belong on a new branch called
+feature/gifts. The commit between them, 'Fix shop name', really does belong on main. gifts.txt also
+has one more line you haven't committed. Nothing has been pushed. The folder is called shop.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+mkdir shop
+cd shop
+git init -q
+echo 'The Cornr Shop' > name.txt
+git add name.txt
+git commit -qm 'Add shop name'
+echo 'candle' > gifts.txt
+git add gifts.txt
+git commit -qm 'Add gift list'
+echo 'The Corner Shop' > name.txt
+git commit -qam 'Fix shop name'
+echo 'candle 4' > gifts.txt
+git commit -qam 'Add gift prices'
+echo 'mug 6' >> gifts.txt
+"""
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "main"
+subject = "Fix shop name"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+ref = "refs/heads/main"
+count = 2
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/main"
+path = "name.txt"
+contains = "The Corner Shop"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/main"
+path = "gifts.txt"
+exists = false
+
+[[checks]]
+type = "git.branch_top_subject"
+repo = "shop"
+branch = "feature/gifts"
+subject = "Add gift prices"
+
+[[checks]]
+type = "git.in_history"
+repo = "shop"
+ref = "refs/heads/feature/gifts"
+subject = "Add gift list"
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "refs/heads/feature/gifts"
+path = "gifts.txt"
+contains = "candle 4"
+
+[[checks]]
+type = "not"
+check = { type = "git.file_at", repo = "shop", ref = "refs/heads/feature/gifts", path = "gifts.txt", contains = "mug" }
+
+[[checks]]
+type = "git.current_branch"
+repo = "shop"
+branch = "feature/gifts"
+
+[[checks]]
+type = "file.contains"
+path = "shop/gifts.txt"
+text = "mug 6"
+
+[[checks]]
+type = "git.stash_count"
+repo = "shop"
+count = 0
+
+[[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "refs/heads/feature/gifts", path = "gifts.txt", contains = "mug" }
+says = "The mug line got committed on feature/gifts. It wasn't finished, so it should stay uncommitted. git reset --soft HEAD~1 undoes a commit and keeps its changes."
+
+[[feedback]]
+when = { type = "git.commit_count", repo = "shop", ref = "refs/heads/main", count = 1 }
+says = "main went back too far, so it has lost 'Fix shop name'. That commit belongs on main. You can copy one commit onto a branch."
+
+[[feedback]]
+when = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Fix shop name" }
+unless = { type = "git.branch_exists", repo = "shop", branch = "feature/gifts" }
+says = "main looks right, but feature/gifts doesn't exist, so the gift commits have no name now. git reflog can find them."
+
+[[feedback]]
+when = { type = "git.stash_count", repo = "shop", count = 1 }
+unless = { type = "not", check = { type = "file.contains", path = "shop/gifts.txt", text = "mug 6" } }
+says = "The mug line is back, but a copy is still in the stash. git stash drop removes it."
+
+[[feedback]]
+when = { type = "git.branch_exists", repo = "shop", branch = "feature/gifts" }
+unless = { type = "any", checks = [{ type = "git.commit_count", repo = "shop", ref = "refs/heads/main", count = 2 }, { type = "git.commit_count", repo = "shop", ref = "refs/heads/main", count = 1 }] }
+says = "feature/gifts exists, but main still has the gift commits. main should only keep 'Fix shop name'."
+
+[hints]
+steps = [
+  "Do this in order. Protect the unfinished line, give the gift commits a name, repair main, then go to the new branch and bring the line back.",
+  "You've used all of this: git stash, git branch, git reset --hard, git cherry-pick and git stash pop.",
+  "git stash, git branch feature/gifts, git reset --hard HEAD~3, git cherry-pick feature/gifts~1, git switch feature/gifts, git stash pop",
+]
+
+[[solutions]]
+why = "Put the line aside, name the commits, rebuild main, then go to the new branch and bring the line back."
+run = [
+  "git stash",
+  "git branch feature/gifts",
+  "git reset --hard HEAD~3",
+  "git cherry-pick feature/gifts~1",
+  "git switch feature/gifts",
+  "git stash pop",
+]
+
+[[solutions]]
+why = "Without a stash: take the unfinished line along onto the new branch, and repair main from a second folder."
+run = [
+  "git switch -c feature/gifts",
+  "git branch -f main HEAD~3",
+  "git worktree add ../fix main",
+  "git -C ../fix cherry-pick feature/gifts~1",
+  "git worktree remove ../fix",
+]
+
+[[not_solutions]]
+why = "reset --hard throws away the unfinished line, and going back three commits loses the fix too."
+run = ["git branch feature/gifts", "git reset --hard HEAD~3"]
+expect_says = "went back too far"
+
+[[not_solutions]]
+why = "A new branch doesn't take anything off main."
+run = ["git switch -c feature/gifts"]
+expect_says = "main still has the gift commits"
+
+[[not_solutions]]
+why = "Committing the line makes it easy to move, but it wasn't finished."
+run = [
+  "git commit -am 'More gifts'",
+  "git branch feature/gifts",
+  "git reset --hard HEAD~4",
+  "git cherry-pick feature/gifts~2",
+  "git switch feature/gifts",
+]
+expect_says = "mug line got committed"
+
+[explain]
+what_changed = "main has only the fix. feature/gifts keeps the gift commits. It also contains the original fix commit, and the unfinished line is still only in your folder."
+bites = "feature/gifts and main now hold the same fix under two different hashes. That's harmless here, but a rebase or merge later will have to notice it."
