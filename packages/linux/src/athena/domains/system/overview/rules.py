@@ -5,12 +5,12 @@ read is reported as such. A finding says why it matters and who should care, bec
 for a travelling laptop may be fine for a desktop at home.
 """
 
-import json
 import re
 from datetime import datetime
 
 from athena import contract
 from athena.contract import Action, Check, Evidence, Finding, Report
+from athena.core import parsing
 from athena.domains.system import packages as package_checks
 from athena.domains.system.overview import activity as attempts
 
@@ -72,11 +72,7 @@ def _failure(snapshot: dict, name: str) -> str:
     return snapshot["sources"][name].get("failure", "")
 
 
-def _json(text: str, default):
-    try:
-        return json.loads(text)
-    except ValueError:
-        return default
+_json = parsing.json_or
 
 
 def _root(snapshot: dict) -> tuple[dict | None, str]:
@@ -106,15 +102,7 @@ def _sshd_settings(text: str) -> dict[str, list[str]]:
 
 def _listening(snapshot: dict) -> list[tuple[str, str, str]]:
     """Protocol, address and port of what listens beyond this machine."""
-    found = []
-    for line in _stdout(snapshot, "listening").splitlines():
-        fields = line.split()
-        if len(fields) < 5:
-            continue
-        address, _, port = fields[4].rpartition(":")
-        if not address.startswith(_LOOPBACK):
-            found.append((fields[0], address, port))
-    return sorted(set(found))
+    return parsing.ss_listening(_stdout(snapshot, "listening"), _LOOPBACK)
 
 
 def _firewall(snapshot: dict) -> tuple[str, list[str]]:
@@ -132,20 +120,20 @@ def _firewall(snapshot: dict) -> tuple[str, list[str]]:
 
 def _active_wifi(snapshot: dict) -> dict | None:
     for line in _stdout(snapshot, "connections").splitlines():
-        fields = re.split(r"(?<!\\):", line)
+        fields = parsing.nmcli_fields(line)
         if len(fields) >= 4 and fields[1] == "802-11-wireless" and fields[3] == "activated":
             security = ""
             for row in _stdout(snapshot, "wifi").splitlines():
                 in_use, _, value = row.partition(":")
                 if in_use == "*":
                     security = value.strip()
-            return {"name": fields[0].replace("\\:", ":"), "security": security}
+            return {"name": parsing.nmcli_unescape(fields[0]), "security": security}
     return None
 
 
 def _has_vpn(snapshot: dict) -> bool:
     for line in _stdout(snapshot, "connections").splitlines():
-        fields = re.split(r"(?<!\\):", line)
+        fields = parsing.nmcli_fields(line)
         if len(fields) >= 2 and any(kind in fields[1] for kind in _VPN_TYPES):
             return True
     return False
