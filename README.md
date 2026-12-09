@@ -66,12 +66,18 @@ Flags ────────────────────────�
 
 ## Games
 
-Levels teach by doing. Each gives you a real problem and the real program, on a throwaway copy, and tells you when it's fixed. Any correct solution passes, because Athena checks how things ended up, not what you typed. There are 8 git levels so far.
+Levels teach by doing. Each gives you a real problem and the real program, on a throwaway copy, and tells you when it's fixed. Any correct solution passes, because Athena checks how things ended up, not what you typed.
 
 ```sh
-athena games                 # the levels, and what's next
+athena games                 # the subjects, and what's next
+athena games list git        # the levels in a subject
 athena games play git        # the next git level
+athena games needs           # which programs are missing, and how to get them
 ```
+
+There's also a Games page in the TUI. Pressing Enter on a level hands your whole terminal to it, and the TUI comes back when you leave.
+
+There are 93 levels: git (30), Linux (13), regex and text tools (8), bash scripting (8), SSH (6), networking and HTTP (8), SQL (9), security basics (5), and systemd unit files (6). The systemd levels teach writing unit files, and no service really runs in them, because that can't be done safely in a sandbox. SQL levels work with the `sqlite3` program, or with `python3 -m sqlite3` from Python 3.12 or newer.
 
 Inside a level, these help:
 
@@ -80,12 +86,26 @@ Inside a level, these help:
 | `game brief` | Read the longer description |
 | `game hint` | Get a hint. Ask again for more |
 | `game check` | See what's still wrong |
+| `game answer VALUE` | Say what you found, in levels that ask |
+| `game explain` | Read what the level was about |
 | `game solution` | See a solution |
 | `game reset` | Start the level again |
 | `game next` | Move on |
-| `exit` | Leave. Your work stays until you run `athena games reset ID` |
+| `exit` | Leave. Your work stays until you solve the level or reset it |
 
-**Safety and privacy.** Levels run in a sandbox with no network, and none of your files, git config or credentials. They need bubblewrap, and without it they can't start. What you type in a level is kept in memory to explain what you did, and is never saved. Your progress is only which levels you solved, when, and how many hints you used, in `~/.local/share/athena/games/progress.json`. Your work on a level is in `~/.cache/athena/games/run/`.
+Nothing is locked, and there are no points. If a level says something you already know, `athena games detail goal` keeps levels to just the goal and the result.
+
+**Your own levels.** A level is a text file. `athena games new mine/first` writes a working example in `~/.config/athena/games/mine/`, and `athena games verify PATH` proves a level works. A new folder there is a new subject, and a level with the same id as one of Athena's replaces it. Updates never touch these files. The first time you play levels you added, Athena says they aren't its own. Their text is treated as untrusted, and what they print goes through a filter, so they can't write to your clipboard or make your terminal type a reply. Share levels with care: the sandbox is the protection, and a bug in it or the kernel would be the remaining risk.
+
+**Safety and privacy.** Levels run in a sandbox with no network, and none of your files, git config or credentials. They need bubblewrap, and without it they can be read but not played. Games make no network requests. Hints and solutions are only shown, and nothing types or runs them for you.
+
+Levels also have limits, so a mistake stays inside the level. They can start up to 256 processes and use up to 2 GB of memory, and a level's folder can grow to 1 GB before Athena stops it. Where your system allows it, systemd enforces the process and memory limits, so a program that uses too much memory is stopped without ending your shell. Elsewhere Athena sets them with `ulimit`, which is a little less exact. If you run something that uses up every process, your shell can't start anything else, but `exit` still works at once.
+
+Levels about networks and servers use a private network that exists only inside the level, built with the same tools a real one uses. It can't reach your real network. Their "other computers" have their own addresses but share the level's files. They need user namespaces, which some systems restrict, and `athena games needs` tells you if yours does.
+
+What you type in a level is kept in memory to explain what you did, and is never saved. Your progress is only which levels you solved, when, and how many hints you used, in `~/.local/share/athena/games/progress.json`. Your work on a level is in `~/.cache/athena/games/run/`. It's removed when you solve the level (`play --keep` keeps it), and if you haven't played it for 30 days. `athena games reset ID` clears one, `athena games clean` clears them all, and `athena games forget` clears your progress, after asking.
+
+Add `--json` to `list`, `show`, `check`, `hint`, `solution`, `needs` and others for output a script or an AI can read. A missing program or sandbox gives exit code 5. Solutions only appear from `solution --json`.
 
 ## System
 
