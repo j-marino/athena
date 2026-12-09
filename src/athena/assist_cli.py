@@ -49,7 +49,8 @@ def build(discovery: Discovery) -> typer.Typer:
             "Examples:\n"
             "athena assist install   add the hook to your shell, once (it asks first)\n"
             "athena assist           ideas for what you run in your other terminals\n"
-            "athena assist status    whether the hook is installed and watching\n\n"
+            "athena assist status    whether the hook is installed and watching\n"
+            "athena assist ideas ctf off   no CTF ideas, for ordinary curl or git clone\n\n"
             "Only commands are seen, after you run them, never their output. A command\n"
             "starting with a space is skipped."
         ),
@@ -152,6 +153,35 @@ def build(discovery: Discovery) -> typer.Typer:
             typer.echo(terminal.hook(shell or _default_shell()), nl=False)
         except terminal.TerminalError as exc:
             _fail(str(exc))
+
+    @app.command()
+    def ideas(
+        part: Annotated[
+            str | None, typer.Argument(help="A part, like ctf or linux. Leave out to list them.")
+        ] = None,
+        state: Annotated[str | None, typer.Argument(help="on or off.")] = None,
+    ) -> None:
+        """Turn one part's ideas on or off, like CTF ideas on a machine you use for other work.
+
+        With nothing after it, it lists each part with ideas and whether they're on. It changes
+        every assistant, the TUI's too, from the next command you run.
+        """
+        known = cli_assist.idea_parts()
+        off = cli_assist.ideas_off()
+        if part is None:
+            for name in known:
+                shown = "off" if name in off else "on"
+                console.print(f"{name}: {shown}", markup=False, highlight=False)
+            console.print(
+                Text("Change one with: athena assist ideas PART on|off", style="dim"),
+            )
+            return
+        if part not in known:
+            _fail(f"No installed part called {part} has ideas. These do: {', '.join(known)}.")
+        if state not in ("on", "off"):
+            _fail("Say on or off, like: athena assist ideas ctf off")
+        cli_assist.set_ideas(part, state == "on")
+        console.print(f"{part} ideas are {state}.", markup=False, highlight=False)
 
     @app.command()
     def status() -> None:
