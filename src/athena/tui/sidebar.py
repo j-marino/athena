@@ -6,6 +6,7 @@ only one page gets no heading, since a heading over a single row only adds noise
 owns, like Ask, come first without a heading. Recipe folders a person made go under "Your recipes".
 """
 
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
@@ -129,6 +130,10 @@ def _owns(owner: Owner, name: str, is_section: bool) -> bool:
     return name in (owner.sections if is_section else owner.tools)
 
 
+# A held arrow key repeats about every 30 to 50 ms. Two moves this close together count as held.
+REPEAT_SECONDS = 0.12
+
+
 class Sidebar(OptionList):
     """An option list with group headings. Enter on a heading folds or unfolds it."""
 
@@ -150,7 +155,29 @@ class Sidebar(OptionList):
         named = {group.name for group in groups if group.name}
         self._folded = {name for name in folded if name in named}
         self._rows: list[tuple[Group, Page | None]] = []
+        self._moves = (0.0, 0.0)
         self._fill()
+
+    @property
+    def held(self) -> bool:
+        """Whether the last move came from an arrow key held down, rather than one press."""
+        previous, last = self._moves
+        if not previous:
+            return False
+        # A move made by code, like opening a suggestion's page, comes long after any key.
+        recent = time.monotonic() - last < REPEAT_SECONDS
+        return recent and last - previous < REPEAT_SECONDS
+
+    def _moved_by_key(self) -> None:
+        self._moves = (self._moves[1], time.monotonic())
+
+    def action_cursor_down(self) -> None:
+        self._moved_by_key()
+        super().action_cursor_down()
+
+    def action_cursor_up(self) -> None:
+        self._moved_by_key()
+        super().action_cursor_up()
 
     @property
     def folded(self) -> frozenset[str]:
