@@ -5,10 +5,10 @@ This is the working plan, kept in the repo so it changes with the code. Measurem
 **The call:** stay Python. "Starts at login" needs no resident process. Rust only enters for something that truly must stay resident, or under the other gates in 1.4.
 
 **Progress on `linux-poweruser`:**
-- **Done:** Phases 0 to 3b, G1, G2, G3, M1, M2, the machine overview (6b), questions (6c), `athena collect`, attempts and warnings (4.15), packages for dnf (part of 7), and tips (10, without witness-tested rewrites).
-- **M3 done, with one gap:** parts are separate packages, and installing each was tried for real, from built wheels. The tests aren't sorted by part yet, so a part alone gets smoke checks in CI, not its own suite. Flag notes also stay in core for now.
-- **Next:** Phase 4 (bringing the older tools onto the contract), the rest of Phase 6 (a sampled bottleneck view), Phase 8 (`athena cmd`), Phase 11 and Phase 12.
-- **Waiting on the owner:** G4 and G5 need decision 34, since they download programs. A person still has to play the levels: G1's definition of done asks for it.
+- **Done:** Phases 0 to 3b, G1, G2, G3, M1, M2, M3, Phase 4, the machine overview (6b), questions (6c), `athena collect`, warnings (4.15), bottlenecks (6), dnf packages (part of 7), `athena cmd` (8), tips (10, without witness-tested rewrites), improvements, `doctor` and `debug-bundle` (11), and the repositioning text (12). Overview findings suggest game levels (`practice.json`).
+- **In progress with agents:** a review of every game subject, Docker and Kubernetes (G4 and G5, downloads approved by the owner), and a new `systems` part for Rust.
+- **Left out on purpose for now:** login start (Phase 9, optional, and tips no longer need it), apt and pacman backends, the rule-keyed ranking of 5b (older findings use provisional rule ids), sorting tests by part so each part is proven alone in CI, splitting flag notes by part, and the external plugin protocol.
+- **Waiting on a person:** playing the levels, and running `athena collect` under real sudo.
 
 **Measured after Phase 3, on the benchmark in `scripts/bench.py`:** the flag search went from 1,591 ms to 248 ms on 4 MiB (the plan's estimate of 590x was for two patterns alone, and the other steps remain), and `athena decode auto` from about 360 ms to about 120 ms. The bash hook went from about 900 µs to 30 µs per prompt.
 

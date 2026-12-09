@@ -10,7 +10,7 @@ PART = Part(
     summary="See how your machine is doing, why, and how to improve and secure it.",
     root=Path(__file__).resolve().parent,
     tools=("system", "overview", "packages", "tips", "cmd"),
-    commands=("collect",),
+    commands=("collect", "debug-bundle"),
     provides={
         "answers": "athena.domains.system.overview.answers",
         "command_help": "athena.domains.shell.command_help",

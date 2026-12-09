@@ -64,7 +64,8 @@
     "cmd"
    ],
    "commands": [
-    "collect"
+    "collect",
+    "debug-bundle"
    ],
    "topics": [
     "ssh",

@@ -703,3 +703,31 @@ async def test_the_page_shows_the_overview_without_freezing(monkeypatch):
 def test_a_radio_with_no_service_is_described_plainly():
     snap = fail(snapshot(bt_service="inactive\n"), "bluetooth", "failed")
     assert "bt.no_service" in by_rule(snap)
+
+
+def test_only_measured_problems_are_suggested():
+    rule = by_rule(
+        snapshot(journal_size="Archived and active journals take up 1.8G in the file system.")
+    )
+    assert rule["improve.journal_large"].title.startswith("System logs are taking up 1.8 GB")
+    [action] = rule["improve.journal_large"].actions
+    assert action.needs_root and not action.safe_to_run
+    small = "Archived and active journals take up 300.0M in the file system."
+    assert "improve.journal_large" not in by_rule(snapshot(journal_size=small))
+
+
+def test_trimming_is_only_mentioned_for_ssds_with_it_off():
+    ssd = "nvme0n1 0 disk\nzram0 0 disk\n"
+    assert "improve.trim_off" in by_rule(snapshot(disk_kinds=ssd, fstrim="disabled\n"))
+    assert "improve.trim_off" not in by_rule(snapshot(disk_kinds=ssd, fstrim="enabled\n"))
+    assert "improve.trim_off" not in by_rule(
+        snapshot(disk_kinds="sda 1 disk\n", fstrim="disabled\n")
+    )
+    assert "improve.trim_off" not in by_rule(
+        snapshot(disk_kinds="zram0 0 disk\n", fstrim="disabled\n")
+    )
+
+
+def test_many_kernels_are_noted():
+    kernels = "".join(f"kernel-7.0.{n} Mon\n" for n in range(5))
+    assert by_rule(snapshot(kernels=kernels))["improve.old_kernels"].severity == "info"

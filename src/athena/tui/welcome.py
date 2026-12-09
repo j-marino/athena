@@ -31,7 +31,7 @@ _____ _/  |_|  |__   ____   ____ _____
 (____  /__| |___|  /\___  >___|  (____  /
      \/          \/     \/     \/     \/
 """
-TAGLINE = "Wisdom and strategy for reconnaissance, OSINT and CTFs"
+TAGLINE = "Understand and improve your Linux machine, and learn as you go"
 HELP = """\
 Use the arrow keys in the sidebar to look around, and Enter to go in.
 Press Tab to move around a page, A for the clipboard assistant, and T to change the colour
