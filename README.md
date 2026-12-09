@@ -2,7 +2,41 @@
 
 Understand and improve your Linux machine, and learn as you go. Athena shows who can get into your machine and what's holding it back, explains commands, teaches through real hands-on levels, and helps with CTFs. There's no AI in it, and it never changes anything by itself.
 
-> **Early development.** Expect bugs and a small feature set. Results can include false positives or errors, so check anything important yourself. Commands and file formats may still change.
+> **Early development.** Expect bugs. Results can include false positives or errors, so check anything important yourself. Commands and file formats may still change.
+
+## What it does
+
+**Understand your machine**
+- **One-screen overview.** `athena overview` covers who can log in, open ports, security basics, updates, recovery and health. It also lists what it couldn't check, so a short list isn't mistaken for an all-clear.
+- **What's slowing it down.** `athena system bottlenecks` shows what programs are really waiting on, and `athena system boot` shows where your boot time goes.
+- **Package health.** `athena packages` finds security updates, leftovers from old system versions and broken dependencies. It only understands `dnf` so far.
+
+**Your network and security**
+- **Network checks.** Athena warns about open or badly encrypted Wi-Fi, and says nothing about protected networks. It shows what's listening and what your firewall lets in, and it never scans your network or anyone else's.
+- **Who's trying to get in.** `athena overview activity` shows failed SSH and sudo attempts, and flags a login that worked after failed tries.
+- **Root only when you ask.** `sudo "$(which athena)" collect` reads what only root can see, saves it for you alone, and changes nothing. Everything else refuses to run as root.
+
+**Running in the background, if you want it**
+- **Warnings and history.** `athena background on` adds a small check about once an hour. It warns about things like a new SSH key, a new account or a new open port, and tracks your boot times. No Athena process stays running between checks, and warnings can be up to about an hour late.
+- **Command tips.** `athena tips on` learns when a terminal closes, and only mentions serious time saves and missed flags. It keeps shapes and counts, never your arguments.
+
+Both are off until you turn them on.
+
+**Learn by doing**
+- **Hands-on games.** Fix real problems with real programs in a sandbox: git, Linux, regex, bash, SSH, networking, SQL, security and systemd. The overview suggests levels for what it finds on your machine.
+- **Explain any command.** `athena cmd explain 'tar -xzf x.tgz'` says what each flag does, and `athena cmd check` warns about risky commands. Neither runs them.
+- **Ask in plain English.** `athena ask "is this wifi safe"` matches your question to a written answer, using live checks where it can.
+
+**Also in the box**
+- **CTF tools.** Find flags and clues in files, decode text, look for hidden data in images and audio, and test websites you're allowed to test.
+- **OSINT and screen tools.** Check where a username exists, clean up links and addresses, and read QR codes and text from your screen.
+- **Only what you want.** Install just the parts you use, like `uv tool install '.[games]'`.
+
+**How it behaves**
+- **No AI.** Answers come from written rules, so anyone can check how Athena got them.
+- **It doesn't change your system.** Suggested commands are yours to run, with what they do and, where there is one, how to undo them.
+- **Nothing leaves your machine,** apart from things you ask for, like downloading a wordlist or inspecting a website.
+- **Readable by scripts and AI.** Commands that report something take `--json`, in one shape described by `athena schema`.
 
 ## Who it's for
 
