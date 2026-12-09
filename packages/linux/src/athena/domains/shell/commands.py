@@ -21,6 +21,8 @@ _OPTION = re.compile(
     r"(--?[A-Za-z0-9][A-Za-z0-9-]*)"  # The flag, then at most one value, like =DIR, <n> or [=WHEN].
     r"(?:\[?[= ]?(?:<[^>]*>|[A-Z_][A-Z0-9_:.-]*|[a-z_]+)(?:\[[^\]]*\])?\]?|\[=[^\]]*\])?"
 )
+_PROTOCOLS = re.compile(r"^\((?:[A-Z0-9]+ ?)+\)\s+")
+_UNFINISHED = {"a", "an", "the", "of", "to", "with", "for", "by", "and", "or", "in", "on", "from"}
 _SEPARATOR = re.compile(r"\s*(?:\||&&|;|\|\|)\s*")
 
 
@@ -59,9 +61,14 @@ def _option_line(text: str) -> tuple[list[str], str]:
 def _first_clause(lines: list[str]) -> str:
     """The start of a description. If it's not a real sentence, it isn't used."""
     text = " ".join(" ".join(line.split()) for line in lines)
-    text = re.split(r"(?<=[.;:])\s", text, maxsplit=1)[0].rstrip(".;:")
+    # curl starts each one with the protocols it applies to, like (HTTP FTP).
+    text = _PROTOCOLS.sub("", text)
+    # A full stop straight after a space is a value, as in ls's "starting with .", not an end.
+    text = re.split(r"(?<=\S[.;:])\s", text, maxsplit=1)[0].rstrip(".;:").rstrip()
     if len(text) < 5 or " " not in text or text.startswith("-") or len(text) > MAX_MEANING:
         return ""
+    if text.rsplit(" ", 1)[-1].casefold() in _UNFINISHED:
+        return ""  # It stops mid-sentence, so it would say less than it seems to.
     return text[0].lower() + text[1:] if text[1:2].islower() else text
 
 
@@ -70,6 +77,10 @@ def parse_manual(text: str) -> dict[str, str]:
     lines = text.splitlines()
     found: dict[str, str] = {}
     conflicted: set[str] = set()
+    # A meaning given to flags on two different lines doesn't tell them apart, as when grep
+    # starts both -c and -l with "Suppress normal output". Neither gets it.
+    lines_for: dict[str, set[int]] = {}
+    names_for: dict[str, set[str]] = {}
     for index, line in enumerate(lines):
         match = _FLAG_LINE.match(line)
         if not match:
@@ -86,10 +97,15 @@ def parse_manual(text: str) -> dict[str, str]:
         meaning = _first_clause(body)
         if not meaning:
             continue
+        lines_for.setdefault(meaning, set()).add(index)
+        names_for.setdefault(meaning, set()).update(names)
         for name in names:
             if name in found and found[name] != meaning:
                 conflicted.add(name)
             found.setdefault(name, meaning)
+    for meaning, where in lines_for.items():
+        if len(where) > 1:
+            conflicted |= names_for[meaning]
     return {name: meaning for name, meaning in found.items() if name not in conflicted}
 
 

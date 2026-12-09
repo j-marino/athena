@@ -18,7 +18,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from athena.core import filetypes, parts, recipe_scan, recipes, sandbox
+from athena.core import filetypes, parts, recipe_scan, recipes, sandbox, settings
 from athena.core.findings import Finding
 from athena.core.sanitize import sanitize
 from athena.core.suggestion import COPY, Suggestion
@@ -33,6 +33,8 @@ REMEMBERED_IDEAS = 30
 MAX_LISTED = 200
 _GLOB = re.compile(r"[*?\[]")
 _WRAPPERS = {"sudo", "doas", "time", "nice", "nohup", "command", "builtin", "exec", "env"}
+# The parts whose ideas a person turned off, like CTF ideas on a machine used for other work.
+OFF_SETTING = "assist_ideas_off"
 
 
 @dataclass
@@ -72,13 +74,37 @@ def suggest(command: Command, session: Session | None = None) -> list[Suggestion
     files = _files(command, words)
     used = session.note_run(command, program, files) if session else {program}
     found: list[Suggestion] = []
-    for handler in parts.providers("assist"):
-        found += handler.on_command(command, words, program, files, used)
+    off = ideas_off()
+    for part, handler in parts.providers_by_part("assist"):
+        if part not in off:
+            found += handler.on_command(command, words, program, files, used)
     unique: dict[str, Suggestion] = {}
     for item in found:
         unique.setdefault(item.payload or item.title, item)
     ideas = sorted(unique.values(), key=lambda item: item.confidence == "low")
     return session.only_new(command, ideas) if session else ideas[:MAX_SUGGESTIONS]
+
+
+def idea_parts() -> list[str]:
+    """The installed parts that have ideas to give, whether they're on or off."""
+    return [part for part, _handler in parts.providers_by_part("assist")]
+
+
+def active_parts() -> list[str]:
+    """The parts whose ideas are on, so one part can leave a job to another that does it."""
+    off = ideas_off()
+    return [part for part in idea_parts() if part not in off]
+
+
+def ideas_off() -> set[str]:
+    value = settings.get(OFF_SETTING, [])
+    return {str(name) for name in value} if isinstance(value, list) else set()
+
+
+def set_ideas(part: str, on: bool) -> None:
+    """Turn one part's ideas on or off, for every assistant from now on."""
+    off = ideas_off() - {part} if on else ideas_off() | {part}
+    settings.set_value(OFF_SETTING, sorted(off))
 
 
 def _offer(

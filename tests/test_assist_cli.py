@@ -85,3 +85,22 @@ def test_flag_notes_can_be_left_out(out):
     item = Suggestion("assist", "Extract", COPY, "binwalk -e a.png", "Why.")
     assist_cli._print(Command("1", 0, "/tmp", "binwalk a.png"), [item], True, None)
     assert "extract the file types" not in out.getvalue()
+
+
+def test_a_parts_ideas_can_be_turned_off_from_the_command_line():
+    from typer.testing import CliRunner
+
+    from athena.cli import build_app
+    from athena.core import cli_assist
+    from athena.core.registry import discover
+
+    app, runner = build_app(discover()), CliRunner()
+    listed = runner.invoke(app, ["assist", "ideas"]).stdout
+    assert "ctf: on" in listed and "linux: on" in listed
+    assert "ctf ideas are off" in runner.invoke(app, ["assist", "ideas", "ctf", "off"]).stdout
+    assert cli_assist.ideas_off() == {"ctf"}
+    assert "ctf: off" in runner.invoke(app, ["assist", "ideas"]).stdout
+    assert runner.invoke(app, ["assist", "ideas", "ctf", "maybe"]).exit_code == 1
+    assert runner.invoke(app, ["assist", "ideas", "nopart", "off"]).exit_code == 1
+    runner.invoke(app, ["assist", "ideas", "ctf", "on"])
+    assert cli_assist.ideas_off() == set()
