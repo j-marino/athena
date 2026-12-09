@@ -34,6 +34,7 @@ NO_JSON = {
     "background notifications": "one change",
     # They change one thing, and say so in a line.
     "assist uninstall": "one change",
+    "assist ideas": "one change, or a short on/off list",
     "games detail": "one change",
     "games new": "prints a path",
     "osint person add": "one change",
