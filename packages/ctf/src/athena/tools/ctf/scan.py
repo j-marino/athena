@@ -214,8 +214,8 @@ def _analyze_data(
         yield from deeper.layered_text(relative, data, prefix)
         text = data[: 1024 * 1024].decode("utf-8", "replace")
         if RSA_VALUES.search(text):
-            for found_kind, title, detail in rsa.analyse(text, prefix):
-                yield Finding(relative, found_kind, "crypto", title, detail)
+            for found_kind, title, detail, rule in rsa.analyse(text, prefix):
+                yield Finding(relative, found_kind, "crypto", title, detail, rule=rule)
 
     def inside(member: PurePath, inner: str, content: bytes, member_size: int):
         return _analyze_data(

@@ -197,8 +197,9 @@ def test_the_real_tui_hands_over_to_a_level_and_comes_back():
     terminal = Terminal()
     try:
         terminal.wait_for("Games")
-        # The sidebar starts on the first page, so move down until Games shows.
-        for _ in range(12):
+        # The sidebar starts on the first page, so move down until Games shows. Group headings
+        # are rows too, so this allows for more than the number of pages.
+        for _ in range(24):
             if "Levels" in terminal.seen:
                 break
             terminal.type("\x1b[B")

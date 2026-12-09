@@ -33,7 +33,8 @@ _____ _/  |_|  |__   ____   ____ _____
 """
 TAGLINE = "Understand and improve your Linux machine, and learn as you go"
 HELP = """\
-Use the arrow keys in the sidebar to look around, and Enter to go in.
+Use the arrow keys in the sidebar to look around, and Enter to go in. Enter on a group's
+name folds it away or opens it again, and so do the left and right arrows.
 Press Tab to move around a page, A for the clipboard assistant, and T to change the colour
 scheme. q quits."""
 

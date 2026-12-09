@@ -124,10 +124,14 @@ def list_levels(
 
 
 @app.command()
-def show(level_id: IdArgument) -> None:
+def show(level_id: IdArgument, as_json: JsonOption = False) -> None:
     """Show a level: its goal, its story, and where your code is."""
-    level = _find(level_id)
-    _say(session.describe(level, levels.subject_of(level)))
+    level = _find(level_id, as_json, f"show {level_id}")
+    text = session.describe(level, levels.subject_of(level))
+    if as_json:
+        report.show(report.level_text(f"show {level_id}", level, text))
+        return
+    _say(text)
 
 
 def _pick(target: str | None) -> Level | None:
@@ -231,39 +235,63 @@ def picture(
 def hint(
     level_id: IdArgument,
     number: Annotated[int, typer.Argument(help="How many hints to show.")] = 1,
+    as_json: JsonOption = False,
 ) -> None:
     """Show a level's hints, from the idea to the exact change."""
-    level = _find(level_id)
-    _say(session.hint_text(level, number))
+    level = _find(level_id, as_json, f"hint {level_id}")
+    text = session.hint_text(level, number)
+    if as_json:
+        report.show(report.level_text(f"hint {level_id}", level, text))
+        return
+    _say(text)
 
 
 @app.command()
-def solution(level_id: IdArgument) -> None:
+def solution(level_id: IdArgument, as_json: JsonOption = False) -> None:
     """Show a way to solve a level, if you want to."""
-    level = _find(level_id)
-    _say(session.solution_text(level))
+    level = _find(level_id, as_json, f"solution {level_id}")
+    text = session.solution_text(level)
+    if as_json:
+        report.show(report.level_text(f"solution {level_id}", level, text))
+        return
+    _say(text)
 
 
 @app.command("explain")
-def explain_level(level_id: IdArgument) -> None:
+def explain_level(level_id: IdArgument, as_json: JsonOption = False) -> None:
     """Say what a level taught, where it bites, and how it's used in real systems."""
-    level = _find(level_id)
-    _say(session.explain_text(level, levels.subject_of(level)))
+    level = _find(level_id, as_json, f"explain {level_id}")
+    text = session.explain_text(level, levels.subject_of(level))
+    if as_json:
+        report.show(report.level_text(f"explain {level_id}", level, text))
+        return
+    _say(text)
 
 
 @app.command()
 def error(
     code: Annotated[str, typer.Argument(metavar="CODE", help="A compiler error, like E0382.")],
+    as_json: JsonOption = False,
 ) -> None:
     """Say what a compiler error means, in plain English."""
     wanted = code.upper()
     for subject in levels.subjects():
         known = subject.errors.get(wanted)
         if known:
+            link = subject.error_link.format(code=wanted)
+            if as_json:
+                report.show(report.error_note(f"error {wanted}", wanted, known, link))
+                return
             _say(f"{wanted}: {known['title']}\n\n{known['plain']}\n\nWhat to try: {known['try']}")
-            _say(f"\nMore: {subject.error_link.format(code=wanted)}")
+            _say(f"\nMore: {link}")
             return
-    _fail(f"Athena has no note on {sanitize(code)}. 'rustc --explain {sanitize(wanted)}' may help.")
+    message = (
+        f"Athena has no note on {sanitize(code)}. 'rustc --explain {sanitize(wanted)}' may help."
+    )
+    if as_json:
+        report.show(report.failure(f"error {sanitize(code)}", message))
+        raise typer.Exit(EXIT_FAILED)
+    _fail(message)
 
 
 @app.command()
@@ -358,6 +386,7 @@ def verify_levels(
     target: Annotated[
         str | None, typer.Argument(metavar="[ID|LANGUAGE]", help="What to prove. Default: all.")
     ] = None,
+    as_json: JsonOption = False,
 ) -> None:
     """Prove levels work: their start fails, solutions pass and wrong answers fail."""
     if target is None:
@@ -365,15 +394,21 @@ def verify_levels(
     elif levels.subject_info(target) is not None:
         chosen = levels.in_subject(target)
     else:
-        chosen = [_find(target)]
-    bad = 0
+        chosen = [_find(target, as_json, "verify")]
+    results: dict[str, list[str]] = {}
     with tempfile.TemporaryDirectory(prefix="athena-verify-") as scratch:
         for level in chosen:
-            found = verify.problems(level, Path(scratch))
+            found = results[level.id] = verify.problems(level, Path(scratch))
+            if as_json:
+                continue
             _say(f"{'ok ' if not found else 'BAD'} {level.id}")
             for problem in found:
                 _say(f"    {problem}")
-            bad += bool(found)
+    if as_json:
+        built = report.verified("verify", results)
+        report.show(built)
+        raise typer.Exit(built.exit_code)
+    bad = sum(bool(found) for found in results.values())
     _say(f"\n{len(chosen) - bad} of {len(chosen)} levels proved.")
     if bad:
         raise typer.Exit(EXIT_FAILED)

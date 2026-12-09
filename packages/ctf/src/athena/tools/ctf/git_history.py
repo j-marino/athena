@@ -56,6 +56,7 @@ def read(repo: Path, relative: str, prefix: str) -> Iterator[Finding]:
         + "\nRead the messages: one like 'remove secrets' says exactly where to look. Earlier "
         "versions of every file are still in the history.",
         (f"{where} log --all --oneline", f"{where} show COMMIT"),
+        rule="ctf.git.history",
     )
     if stashes:
         yield Finding(
@@ -82,6 +83,7 @@ def read(repo: Path, relative: str, prefix: str) -> Iterator[Finding]:
                 f"{line[1:].strip()}\nRemoved in commit {commit}\nDeleting a line in a new "
                 "commit doesn't remove it from the old ones.",
                 (f"{where} log --all -p -S {line[1:].strip()[:30]!r}",),
+                rule="ctf.git.removed_secret",
             )
     seen = set()
     history = "\n".join(changes).encode("utf-8", "replace")
