@@ -16,12 +16,15 @@ from athena.safety import probe
 runner = CliRunner()
 
 
+# Sections that are built, and so have tests of their own instead.
+BUILT = {"connections"}
+
+
 @pytest.mark.parametrize(
     ("arguments", "sections"),
     [
         ([], DEFAULT),
         (["usb"], ("hardware",)),
-        (["connections"], ("connections",)),
         (["radio"], ("radio",)),
         (["public"], ("public",)),
     ],
@@ -31,9 +34,16 @@ def test_each_section_says_it_was_not_checked(arguments, sections):
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["schema"] == SCHEMA and data["command"]["tool"] == "recon"
-    assert data["status"] == "partial" and data["findings"] == []
-    assert [check["id"] for check in data["checks"]] == sorted(f"recon.{n}" for n in sections)
-    assert {check["status"] for check in data["checks"]} == {"skipped"}
+    stubs = [name for name in sections if name not in BUILT]
+    checks = [check for check in data["checks"] if check["id"].count(".") == 1]
+    assert [check["id"] for check in checks] == sorted(f"recon.{n}" for n in stubs)
+    assert {check["status"] for check in checks} == {"skipped"}
+    assert data["status"] == "partial"
+    assert not [
+        f
+        for f in data["findings"]
+        if not f["rule"].startswith(("recon.net", "recon.vpn", "recon.dns"))
+    ]
 
 
 @pytest.mark.parametrize("arguments", [["usb", "found"], ["usb", "image", "found.img"]])
@@ -113,10 +123,14 @@ def test_a_probe_without_a_timeout_uses_its_own(monkeypatch):
     assert seen == [probe.RECON_TIMEOUT, probe.DEFAULT_TIMEOUT, 3]
 
 
-async def test_the_page_shows_four_cards_and_untrusted_text_stays_plain():
+async def test_the_page_shows_four_cards_and_untrusted_text_stays_plain(monkeypatch):
     from textual.app import App
 
+    from athena.domains.recon import connections
     from athena.tools.recon.pane import ReconCard, ReconPane
+
+    # The real read takes most of a second for the firewall, longer on a busy test machine.
+    monkeypatch.setattr(connections, "collect", lambda: {})
 
     class Host(App):
         def compose(self):
@@ -143,7 +157,7 @@ async def test_the_page_shows_four_cards_and_untrusted_text_stays_plain():
         await pilot.press("enter")
         await pilot.pause()
         assert cards[1].has_class("chosen")
-        assert "Connections isn't built yet" in screen()
+        assert "Connections isn't built yet" not in screen()
         assert "Radio isn't built yet" not in screen()
 
 
@@ -185,9 +199,11 @@ async def test_the_guide_and_lookup_keys_say_they_are_not_built():
 
 
 async def test_a_section_can_ask_to_be_read_again_while_the_page_is_open(monkeypatch):
-    from athena.domains.recon import hardware
+    from athena.domains.recon import connections, hardware
 
     reads = []
+    # Connections reads the firewall, which takes most of a second. Not what this test is about.
+    monkeypatch.setattr(connections, "collect", lambda: {})
     monkeypatch.setattr(hardware, "REFRESH_SECONDS", 0.05, raising=False)
     monkeypatch.setattr(hardware, "collect", lambda: reads.append(1) or {"built": False})
     app = _host()

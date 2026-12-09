@@ -259,7 +259,7 @@ athena collect --forget          # deletes it
 
 - `usb`: what's plugged in, and devices that pretend to be something else, like a "stick" that can type.
 - `usb found` and `usb image`: steps for a USB stick you found, and reading a copy of it in the sandbox, never mounted.
-- `connections`: your connections, grouped by program and by who owns the other end.
+- `connections` (**built**): what your machine talks to, grouped by program and by who owns the other end. It points out services listening on every address instead of only this machine, with the fix to copy (like a database other devices on your Wi-Fi could reach), whether a VPN is on and whether IPv6 goes around it, and where your name (DNS) lookups go and whether they're encrypted. `athena recon connections --watch` shows connections live with their addresses, every 5 seconds, and keeps nothing. A saved snapshot holds counts, programs, ports and owner names, never a remote address or your own. Owner names from DB-IP.com: its free data (CC BY 4.0), read from disk from Fedora's `dbip-lite-asn` package (`sudo dnf install dbip-lite-asn`), so naming an owner contacts nothing. The names are likely, not certain.
 - `radio`: how crowded your Wi-Fi channel is, open networks nearby, and whether your Wi-Fi address is random.
 - `public`: your public address and who owns it.
 
