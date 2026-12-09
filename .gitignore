@@ -18,6 +18,7 @@ lib/
 lib64/
 parts/
 !src/athena/parts/
+!packages/*/src/athena/parts/
 sdist/
 var/
 wheels/

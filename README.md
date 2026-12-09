@@ -18,8 +18,28 @@ You need [uv](https://docs.astral.sh/uv/), Tesseract for reading text from image
 sudo dnf install uv tesseract wl-clipboard bubblewrap
 git clone https://github.com/j-marino/athena.git
 cd athena
-uv tool install '.[snip]'
+uv tool install '.[all]'
 ```
+
+**Only want some of it?** Athena comes in parts, and you only install what you want:
+
+| Part | What's in it |
+|---|---|
+| `linux` | Overview, packages, boot, tips |
+| `games` | Learn git, Linux and more by fixing real problems |
+| `ctf` | CTF, Steg, Decode, Web and Wordlists |
+| `osint` | OSINT, and Links & IPs |
+| `screen` | Screen capture, QR codes and reading text. `.[all,snip]` adds screen snipping |
+
+```sh
+uv tool install '.[games]'          # just games
+uv tool install '.[linux,games]'    # Linux and games
+athena parts                        # what you have, and what else there is
+athena install ctf                  # add a part, keeping what you have
+athena remove ctf                   # remove a part. Your own files stay
+```
+
+Installing without choosing, as `uv tool install .`, gives just the core: asking questions, lessons and your own recipes. If you ask for a part you don't have, Athena says how to get it.
 
 This puts `athena` in `~/.local/bin`, so you can run it from anywhere. If your shell can't find it, run `uv tool update-shell` and open a new terminal.
 

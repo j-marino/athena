@@ -7,7 +7,7 @@ import zipfile
 import pytest
 from PIL import Image
 
-from athena.core import sandbox
+from athena.core import parts, sandbox
 from athena.tools.ctf import rsa
 from athena.tools.ctf.scan import analyze_path
 
@@ -108,7 +108,7 @@ def test_rsa_that_holds_says_what_was_tried():
 def test_the_passphrase_in_the_metadata_is_found(tmp_path, monkeypatch):
     from athena.core import recipes
 
-    builtin = recipes.Path(recipes.__file__).resolve().parent.parent / "parts" / "ctf" / "recipes"
+    builtin = parts.installed().get("ctf").root / "recipes"
     monkeypatch.setattr(recipes, "BUILTIN_DIR", builtin)
     rng = random.Random(4)
     image = Image.new("RGB", (400, 400))
@@ -193,7 +193,7 @@ def test_secrets_deleted_from_git_are_found(tmp_path):
 def test_the_check_logic_recipe_finds_the_length_check(tmp_path, monkeypatch):
     from athena.core import recipe_scan, recipes
 
-    builtin = recipes.Path(recipes.__file__).resolve().parent.parent / "parts" / "ctf" / "recipes"
+    builtin = parts.installed().get("ctf").root / "recipes"
     monkeypatch.setattr(recipes, "BUILTIN_DIR", builtin)
     source = tmp_path / "check.c"
     source.write_text(

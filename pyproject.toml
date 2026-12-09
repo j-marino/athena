@@ -1,34 +1,63 @@
 [project]
 name = "athena"
 version = "0.1.0"
-description = "A modular TUI for reconnaissance, OSINT and CTF work."
+description = "Understand and improve your Linux machine, and learn as you go. No AI."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "httpx>=0.28",
-    "jeepney>=0.9",
-    "pillow>=11",
-    "pytesseract>=0.3.13",
-    "pyyaml>=6",
     "rich>=13",
     "textual>=1.0",
     "typer>=0.15",
-    "zxing-cpp>=3.0",
 ]
 
+# Each part of Athena is installed by its own name, like: uv tool install '.[games]'
 [project.optional-dependencies]
-snip = ["pyside6-essentials>=6.8"]
+ctf = ["athena-ctf==0.1.0"]
+osint = ["athena-osint==0.1.0"]
+screen = ["athena-screen==0.1.0"]
+linux = ["athena-linux==0.1.0"]
+games = ["athena-games==0.1.0"]
+all = [
+    "athena-ctf==0.1.0",
+    "athena-games==0.1.0",
+    "athena-linux==0.1.0",
+    "athena-osint==0.1.0",
+    "athena-screen==0.1.0",
+]
+# Older installs asked for snip alone and had every part, so it still gives them all.
+snip = [
+    "athena-ctf==0.1.0",
+    "athena-games==0.1.0",
+    "athena-linux==0.1.0",
+    "athena-osint==0.1.0",
+    "athena-screen[snip]==0.1.0",
+]
 
 [project.scripts]
 athena = "athena.cli:app"
 
 [dependency-groups]
 dev = [
+    "athena-ctf",
+    "athena-games",
+    "athena-linux",
+    "athena-osint",
+    "athena-screen",
     "pytest>=8",
     "pytest-asyncio>=0.25",
     "qrcode>=8",
     "ruff>=0.9",
 ]
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+athena-ctf = { workspace = true }
+athena-games = { workspace = true }
+athena-linux = { workspace = true }
+athena-osint = { workspace = true }
+athena-screen = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -45,7 +74,7 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 100
-src = ["src"]
+src = ["src", "packages/*/src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

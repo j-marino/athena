@@ -5,7 +5,7 @@ A terminal toolkit (Textual TUI + Typer CLI) for people learning CTFs and basic 
 ## Commands
 
 ```sh
-uv sync --extra snip            # install, including the screen-snip extra
+uv sync --extra snip            # every part, including the screen-snip extra. Plain `uv run` has every part too
 uv run athena                   # the TUI
 uv run athena ctf analyze PATH  # any tool's CLI: athena <tool> --help
 uv run pytest -q                # about 3.5 minutes. Use -x and a path while iterating
@@ -21,15 +21,16 @@ UV_PROJECT_ENVIRONMENT=/tmp/venv313 uv run --python 3.13 --extra snip pytest -q
 
 ## Layout
 
-- `src/athena/tools/<name>/` holds one tool per folder, each defining `TOOL = Tool(...)` in `__init__.py` (see `core/tool.py`). They're found automatically by `core/registry.py`. `decode/` is the simplest example.
-- `src/athena/contract/` is the JSON output format, standard library only. `src/athena/safety/probe.py` runs the fixed list of read-only commands that system checks use. `src/athena/domains/<name>/` holds knowledge for one area, like `system`: collect a snapshot, then judge it with pure functions.
-- `src/athena/tools/games/levels/<subject>/*.toml` holds game levels. Adding a level means adding a file, and `athena games verify FILE` proves it works.
+- `src/athena/` is the core, and `packages/<part>/src/athena/` is one installable part: `ctf`, `osint`, `screen`, `linux` or `games`. They share the `athena.tools`, `athena.domains` and `athena.parts` folders, so import paths don't show which is which. A part must never ship those folders' `__init__.py` files, and must declare what it imports.
+- `.../tools/<name>/` holds one tool per folder, each defining `TOOL = Tool(...)` in `__init__.py` (see `core/tool.py`). They're found automatically by `core/registry.py`. `decode/` in the `ctf` part is the simplest example. A new part needs a folder in `packages/`, an extra in the root `pyproject.toml`, and an entry in `data/parts.json`.
+- `src/athena/contract/` is the JSON output format, standard library only. `src/athena/safety/probe.py` runs the fixed list of read-only commands that system checks use. `.../domains/<name>/` holds knowledge for one area, like `system`: collect a snapshot, then judge it with pure functions.
+- `packages/games/src/athena/tools/games/levels/<subject>/*.toml` holds game levels. Adding a level means adding a file, and `athena games verify FILE` proves it works.
 - `src/athena/core/` holds what every part needs: findings, the sandbox, recipes, the terminal assistant's engine, settings. It must work with no parts installed (`tests/test_architecture.py`).
-- `src/athena/parts/<name>/__init__.py` says what one installable part owns and provides. Its data files sit beside it, like `lessons.json` and `recipes/`. `core/parts.py` finds them, and core only reaches a part's code through `parts.provider(kind)`.
-- `src/athena/domains/ctf/` holds flags, wordlists, ranking and what else the CTF tools share.
+- `.../parts/<name>/__init__.py` says what one installable part owns and provides. Its data files sit beside it, like `lessons.json` and `recipes/`. `core/parts.py` finds them, and core only reaches a part's code through `parts.provider(kind)`.
+- `packages/ctf/src/athena/domains/ctf/` holds flags, wordlists, ranking and what else the CTF tools share.
 - `src/athena/tui/` holds the TUI shell and shared pages. `tui/analysis.py` is the page CTF, Steg and recipe-only sections use.
-- `src/athena/parts/ctf/recipes/<section>/*.sh` holds Athena's own recipes. Users' recipes go in `~/.config/athena/recipes/<section>/`, and a new folder there becomes a new section.
-- `src/athena/data/` holds core's data: the parts catalogue, flag notes and the shell hooks. Learning links and the wordlist catalogue are in `parts/ctf/`.
+- `packages/ctf/src/athena/parts/ctf/recipes/<section>/*.sh` holds Athena's own recipes. Users' recipes go in `~/.config/athena/recipes/<section>/`, and a new folder there becomes a new section.
+- `src/athena/data/` holds core's data: the parts catalogue, flag notes and the shell hooks. Learning links and the wordlist catalogue are in the `ctf` part.
 - `tests/` mirrors `src/`. `tests/conftest.py` points every XDG folder, `HOME` and the runtime folder at temporary directories, so tests never touch your real config, history, recipes or shell files.
 
 ## Rules

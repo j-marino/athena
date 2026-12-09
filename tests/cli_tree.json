@@ -111,6 +111,11 @@
   "--json",
   "text"
  ],
+ "install": [
+  "--yes",
+  "-y",
+  "names"
+ ],
  "osint": [],
  "osint name": [
   "--clues",
@@ -288,6 +293,11 @@
   "section"
  ],
  "recipes where": [],
+ "remove": [
+  "--yes",
+  "-y",
+  "names"
+ ],
  "screen": [],
  "screen capture": [
   "--delay",

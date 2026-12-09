@@ -59,7 +59,7 @@ def local_changes(source: Source) -> list[str]:
 
 def misplaced_recipes(source: Source) -> list[Path]:
     """Recipes added inside the checkout, which belong in your own folder instead."""
-    result = _git(source, "ls-files", "--others", "--exclude-standard", "src/athena/recipes")
+    result = _git(source, "ls-files", "--others", "--exclude-standard", "packages", "src")
     return [source.folder / line for line in result.splitlines() if line.endswith(".sh")]
 
 
@@ -77,6 +77,30 @@ def reinstall(source: Source) -> None:
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise UpdateError(f"Reinstalling failed: {exc}") from exc
+
+
+def with_parts(source: Source, names: list[str]) -> Source:
+    """The same install, with these parts added. Reinstalling replaces what's there, so all of
+    what's installed has to be named, or it would be removed.
+    """
+    return Source(source.folder, tuple(sorted({*source.extras, *names})))
+
+
+def without_parts(source: Source, names: list[str], every: list[str]) -> Source:
+    """The same install, without these parts. `all` and `snip` are spelled out first."""
+    current = set(source.extras)
+    keep_snip = "snip" in current
+    if current & {"all", "snip"}:
+        current = {*current - {"all", "snip"}, *every}
+    current -= set(names)
+    if keep_snip and "screen" in current:
+        current = {*current - {"screen"}, "snip"} if set(every) <= current | set(names) else current
+    return Source(source.folder, tuple(sorted(current)))
+
+
+def command_for(source: Source) -> list[str]:
+    """What reinstalling will run, to show first."""
+    return ["uv", "tool", "install", "--force", source.requirement]
 
 
 def _git(source: Source, *args: str) -> str:

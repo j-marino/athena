@@ -7,9 +7,8 @@ import pytest
 from PIL import Image
 from typer.testing import CliRunner
 
-import athena
 from athena.cli import build_app
-from athena.core import browser, learning, recipe_scan, recipes, sandbox
+from athena.core import browser, learning, parts, recipe_scan, recipes, sandbox
 from athena.core.findings import Finding
 from athena.core.registry import discover
 from athena.domains.ctf import next_steps, progress, writeup
@@ -19,7 +18,7 @@ from athena.tools.ctf.scan import analyze_path
 
 def _shipped_recipe(section, name):
     """Tests start with no recipes, so this reads the real one that ships with Athena."""
-    file = Path(athena.__file__).parent / "parts" / "ctf" / "recipes" / section / f"{name}.sh"
+    file = parts.installed().get("ctf").root / "recipes" / section / f"{name}.sh"
     return recipes.parse(file.read_text(), file, section)
 
 

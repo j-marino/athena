@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from athena.core import recipe_scan, recipes, sandbox
+from athena.core import parts, recipe_scan, recipes, sandbox
 from athena.core.findings import Finding
 from athena.domains.ctf.flags import DELEGATE_MIN_BYTES, find_flags, is_known_flag
 from athena.tools.ctf.scan import analyze_path as ctf_scan
@@ -101,7 +101,7 @@ def test_the_flags_recipe_is_delegated_only_when_usable(recipe, monkeypatch):
 def test_athenas_flags_recipe_finds_flags_in_large_files(tmp_path):
     from athena.core import recipes as real
 
-    builtin = real.Path(real.__file__).resolve().parent.parent / "parts" / "ctf" / "recipes"
+    builtin = parts.installed().get("ctf").root / "recipes"
     file = big_file(tmp_path)
     section = real.load_section("ctf", builtin_dir=builtin)
     flags_recipe = section.get("flags")

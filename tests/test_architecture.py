@@ -13,6 +13,14 @@ import athena.tools
 from athena.core.registry import discover
 
 SRC = Path(athena.__file__).parent
+
+
+def source_files(*folders):
+    """Every Python file under a folder of the athena package, in core and in all the parts."""
+    for root in athena.__path__:
+        yield from Path(root, *folders).rglob("*.py")
+
+
 TOOL_FOLDERS = [info.name for info in pkgutil.iter_modules(athena.tools.__path__) if info.ispkg]
 
 
@@ -28,7 +36,7 @@ def imported_modules(path):
 @pytest.mark.parametrize("folder", TOOL_FOLDERS)
 def test_tools_do_not_import_each_other(folder):
     allowed = f"athena.tools.{folder}"
-    for path in (SRC / "tools" / folder).rglob("*.py"):
+    for path in source_files("tools", folder):
         for module in imported_modules(path):
             if module.startswith("athena.tools."):
                 assert module == allowed or module.startswith(f"{allowed}."), f"{path}: {module}"
@@ -60,14 +68,14 @@ def test_no_ai_libraries_anywhere():
 
 
 def test_the_contract_only_uses_the_standard_library():
-    for path in (SRC / "contract").rglob("*.py"):
+    for path in source_files("contract"):
         for module in imported_modules(path):
             assert module.split(".")[0] in sys.stdlib_module_names, f"{path}: {module}"
 
 
 def test_system_checks_cannot_reach_the_network_or_start_programs_themselves():
     """Everything they run goes through safety.probe, which has a fixed list of commands."""
-    for path in (SRC / "domains" / "system").rglob("*.py"):
+    for path in source_files("domains", "system"):
         for module in imported_modules(path):
             name = module.split(".")[0]
             assert name not in ("subprocess", "socket", "httpx", "requests"), f"{path}: {module}"
@@ -75,7 +83,13 @@ def test_system_checks_cannot_reach_the_network_or_start_programs_themselves():
 
 
 def test_domains_do_not_import_each_other():
-    domains = [entry for entry in (SRC / "domains").iterdir() if entry.is_dir()]
+    domains = [
+        entry
+        for root in athena.__path__
+        if Path(root, "domains").is_dir()
+        for entry in Path(root, "domains").iterdir()
+        if entry.is_dir()
+    ]
     for domain in domains:
         if domain.name == "__pycache__":
             continue
@@ -102,7 +116,7 @@ def test_games_only_uses_a_few_core_modules_so_it_can_be_split_out():
     """Games has to be able to ship without the CTF tools. See docs/plan.md, section 7.7."""
     allowed = ("contract", "core.sandbox", "core.sanitize", "core.flag_notes")
     allowed += ("core.settings", "core.tool")
-    for path in (SRC / "tools" / "games").rglob("*.py"):
+    for path in source_files("tools", "games"):
         for module in imported_modules(path):
             if module.startswith("athena.") and not module.startswith("athena.tools.games"):
                 name = module.removeprefix("athena.")

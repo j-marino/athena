@@ -20,3 +20,22 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest -q
       - run: uv run python scripts/trial.py
+
+  # Installs each part by itself, from a built wheel, so a missing file or dependency shows up.
+  parts:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        extra: ["", "[ctf]", "[osint]", "[screen]", "[linux]", "[games]", "[all]"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - run: uv tool install --python 3.13 ".${{ matrix.extra }}"
+      - name: It starts, and reports every part it has
+        run: |
+          athena parts --json
+          athena --help > /dev/null
+          athena explain > /dev/null
+          athena parts --json | python3 -c "import json,sys; assert not json.load(sys.stdin)['failures']"
