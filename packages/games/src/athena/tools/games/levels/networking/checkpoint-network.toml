@@ -1,0 +1,144 @@
+format = 1
+id = "networking/checkpoint-network"
+revision = 1
+title = "Checkpoint: Reach the build server from a new desk"
+order = 90
+chapter = "routes"
+checkpoint = true
+backend = "netlab"
+needs = ["ip", "nft", "curl", "python3", "ss"]
+teaches = ["ip link and ip addr", "ip route", "nft"]
+goal = "curl http://10.53.0.2:8000/ works from your laptop, and the firewall rules for telnet and mail are still in place."
+brief = """
+You moved desks, and now nothing reaches the build server at 10.53.0.2, which is on another network. Your
+laptop's cable goes to a router, whose address on your side is 10.52.0.2. Use 10.52.0.5 for yourself, on
+that /24 network. Someone also left a rule from an old incident in your laptop's firewall. There's more than
+one thing wrong, so check each layer in turn. You can change the network and firewall here with no sudo.
+"""
+
+[setup]
+boot = """
+lab_need_nft
+lab_host router
+lab_host build
+lab_wire laptop 10.52.0.1/24 router 10.52.0.2/24
+lab_wire router 10.53.0.1/24 build 10.53.0.2/24
+ip addr del 10.52.0.1/24 dev to-router
+ip link set to-router down
+lab_on build ip route add default via 10.53.0.1
+lab_on router sysctl -qw net.ipv4.ip_forward=1
+lab_service build build python3 -m http.server 8000 --directory /lab/build
+lab_wait_port build 8000
+nft -f /lab/firewall.nft
+"""
+
+[[setup.files]]
+path = "firewall.nft"
+text = """
+table inet desk {
+	chain outbound {
+		type filter hook output priority filter; policy accept;
+		tcp dport 23 counter reject comment "no telnet"
+		ip daddr 10.53.0.0/24 tcp dport 8000 counter reject with tcp reset comment "old incident"
+		tcp dport 25 counter reject comment "no direct mail"
+	}
+}
+"""
+
+[[setup.files]]
+path = "build/index.html"
+text = "<h1>Build server: last build passed</h1>\n"
+
+[[checks]]
+type = "net.http"
+url = "http://10.53.0.2:8000/"
+status = 200
+contains = "last build passed"
+
+[[checks]]
+type = "live.script"
+script = '''rules=$(nft list ruleset); for port in 23 25; do grep -q "dport $port .*reject" <<<"$rules" || exit 1; done'''
+
+[[feedback]]
+when = { type = "live.script", script = '''rules=$(nft list ruleset); for port in 23 25; do grep -q "dport $port .*reject" <<<"$rules" || exit 0; done; exit 1''' }
+says = "The rules for telnet or mail are gone, and those had to stay. Use game reset, and delete only the old incident rule, by its handle."
+
+[[feedback]]
+when = { type = "live.script", script = '''! ip link show dev to-router | grep -q 'state UP' ''' }
+says = "Your interface to the router, to-router, is still switched off. ip link shows it as DOWN."
+
+[[feedback]]
+when = { type = "live.script", script = '''! ip -4 -o addr show dev to-router | grep -q 'inet 10.52.0.5/24' ''' }
+says = "to-router is on, but it doesn't have 10.52.0.5/24 yet. Without an address, nothing can reply to you."
+
+[[feedback]]
+when = { type = "live.script", script = '''! ip route get 10.53.0.2 2>/dev/null | grep -q ' via 10.52.0.2 ' ''' }
+says = "Your laptop is on its own network now, but it doesn't know the router leads to 10.53.0.0/24. Add a route through 10.52.0.2."
+
+[[feedback]]
+when = { type = "live.script", script = '''nft list ruleset | grep -q 'old incident' ''' }
+says = "The network is right now: packets would get there. Your own firewall still rejects them, with the old incident rule. nft -a list ruleset shows its handle."
+
+[hints]
+steps = [
+  "Work from the bottom up: is the interface on, does it have an address, does the laptop know the way, and does the firewall let the request out? Each step has its own tool.",
+  "ip link set ... up switches an interface on. ip addr add gives it an address. ip route add NETWORK via ROUTER says where to send packets. nft -a list ruleset shows rules with handles, and nft delete rule removes one.",
+  "ip link set to-router up, ip addr add 10.52.0.5/24 dev to-router, ip route add 10.53.0.0/24 via 10.52.0.2, then nft delete rule inet desk outbound handle N, with N from the end of the old incident line in nft -a list ruleset.",
+]
+
+[[solutions]]
+why = "Fix each layer in turn, then delete only the stale rule."
+run = [
+  "ip link set to-router up",
+  "ip addr add 10.52.0.5/24 dev to-router",
+  "ip route add 10.53.0.0/24 via 10.52.0.2",
+  "nft -a list ruleset",
+  '''handle=$(nft -a list chain inet desk outbound | awk '/old incident/ { print $NF }')''',
+  '''nft delete rule inet desk outbound handle "$handle"''',
+]
+
+[[solutions]]
+why = "A default route works too, and an earlier accept rule lets the traffic past the old one."
+run = [
+  "ip link set to-router up",
+  "ip addr add 10.52.0.5/24 dev to-router",
+  "ip route add default via 10.52.0.2",
+  "nft insert rule inet desk outbound ip daddr 10.53.0.2 tcp dport 8000 accept",
+]
+
+[[not_solutions]]
+why = "The network is fixed, but the firewall still rejects the request."
+run = [
+  "ip link set to-router up",
+  "ip addr add 10.52.0.5/24 dev to-router",
+  "ip route add 10.53.0.0/24 via 10.52.0.2",
+]
+expect_says = "old incident rule"
+
+[[not_solutions]]
+why = "Flushing the firewall throws away the rules that had to stay."
+run = [
+  "ip link set to-router up",
+  "ip addr add 10.52.0.5/24 dev to-router",
+  "ip route add 10.53.0.0/24 via 10.52.0.2",
+  "nft flush ruleset",
+]
+expect_says = "telnet or mail are gone"
+
+[[not_solutions]]
+why = "Without a route, the laptop doesn't know where 10.53.0.0/24 is."
+run = [
+  "ip link set to-router up",
+  "ip addr add 10.52.0.5/24 dev to-router",
+  '''handle=$(nft -a list chain inet desk outbound | awk '/old incident/ { print $NF }')''',
+  '''nft delete rule inet desk outbound handle "$handle"''',
+]
+expect_says = "Add a route through 10.52.0.2"
+
+[explain]
+what_changed = "to-router is up with 10.52.0.5, a route sends 10.53.0.0/24 through the router, and the stale firewall rule is gone. The telnet and mail rules are still there."
+bites = "None of this survives a reboot. On a real machine the address and route belong in the network manager, like nmcli, and the firewall fix in its saved rules file."
+links = [
+  { title = "ip-route manual page", url = "https://man7.org/linux/man-pages/man8/ip-route.8.html" },
+  { title = "nftables wiki: simple rule management", url = "https://wiki.nftables.org/wiki-nftables/index.php/Simple_rule_management" },
+]

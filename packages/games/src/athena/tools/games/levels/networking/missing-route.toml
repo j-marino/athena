@@ -73,3 +73,6 @@ expect_says = "Packets for it have to go through the router"
 [explain]
 what_changed = "Your laptop's routing table has a new entry, so packets for that network go to the router, and the router passes them on. The file server already had a route back."
 bites = "A route has to exist both ways. If the far side has no route back, your packets arrive and the replies vanish, which looks just like a block. Also, routes added with ip are gone after a reboot."
+links = [
+  { title = "ip-route manual page", url = "https://man7.org/linux/man-pages/man8/ip-route.8.html" },
+]

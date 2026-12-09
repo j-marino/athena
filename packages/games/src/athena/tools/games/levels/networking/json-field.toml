@@ -13,6 +13,7 @@ The checkout service is running slowly, and one of its 40 instances is failing. 
 The response is one long line of JSON, which is too much to read by eye. jq can pick out what you need.
 Answer like this: game answer i-1234
 """
+wrong_answer = "That isn't the unhealthy instance's id. Keep only the entry where healthy is false, and give its id with no quotes."
 
 [setup]
 script = '''
@@ -89,3 +90,6 @@ expect_says = "it says it's healthy"
 [explain]
 what_changed = "Nothing changed on the server. You turned one long line into a single value, in a form a script could use."
 bites = "jq prints strings with their quotes unless you use -r, and that breaks scripts in a way that's hard to spot. Also, a missing field gives null, not an error, so a typo in a field name looks like an empty result."
+links = [
+  { title = "jq manual", url = "https://jqlang.org/manual/" },
+]

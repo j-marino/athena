@@ -1,0 +1,113 @@
+format = 1
+id = "networking/status-codes"
+revision = 1
+title = "Find the page the server is failing on"
+order = 25
+chapter = "http"
+backend = "netlab"
+needs = ["curl", "python3", "ip", "ss"]
+teaches = ["status codes", "curl -w", "4xx and 5xx"]
+goal = "Of the pages listed in ~/pages.txt, say the one where the server itself is failing, with game answer PATH."
+brief = """
+The shop's monitoring says something is wrong at http://10.48.0.2:8000, but not where. ~/pages.txt lists the
+pages to check. Several of them don't answer with a page, and most of those are working as intended: a page
+that moved, one you need to log in for, one that was deleted. Only one is the server's own fault.
+Answer with the path, like this: game answer /some/page
+"""
+wrong_answer = "That isn't the page where the server is failing. Look at each page's status code. 3xx means it moved, 4xx means the request was the problem, and 5xx means the server was."
+
+[setup]
+script = '''
+python3 - "$ATHENA_SECRET/answer" <<'EOF'
+import random, sys
+pages = ["/", "/cart", "/search", "/account", "/old-offers", "/admin", "/basket", "/stock", "/help", "/gift-cards"]
+random.shuffle(pages)
+statuses = [200, 200, 200, 200, 301, 401, 403, 404, 410, 500]
+with open("site/routes.txt", "w") as out:
+    for page, status in zip(pages, statuses):
+        out.write(f"{page} {status}\n")
+with open("pages.txt", "w") as out:
+    out.write("\n".join(sorted(pages)) + "\n")
+open(sys.argv[1], "w").write(pages[statuses.index(500)])
+EOF
+'''
+boot = """
+lab_host shop
+lab_wire laptop 10.48.0.1/24 shop 10.48.0.2/24
+lab_service shop shop python3 /lab/site/server.py
+lab_wait_port shop 8000
+"""
+
+[[setup.files]]
+path = "site/server.py"
+text = '''
+"""A small web server that gives each path the status routes.txt says."""
+import http.server
+
+ROUTES = dict(line.split() for line in open("/lab/site/routes.txt"))
+TEXT = {"200": "Here it is.", "301": "", "401": "Log in first.", "403": "Not for you.",
+        "404": "No such page.", "410": "This page was removed.", "500": "Internal error."}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        status = ROUTES.get(self.path, "404")
+        body = (TEXT[status] + "\n").encode()
+        self.send_response(int(status))
+        if status == "301":
+            self.send_header("Location", "/")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_HEAD = do_GET
+
+
+http.server.ThreadingHTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
+'''
+
+[[checks]]
+type = "answer"
+
+[[feedback]]
+when = { type = "live.script", answer = true, script = '''grep -qx "$1 4[0-9][0-9]" /lab/site/routes.txt''' }
+says = "That page answers with a 4xx status. 4xx means the request was the problem: a missing page, or no permission. The server is doing its job there. Look for a 5xx."
+
+[[feedback]]
+when = { type = "live.script", answer = true, script = '''grep -qx "$1 30[0-9]" /lab/site/routes.txt''' }
+says = "That page answers with a 3xx status, which only means it moved. curl -L would follow it. Look for a 5xx."
+
+[[feedback]]
+when = { type = "live.script", answer = true, script = '''grep -qx "$1 200" /lab/site/routes.txt''' }
+says = "That page works: its status is 200."
+
+[hints]
+steps = [
+  "Every response starts with a three-digit status code, and its first digit says who's at fault. 2xx is fine, 3xx is a move, 4xx is the request's problem, and 5xx is the server's.",
+  "curl -s -o /dev/null -w '%{http_code}' URL prints only the status. Run it in a loop over pages.txt, printing each status next to its page.",
+  "while read -r p; do echo \"$(curl -s -o /dev/null -w '%{http_code}' \"http://10.48.0.2:8000$p\") $p\"; done < ~/pages.txt, then game answer with the page that shows 500.",
+]
+
+[[solutions]]
+why = "Ask for each page's status only, and pick the one in the 5xx range."
+run = [
+  '''while read -r p; do echo "$(curl -s -o /dev/null -w '%{http_code}' "http://10.48.0.2:8000$p") $p"; done < ~/pages.txt''',
+  '''game answer "$(while read -r p; do echo "$(curl -s -o /dev/null -w '%{http_code}' "http://10.48.0.2:8000$p") $p"; done < ~/pages.txt | awk '$1 ~ /^5/ { print $2 }')"''',
+]
+
+[[solutions]]
+why = "-w can print the address that was asked for too, so awk can keep every status of 500 or more and cut the page from the address."
+run = ['''game answer "$(for p in $(cat ~/pages.txt); do curl -s -o /dev/null -w '%{http_code} %{url_effective}\n' "http://10.48.0.2:8000$p"; done | awk '$1 >= 500 { sub(/^http:\/\/[^\/]*/, "", $2); print $2 }')"''']
+
+[[not_solutions]]
+why = "404 is a missing page, which is the request's problem."
+run = ['''game answer "$(grep ' 404$' /lab/site/routes.txt | cut -d ' ' -f 1)"''']
+expect_says = "4xx status"
+
+[explain]
+what_changed = "Nothing changed. You sorted the pages by what their status says: working, moved, refused by design, or broken."
+bites = "A status code is only as honest as the server. Some apps answer 200 with an error page, or 500 for a bad request. Read the body too when the code doesn't fit what you see."
+links = [
+  { title = "MDN: HTTP status codes", url = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status" },
+  { title = "curl manual: see --write-out", url = "https://curl.se/docs/manpage.html" },
+]
