@@ -15,7 +15,7 @@ from typer.testing import CliRunner
 
 from athena.cli import build_app
 from athena.core.registry import discover
-from athena.domains.recon import radio, report
+from athena.domains.recon import radio, render, report
 from athena.safety import probe
 from athena.tools.recon import bluetooth_scan as bt
 from athena.tools.recon import cli_radio
@@ -169,8 +169,10 @@ def test_yes_at_the_question_searches_once_and_shows_counts(machine):
     assert result.exit_code == 0, result.output
     assert machine["bus"].calls.count("StartDiscovery") == 1
     assert "Bluetooth search: 1 device answered" in result.stdout
-    assert "5-second search, 1 unpaired device answered (1 not heard before)" in result.stdout
-    assert "nothing to put back" in result.stdout
+    # The report wraps its details, so read them as one line.
+    shown = " ".join(result.stdout.split())
+    assert "5-second search, 1 unpaired device answered (1 not heard before)" in shown
+    assert "nothing to put back" in shown
     assert STRANGER not in result.output and "53:9A" not in result.output.upper()
 
 
@@ -437,7 +439,10 @@ def test_a_running_or_enabled_service_gets_the_commands_to_keep_it_off():
     ]
     assert finding.actions[0].undo == ("sudo", "systemctl", "enable", "--now", "bluetooth.service")
     assert finding.actions[1].undo == ("rfkill", "unblock", "bluetooth")
-    assert "sudo systemctl enable --now bluetooth.service and rfkill unblock" in finding.detail
+    # The report shows each undo under its command, not in the text.
+    shown = "\n".join(line.plain for line in render.finding_lines(finding))
+    assert "To undo: sudo systemctl enable --now bluetooth.service" in shown
+    assert "To undo: rfkill unblock bluetooth" in shown
     assert "stays off after a restart" in finding.detail
     assert not any(a.safe_to_run for a in finding.actions)
     assert "won't start at boot" in _keep_off(enabled="disabled").detail

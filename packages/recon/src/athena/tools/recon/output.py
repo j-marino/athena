@@ -1,7 +1,8 @@
 """What every recon command shares: its options, and printing a report as text or JSON.
 
 Section CLI files (`cli_usb.py`, `cli_connections.py` and so on) call `show`, so each prints the
-same way, and none needs to edit another's file.
+same way, and none needs to edit another's file. The text is core's report layout
+(`athena.core.report_view`, through `domains/recon/render.py`).
 """
 
 import json
@@ -27,6 +28,13 @@ SaveOption = Annotated[
 FromOption = Annotated[
     Path | None, typer.Option("--from-snapshot", help="Use a saved snapshot, reading nothing.")
 ]
+DetailsOption = Annotated[bool, typer.Option("--details", help="Every explanation and command.")]
+BriefOption = Annotated[
+    bool,
+    typer.Option(
+        "--brief", help="Only what needs attention. What couldn't be checked still shows."
+    ),
+]
 
 
 def fail(message: str, as_json: bool, code: int = contract.EXIT_FAILED) -> None:
@@ -45,8 +53,14 @@ def show(
     save_snapshot: Path | None = None,
     from_snapshot: Path | None = None,
     options: dict[str, dict] | None = None,
+    details: bool | None = None,
+    brief: bool = False,
 ) -> None:
-    """Read (or load) the chosen sections, judge them, and print the report."""
+    """Read (or load) the chosen sections, judge them, and print the report.
+
+    `details` left as None means: in full for one section, and short for all of them, as the
+    overview does. Neither it nor `brief` changes the JSON.
+    """
     try:
         if from_snapshot:
             raw = json.loads(from_snapshot.expanduser().read_text(encoding="utf-8"))
@@ -69,5 +83,7 @@ def show(
     if as_json:
         typer.echo(result.to_json(stable))
         return
-    for line in render.renderables(snapshot, result):
-        console.print(line)
+    if details is None:
+        details = len(chosen) == 1
+    for part in render.renderables(report.judge(snapshot), details, brief):
+        console.print(part)

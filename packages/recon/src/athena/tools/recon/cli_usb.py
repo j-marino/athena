@@ -19,10 +19,11 @@ def register(app: typer.Typer) -> typer.Typer:
         as_json: output.JsonOption = False,
         stable: output.StableOption = False,
         from_snapshot: output.FromOption = None,
+        brief: output.BriefOption = False,
     ) -> None:
         """What's plugged in, and anything odd about it, like a "stick" that can also type."""
         if ctx.invoked_subcommand is None:
-            output.show(("hardware",), "usb", as_json, stable, None, from_snapshot)
+            output.show(("hardware",), "usb", as_json, stable, None, from_snapshot, brief=brief)
 
     app.add_typer(usb_app, name="usb")
     return usb_app
