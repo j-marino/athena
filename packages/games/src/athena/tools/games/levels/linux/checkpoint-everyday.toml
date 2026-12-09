@@ -1,0 +1,148 @@
+format = 1
+id = "linux/checkpoint-everyday"
+revision = 1
+title = "Checkpoint: Pack up the evidence for an incident"
+order = 140
+chapter = "everyday"
+checkpoint = true
+needs = ["awk", "sort", "uniq", "tar", "gzip", "python3"]
+teaches = ["awk", "sort | uniq -c", "tar"]
+goal = "incident/address.txt holds the client address with the most 500 errors, incident/errors.log holds exactly that client's 500 lines from access.log, and incident.tar.gz holds both, under incident/."
+brief = """
+Last night the site returned a lot of 500 errors, which mean the server failed. The developers want the
+evidence: which client was getting them, and every one of that client's failed requests, packed in one file
+to send. access.log has one request per line. The first field is the client's address, and the status code
+is the field just after the quoted request. The last field is the size of the reply, and some replies were
+500 bytes. That client isn't necessarily the busiest one overall.
+"""
+
+[setup]
+script = '''
+python3 - <<'EOF'
+import random
+clients = [f"10.{n}.{random.randint(0, 250)}.{random.randint(1, 250)}" for n in range(6)]
+busiest, failing = random.sample(clients, 2)
+lines = []
+for client in clients:
+    total = 120 if client == busiest else random.randint(30, 60)
+    fails = random.randint(25, 30) if client == failing else random.randint(2, 12)
+    statuses = [500] * fails + [random.choice([200, 200, 200, 304, 404]) for _ in range(total)]
+    for status in statuses:
+        size = 500 if random.random() < 0.15 else random.randint(200, 9000)
+        page = random.choice(["/", "/cart", "/search?q=boots", "/api/stock", "/login"])
+        lines.append(f'{client} - - [09/Mar/2026:02:{random.randint(10, 59)}:00 +0000] "GET {page} HTTP/1.1" {status} {size}')
+random.shuffle(lines)
+with open("access.log", "w") as out:
+    out.write("\n".join(lines) + "\n")
+EOF
+'''
+
+[[checks]]
+type = "script"
+script = '''
+cd /lab || exit 1
+want=$(awk '$9 == 500 { n[$1]++ } END { for (a in n) print n[a], a }' access.log | sort -n | tail -n 1 | cut -d ' ' -f 2)
+[ "$(cat incident/address.txt 2>/dev/null | tr -d '[:space:]')" = "$want" ]
+'''
+
+[[checks]]
+type = "script"
+script = '''
+cd /lab || exit 1
+want=$(tr -d '[:space:]' < incident/address.txt)
+[ -n "$want" ] && [ -f incident/errors.log ] || exit 1
+awk -v a="$want" '$1 == a && $9 == 500' access.log | cmp -s - incident/errors.log
+'''
+
+[[checks]]
+type = "script"
+output = '''
+incident/address.txt
+incident/errors.log
+'''
+script = '''tar -tzf /lab/incident.tar.gz | sed 's|^\./||' | grep -v '/$' | LC_ALL=C sort'''
+
+[[feedback]]
+when = { type = "script", script = '''cd /lab && [ "$(tr -d '[:space:]' < incident/address.txt)" = "$(cut -d ' ' -f 1 access.log | sort | uniq -c | sort -n | tail -n 1 | awk '{print $2}')" ]''' }
+says = "That's the busiest client overall, and not the one with the most 500 errors. Keep only the lines whose status is 500 before you count."
+
+[[feedback]]
+when = { type = "script", script = '''cd /lab && [ -f incident/errors.log ] && awk '$9 != 500' incident/errors.log | grep -q .''' }
+says = "errors.log has lines whose status isn't 500. A plain grep 500 also matches a reply that was 500 bytes, or 1500. Test the status field itself, which awk calls $9."
+
+[[feedback]]
+when = { type = "script", script = '''cd /lab && [ -f incident/errors.log ] && awk '{ print $1 }' incident/errors.log | sort -u | wc -l | grep -qvx 1''' }
+says = "errors.log has lines from more than one client. Keep only the lines for the address in address.txt."
+
+[[feedback]]
+when = { type = "script", script = '''tar -tzf /lab/incident.tar.gz 2>/dev/null | sed 's|^\./||' | grep -v '^incident\(/\|$\)' | grep -q .''' }
+says = "Some names in incident.tar.gz don't start with incident/. Pack it from the folder that holds incident, naming just incident."
+
+[[feedback]]
+when = { type = "file.absent", path = "incident.tar.gz" }
+unless = { type = "file.absent", path = "incident/errors.log" }
+says = "The two files look ready to check. Now pack the incident folder as incident.tar.gz."
+
+[hints]
+steps = [
+  "Three jobs in order: find the client, save its lines, pack the folder. awk can test one field exactly, which grep can't.",
+  "awk '$9 == 500' keeps lines whose ninth field is 500. Take the first field of those, then sort | uniq -c | sort -n counts them. Then awk with -v passes the address in, to keep only that client's 500 lines. tar -czf packs a folder.",
+  "mkdir incident, then awk '$9 == 500 { print $1 }' access.log | sort | uniq -c | sort -n | tail -n 1, then echo ADDRESS > incident/address.txt, then awk -v a=ADDRESS '$1 == a && $9 == 500' access.log > incident/errors.log, then tar -czf incident.tar.gz incident",
+]
+
+[[solutions]]
+why = "Count the 500s for each client, save the top one, then use it to pick the lines."
+run = [
+  "mkdir incident",
+  "awk '$9 == 500 { print $1 }' access.log | sort | uniq -c | sort -n | tail -n 1 | awk '{ print $2 }' > incident/address.txt",
+  '''awk -v a="$(cat incident/address.txt)" '$1 == a && $9 == 500' access.log > incident/errors.log''',
+  "tar -czf incident.tar.gz incident",
+  "tar -tzf incident.tar.gz",
+]
+
+[[solutions]]
+why = "awk can count by itself. grep can test the status too, if the pattern pins it between the closing quote and the size at the end of the line."
+run = [
+  "mkdir incident",
+  "awk '$9 == 500 { n[$1]++ } END { for (a in n) print n[a], a }' access.log | sort -n | tail -n 1 | cut -d ' ' -f 2 > incident/address.txt",
+  '''grep -E '" 500 [0-9]+$' access.log | awk -v a="$(cat incident/address.txt)" '$1 == a' > incident/errors.log''',
+  "tar -czf incident.tar.gz incident",
+]
+
+[[not_solutions]]
+why = "The busiest client isn't the one getting the errors."
+run = [
+  "mkdir incident",
+  "cut -d ' ' -f 1 access.log | sort | uniq -c | sort -n | tail -n 1 | awk '{ print $2 }' > incident/address.txt",
+  '''awk -v a="$(cat incident/address.txt)" '$1 == a && $9 == 500' access.log > incident/errors.log''',
+  "tar -czf incident.tar.gz incident",
+]
+expect_says = "busiest client overall"
+
+[[not_solutions]]
+why = "A plain grep for 500 also catches replies that were 500 bytes."
+run = [
+  "mkdir incident",
+  "awk '$9 == 500 { print $1 }' access.log | sort | uniq -c | sort -n | tail -n 1 | awk '{ print $2 }' > incident/address.txt",
+  '''grep "$(cat incident/address.txt)" access.log | grep 500 > incident/errors.log''',
+  "tar -czf incident.tar.gz incident",
+]
+expect_says = "status isn't 500"
+
+[[not_solutions]]
+why = "Packing with a full path puts lab/ in the names."
+run = [
+  "mkdir incident",
+  "awk '$9 == 500 { print $1 }' access.log | sort | uniq -c | sort -n | tail -n 1 | awk '{ print $2 }' > incident/address.txt",
+  '''awk -v a="$(cat incident/address.txt)" '$1 == a && $9 == 500' access.log > incident/errors.log''',
+  "tar -czf incident.tar.gz /lab/incident",
+]
+expect_says = "don't start with incident/"
+
+[explain]
+what_changed = "incident has the address and its failed requests, in the same order as the log, and incident.tar.gz holds the folder ready to send."
+bites = "Logs can hold addresses, logins and session tokens. Before you send one outside your team, check what's in it, and send only the lines that matter, as you did here."
+links = [
+  { title = "gawk manual page", url = "https://man7.org/linux/man-pages/man1/gawk.1.html" },
+  { title = "tar manual page", url = "https://man7.org/linux/man-pages/man1/tar.1.html" },
+]

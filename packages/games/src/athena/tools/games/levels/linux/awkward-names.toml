@@ -77,3 +77,7 @@ expect_says = "line break"
 [explain]
 what_changed = "All the .bak files are gone, including the one with a line break in its name. budget and note were never touched."
 bites = "Try find without the delete step first and read the list. With -delete, put it last: it acts at the point it appears, so an earlier -delete removes everything below that point."
+links = [
+  { title = "xargs manual page", url = "https://man7.org/linux/man-pages/man1/xargs.1.html" },
+  { title = "BashFAQ: handling every file name safely", url = "https://mywiki.wooledge.org/BashFAQ/020" },
+]

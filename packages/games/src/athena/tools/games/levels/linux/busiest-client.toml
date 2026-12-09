@@ -12,6 +12,7 @@ The website is slow and you suspect one client is hammering it. access.log has o
 the client's address as the first thing on the line. Addresses also show up later on some lines, as part of
 what was requested, and those aren't clients.
 """
+wrong_answer = "That isn't the busiest client. Count only the first address on each line, which is the client, and give one address."
 
 [setup]
 script = '''
@@ -66,3 +67,7 @@ run = ["game answer \"$(grep -oE '[0-9]+(\\.[0-9]+){3}' access.log | sort | uniq
 [explain]
 what_changed = "Nothing changed. You have one address to look at, found with a chain of small programs."
 bites = "Many users can share one address behind a company or a phone network, so the busiest address might not be one person. Look at what it requested before blocking it."
+links = [
+  { title = "sort manual page", url = "https://man7.org/linux/man-pages/man1/sort.1.html" },
+  { title = "uniq manual page", url = "https://man7.org/linux/man-pages/man1/uniq.1.html" },
+]

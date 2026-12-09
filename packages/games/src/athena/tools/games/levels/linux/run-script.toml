@@ -1,6 +1,6 @@
 format = 1
 id = "linux/run-script"
-revision = 1
+revision = 2
 title = "Fix a script that won't run"
 order = 20
 chapter = "files"
@@ -31,21 +31,31 @@ type = "cmd"
 argv = ["/lab/tools/nightly-backup.sh"]
 contains = "Backup finished"
 
+# Neither the group nor everyone else may write to it: both are other users.
 [[checks]]
 type = "script"
-script = '''[ -z "$(find /lab/tools/nightly-backup.sh -perm -002)" ]'''
+script = '''[ -z "$(find /lab/tools/nightly-backup.sh -perm /022)" ]'''
 
 [[checks]]
-type = "not"
-check = { type = "file.executable", path = "tools/backup.conf" }
+type = "file.mode"
+path = "tools/backup.conf"
+mode = "644"
 
 [[feedback]]
 when = { type = "script", script = '''[ -n "$(find /lab/tools/nightly-backup.sh -perm -002)" ]''' }
 says = "It runs, but now any user on the machine can change it too, and you'd then run their version. Other users only need to read and run it."
 
 [[feedback]]
+when = { type = "script", script = '''[ -n "$(find /lab/tools/nightly-backup.sh -perm -020)" ]''' }
+says = "It runs, but everyone in the file's group can change it now. The middle digit is for the group, and 7 includes write. Use 755, or +x, which leaves write alone."
+
+[[feedback]]
 when = { type = "file.executable", path = "tools/backup.conf" }
 says = "backup.conf is marked as a program now. It's only settings, so it shouldn't be. Take that back with chmod -x."
+
+[[feedback]]
+when = { type = "not", check = { type = "file.mode", path = "tools/backup.conf", mode = "644" } }
+says = "backup.conf's permissions changed, and only the script needed fixing. It started as 644. Put that back with chmod 644 backup.conf."
 
 [hints]
 steps = [
@@ -68,10 +78,18 @@ run = ["chmod 777 nightly-backup.sh"]
 expect_says = "any user on the machine"
 
 [[not_solutions]]
+why = "775 lets everyone in the group edit the script."
+run = ["chmod 775 nightly-backup.sh"]
+expect_says = "group can change it"
+
+[[not_solutions]]
 why = "A wildcard also marks the settings file as a program."
 run = ["chmod +x *"]
 expect_says = "backup.conf is marked"
 
 [explain]
 what_changed = "The script now has the execute permission, so the system will start it by name. It reads the first line to see which program should run it."
-bites = "Files saved from a browser or an email usually arrive without execute permission, so this error is common. Read a script from someone else before you mark it to run."
+bites = "Files saved from a browser or an email usually arrive without execute permission, so this error is common. Read a script from someone else before you mark it to run. And chmod +x with no u, g or o gives x to everyone, except what your umask leaves out."
+links = [
+  { title = "chmod manual page", url = "https://man7.org/linux/man-pages/man1/chmod.1.html" },
+]

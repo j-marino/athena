@@ -1,0 +1,112 @@
+format = 1
+id = "linux/polite-stop"
+revision = 1
+title = "Stop two programs: one politely, one by force"
+order = 55
+chapter = "processes"
+backend = "netlab"
+needs = ["pgrep", "pkill"]
+teaches = ["kill", "SIGTERM", "SIGKILL"]
+goal = "cache-writer and stuck-export are both stopped, and cache-writer saved its work to saved.txt as it stopped."
+brief = """
+Two programs need to stop before this machine restarts. cache-writer holds data in memory and writes it to
+saved.txt when it's asked to stop. stuck-export has hung, and ignores polite requests. Stop both, without
+losing cache-writer's data.
+"""
+
+[setup]
+script = '''
+chmod +x bin/cache-writer bin/stuck-export
+'''
+boot = """
+rm -f saved.txt
+lab_service laptop cache bin/cache-writer
+lab_service laptop export bin/stuck-export
+until pgrep -x cache-writer >/dev/null && pgrep -x stuck-export >/dev/null && [ -e /tmp/stuck-ready ]; do
+  sleep 0.05
+done
+"""
+
+[[setup.files]]
+path = "bin/cache-writer"
+text = """#!/bin/bash
+# Saves what it holds when asked to stop. A forced stop gives it no chance to.
+trap 'echo "1532 entries saved" > /lab/saved.txt; exit 0' TERM INT
+while :; do sleep 1 & wait $!; done
+"""
+
+[[setup.files]]
+path = "bin/stuck-export"
+text = """#!/bin/bash
+# Hung, and ignoring the polite signals.
+trap '' TERM INT HUP
+touch /tmp/stuck-ready
+while :; do sleep 1; done
+"""
+
+[[checks]]
+type = "not"
+check = { type = "process.running", name = "cache-writer" }
+
+[[checks]]
+type = "not"
+check = { type = "process.running", name = "stuck-export" }
+
+[[checks]]
+type = "file.contains"
+path = "saved.txt"
+text = "entries saved"
+
+[[feedback]]
+when = { type = "not", check = { type = "process.running", name = "cache-writer" } }
+unless = { type = "file.exists", path = "saved.txt" }
+says = "cache-writer stopped without saving. kill -9 (SIGKILL) ends a program at once, so it never got to run its own clean-up. Use game reset, and ask it with plain kill, which sends SIGTERM."
+
+[[feedback]]
+when = { type = "process.running", name = "stuck-export" }
+unless = { type = "process.running", name = "cache-writer" }
+says = "cache-writer saved and stopped. stuck-export is still running, because it ignores SIGTERM. When a program won't stop after a polite request, kill -9 is the last resort."
+
+[hints]
+steps = [
+  "kill doesn't only kill. It sends a signal, and the program decides what to do with most of them. The default, SIGTERM, asks it to stop and lets it clean up.",
+  "Try the polite signal on both first. One of them can't ignore SIGKILL, which is kill -9 or kill -KILL, because the system stops it without asking. Use that only on the one that's still running.",
+  "pkill -x cache-writer, then pkill -x stuck-export, see that stuck-export is still there with pgrep -x stuck-export, then pkill -KILL -x stuck-export",
+]
+
+[[solutions]]
+why = "Ask first, then force only the one that ignored you."
+run = [
+  "pkill -x cache-writer",
+  "pkill -x stuck-export",
+  "sleep 1",
+  "pgrep -x stuck-export",
+  "pkill -KILL -x stuck-export",
+  "sleep 0.5",
+]
+
+[[solutions]]
+why = "The same with kill and process numbers, which is what you have when names aren't unique."
+run = [
+  "kill \"$(pgrep -x cache-writer)\"",
+  "kill -9 \"$(pgrep -x stuck-export)\"",
+  "sleep 0.5",
+]
+
+[[not_solutions]]
+why = "Forcing both loses cache-writer's data."
+run = ["pkill -9 -x cache-writer", "pkill -9 -x stuck-export", "sleep 0.5"]
+expect_says = "stopped without saving"
+
+[[not_solutions]]
+why = "A polite request isn't enough for a program that ignores it."
+run = ["pkill -x cache-writer", "pkill -x stuck-export", "sleep 0.5"]
+expect_says = "ignores SIGTERM"
+
+[explain]
+what_changed = "cache-writer got SIGTERM, saved its data and left. stuck-export ignored SIGTERM, so SIGKILL ended it, without asking."
+bites = "Reaching for kill -9 first is a common habit, and it can corrupt files a program was writing. Give a program some time after SIGTERM, then force it. systemd stops a service the same way: SIGTERM, a wait (90 seconds by default), then SIGKILL."
+links = [
+  { title = "kill manual page", url = "https://man7.org/linux/man-pages/man1/kill.1.html" },
+  { title = "signal: what each signal means", url = "https://man7.org/linux/man-pages/man7/signal.7.html" },
+]

@@ -1,0 +1,187 @@
+format = 1
+id = "linux/checkpoint-files"
+revision = 1
+title = "Checkpoint: Get a server folder ready for a release"
+order = 48
+chapter = "files"
+checkpoint = true
+needs = ["find", "du", "chmod", "ln", "readlink"]
+teaches = ["chmod", "ln -sfn", "find -size"]
+goal = "bin/deploy.sh runs and only you can change it. secrets/db.env and its folder are yours alone. current leads to releases/v3. The one huge file is gone, and every other file is still there."
+brief = """
+Release 3 goes out tonight, and the deploy folder isn't ready. The deploy script won't run, and anyone can
+edit it. The database password in secrets is open to everyone on the machine. current still leads to
+release 2. And the disk is nearly full, because of one huge file a crash left behind. Fix all four. You're
+in the deploy folder.
+"""
+
+[setup]
+cwd = "deploy"
+script = '''
+mkdir -p deploy/bin deploy/secrets deploy/releases/v2 deploy/releases/v3 deploy/logs
+cd deploy
+printf '#!/bin/sh\necho "deployed release 3"\n' > bin/deploy.sh
+chmod 666 bin/deploy.sh
+echo 'DB_PASSWORD=made-up-for-this-level' > secrets/db.env
+chmod 644 secrets/db.env
+chmod 755 secrets
+for release in v2 v3; do
+  echo "app $release" > "releases/$release/app.py"
+  head -c 3M /dev/urandom > "releases/$release/assets.bin"
+done
+head -c 14M /dev/urandom > "releases/v2/.core.$((1000 + RANDOM % 9000))"
+head -c 2M /dev/urandom > logs/app.log
+ln -s releases/v2 current
+'''
+
+[[checks]]
+type = "cmd"
+argv = ["/lab/deploy/bin/deploy.sh"]
+contains = "deployed release 3"
+
+[[checks]]
+type = "script"
+script = '''[ -z "$(find /lab/deploy/bin/deploy.sh -perm /022)" ]'''
+
+[[checks]]
+type = "file.mode"
+path = "deploy/secrets/db.env"
+mode = "600"
+
+[[checks]]
+type = "file.mode"
+path = "deploy/secrets"
+mode = "700"
+
+[[checks]]
+type = "script"
+script = '''[ -L /lab/deploy/current ] && [ "$(readlink -f /lab/deploy/current)" = /lab/deploy/releases/v3 ] && [ ! -e /lab/deploy/releases/v2/v3 ]'''
+
+[[checks]]
+type = "script"
+output = '''
+./bin/deploy.sh
+./logs/app.log
+./releases/v2/app.py
+./releases/v2/assets.bin
+./releases/v3/app.py
+./releases/v3/assets.bin
+./secrets/db.env
+'''
+script = '''cd /lab/deploy && find . -type f | LC_ALL=C sort'''
+
+[[feedback]]
+when = { type = "file.mode", path = "deploy/secrets", mode = "600" }
+says = "The secrets folder lost its x, so even you can't reach db.env now. A folder needs x to be entered. Give the folder 700 and the file 600, which takes two commands."
+
+[[feedback]]
+when = { type = "script", script = '''[ -L /lab/deploy/releases/v2/v3 ]''' }
+says = "A new link went inside releases/v2, because ln followed current into the folder it points at. Remove releases/v2/v3, and use ln -sfn to replace current itself."
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "file.absent", path = "deploy/releases/v2/app.py" }, { type = "file.absent", path = "deploy/releases/v3/assets.bin" }, { type = "file.absent", path = "deploy/logs/app.log" }] }
+says = "A file that had to stay is gone. Only the one huge file should go. Use game reset, then find files over a size, and look at the list before deleting."
+
+[[feedback]]
+when = { type = "script", script = '''[ -n "$(find /lab/deploy/bin/deploy.sh -perm /022)" ]''' }
+says = "deploy.sh can still be changed by your group or by everyone. Only you should be able to write to it: 755 or 700 both do that."
+
+[[feedback]]
+when = { type = "not", check = { type = "file.executable", path = "deploy/bin/deploy.sh" } }
+says = "deploy.sh still can't be run. It needs x as well."
+
+[[feedback]]
+when = { type = "not", check = { type = "file.mode", path = "deploy/secrets/db.env", mode = "600" } }
+says = "db.env should be readable and writable by you, and nobody else. That's 600."
+
+[[feedback]]
+when = { type = "not", check = { type = "file.mode", path = "deploy/secrets", mode = "700" } }
+says = "db.env is right. Now the secrets folder: others can still list it and see what's there. That's 700 for a folder only you use."
+
+[[feedback]]
+when = { type = "script", script = '''[ "$(readlink -f /lab/deploy/current)" != /lab/deploy/releases/v3 ]''' }
+says = "current still doesn't lead to releases/v3."
+
+[[feedback]]
+when = { type = "script", script = '''[ -n "$(find /lab/deploy -type f -size +10M)" ]''' }
+says = "The huge file is still there. It's in a hidden file, so ls won't show it without -a. find and du -a will."
+
+[hints]
+steps = [
+  "Take the four jobs one at a time: the script's permissions, the secrets' permissions, the link, then the space. ls -la shows modes and links, and game check says which parts are done.",
+  "chmod with three digits sets permissions: 7 is rwx, 5 is r-x, 6 is rw-, 0 is nothing. A folder needs x to be entered. ln -sfn replaces a link to a folder. find -size +10M finds big files, hidden ones too.",
+  "chmod 755 bin/deploy.sh, chmod 600 secrets/db.env, chmod 700 secrets, ln -sfn releases/v3 current, then rm the file that find . -type f -size +10M prints.",
+]
+
+[[solutions]]
+why = "One command for each job."
+run = [
+  "chmod 755 bin/deploy.sh",
+  "chmod 600 secrets/db.env",
+  "chmod 700 secrets",
+  "ln -sfn releases/v3 current",
+  "find . -type f -size +10M",
+  "find . -type f -size +10M -delete",
+]
+
+[[solutions]]
+why = "The same with letters for the modes, and the link replaced in two steps."
+run = [
+  "chmod u=rwx,go= bin/deploy.sh",
+  "chmod go= secrets secrets/db.env",
+  "rm current",
+  "ln -s releases/v3 current",
+  "du -a . | sort -n | tail -n 3",
+  "find . -type f -size +10M -print0 | xargs -0 rm --",
+]
+
+[[not_solutions]]
+why = "-R gives the folder the file's mode, and it loses x."
+run = [
+  "chmod 755 bin/deploy.sh",
+  "chmod -R 600 secrets",
+  "ln -sfn releases/v3 current",
+  "find . -type f -size +10M -delete",
+]
+expect_says = "lost its x"
+
+[[not_solutions]]
+why = "Without -n, ln follows current into releases/v2."
+run = [
+  "chmod 755 bin/deploy.sh",
+  "chmod 600 secrets/db.env",
+  "chmod 700 secrets",
+  "ln -sf releases/v3 current",
+  "find . -type f -size +10M -delete",
+]
+expect_says = "inside releases/v2"
+
+[[not_solutions]]
+why = "Deleting all of release 2 frees the space, and takes the rollback with it."
+run = [
+  "chmod 755 bin/deploy.sh",
+  "chmod 600 secrets/db.env",
+  "chmod 700 secrets",
+  "ln -sfn releases/v3 current",
+  "rm -r releases/v2",
+]
+expect_says = "had to stay"
+
+[[not_solutions]]
+why = "777 runs, but lets anyone change what you run."
+run = [
+  "chmod 777 bin/deploy.sh",
+  "chmod 600 secrets/db.env",
+  "chmod 700 secrets",
+  "ln -sfn releases/v3 current",
+  "find . -type f -size +10M -delete",
+]
+expect_says = "can still be changed"
+
+[explain]
+what_changed = "deploy.sh runs and only you can change it. db.env and its folder are closed to everyone else. current leads to release 3, and release 2 is still there to go back to. The crash dump is gone."
+bites = "Permissions on a file only protect it if the folders above it are right too. A folder anyone can write to lets them delete or replace your file, whatever the file's own mode says."
+links = [
+  { title = "chmod manual page", url = "https://man7.org/linux/man-pages/man1/chmod.1.html" },
+  { title = "Arch Wiki: file permissions", url = "https://wiki.archlinux.org/title/File_permissions_and_attributes" },
+]
