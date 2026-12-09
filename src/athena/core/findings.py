@@ -1,5 +1,6 @@
 """What file analysis produces, shared by the tools that read challenge files."""
 
+import re
 from dataclasses import asdict, dataclass, field
 from shutil import which
 from typing import Literal
@@ -26,6 +27,10 @@ class Finding:
     commands: tuple[str, ...] = field(default_factory=tuple)
     # Files a recipe made, like a spectrogram or something it extracted, saved for you to open.
     files: tuple[str, ...] = field(default_factory=tuple)
+    # A permanent id for what kind of finding this is, like ctf.file.wrong_type. Ranking keys on
+    # it, so rewording a title changes nothing. Empty for findings that don't have one yet,
+    # which are still matched by their title.
+    rule: str = ""
 
     @property
     def order(self) -> tuple[int, str]:
@@ -39,9 +44,18 @@ class Finding:
         return asdict(self)
 
 
+# What a rule id looks like: lowercase words joined by dots, like ctf.archive.encrypted.
+RULE_ID = re.compile(r"[a-z][a-z0-9_]*(\.[a-z0-9_]+){1,4}")
+
+
+def valid_rule(value: object) -> bool:
+    return isinstance(value, str) and len(value) <= 80 and bool(RULE_ID.fullmatch(value))
+
+
 # Folders no scan goes into: version control, caches and installed dependencies.
 SKIPPED_FOLDERS = frozenset({"__pycache__", "node_modules", ".venv", "venv"})
 _SKIPPED_TITLE = " scanned"
+SKIPPED_RULE = "athena.scan.skipped_subfolders"
 
 
 def skipped_subfolders(count: int, names: list[str] | None = None, alone: bool = False) -> Finding:
@@ -63,6 +77,7 @@ def skipped_subfolders(count: int, names: list[str] | None = None, alone: bool =
         f"{count} {noun}{_SKIPPED_TITLE}",
         "To scan inside them, add --recursive on the command line, or turn on Recursive (R) in "
         f"the TUI. {lead}Only the files directly in this folder were scanned.",
+        rule=SKIPPED_RULE,
     )
 
 
@@ -110,10 +125,14 @@ def scanned_inside(child) -> Finding:
         f"Scanned inside {child.name}/",
         f"This folder only has a README besides {child.name}/, so that's where the challenge's "
         "files are. Athena scanned inside it even though Recursive is off.",
+        rule="athena.scan.inside",
     )
 
 
 def is_skipped_subfolders(finding: Finding) -> bool:
+    if finding.rule:
+        return finding.rule == SKIPPED_RULE
+    # A progress file saved before rule ids has only the title to go on.
     return (
         finding.kind == "tip"
         and not finding.path
