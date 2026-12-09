@@ -43,23 +43,41 @@ NOTICE = (
     "This wasn't written by Athena. It runs in the sandbox, with no network and no access to your "
     "files."
 )
+# Nothing the prompt does may start a process. After a fork bomb the lab can't start any until it
+# ends, and a shell stuck retrying before each prompt would be slow to take even 'exit'.
 RC_TEMPLATE = r"""
-unset HISTFILE
+unset HISTFILE HISTTIMEFORMAT
 HISTCONTROL=
 HISTSIZE=1000
 exec 8<>{control}/in 9<>{control}/out
-_game_send() {{
-  printf '%s\n' "$*" >&8
+_game_read_reply() {{
   local line
   while IFS= read -r line <&9; do
     [[ $line == "{end}" ]] && break
     printf '%s\n' "$line"
   done
 }}
+_game_send() {{
+  printf '%s\n%s\n' "$*" "{end}" >&8
+  _game_read_reply
+}}
+_game_find_branch() {{
+  local dir=$PWD head=
+  _GAME_BRANCH=
+  while [[ -n $dir ]]; do
+    if [[ -f $dir/.git/HEAD ]]; then
+      IFS= read -r head < "$dir/.git/HEAD"
+      [[ $head == "ref: refs/heads/"* ]] && _GAME_BRANCH=" (${{head#ref: refs/heads/}})"
+      return
+    fi
+    dir=${{dir%/*}}
+  done
+}}
 _game_after() {{
-  local code=$? line
-  line=$(HISTTIMEFORMAT='' builtin history 1)
-  _game_send "ran $line"
+  local code=$?
+  {{ printf 'ran '; builtin history 1; printf '\n%s\n' "{end}"; }} >&8
+  _game_read_reply
+  _game_find_branch
   return $code
 }}
 game() {{
@@ -69,10 +87,6 @@ game() {{
     reset) {reset} ;;
     *) _game_send "game $*" ;;
   esac
-}}
-_game_branch() {{
-  local branch
-  branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) && printf ' (%s)' "$branch"
 }}
 PROMPT_COMMAND=_game_after
 PS1={prompt}
@@ -284,7 +298,7 @@ def solved_text(level: Level, commands: list[str]) -> str:
 def rc_text(level: Level) -> str:
     done, total = levels.position(level)
     label = f"[{level.subject} {done}/{total} {level.name}]"
-    prompt = shlex.quote(f"{label} \\w$(_game_branch) \\$ ")
+    prompt = shlex.quote(f"{label} \\w${{_GAME_BRANCH}} \\$ ")
     if level.backend == "netlab":
         reset = '_game_send "game reset"; exit 0'
     else:
@@ -418,6 +432,7 @@ def _proxy(
     grown: threading.Event,
 ) -> None:
     buffered = b""
+    pending = ""
     watching = [terminal, master, requests]
     output = sys.stdout.fileno()
     # Only levels you added are filtered. Athena's own need nothing taken out.
@@ -447,8 +462,14 @@ def _proxy(
             buffered += os.read(requests, MAX_LINE)
             *lines, buffered = buffered.split(b"\n")
             buffered = buffered[-MAX_LINE:]
+            # A request ends with its own marker, because a command can span several lines.
             for line in lines:
-                reply = session.handle(line.decode("utf-8", "replace")[:MAX_LINE])
+                text = line.decode("utf-8", "replace")
+                if text != END:
+                    pending = (pending + "\n" + text)[:MAX_LINE] if pending else text[:MAX_LINE]
+                    continue
+                reply = session.handle(pending)
+                pending = ""
                 _send(replies, sanitize(reply))
 
 
