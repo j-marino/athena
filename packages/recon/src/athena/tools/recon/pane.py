@@ -66,12 +66,15 @@ class ReconPane(ToolPane):
         Binding("f5", "refresh_page", "Check again"),
         Binding("u", "found_guide", "Found a USB stick", show=False),
         Binding("p", "public_lookup", "Public lookup", show=False),
+        # The Radio card names this key. Names are shown on the page only, never kept.
+        Binding("n", "toggle_names", "Nearby names", show=False),
     ]
 
     def __init__(self) -> None:
         super().__init__()
         self._judged: dict[str, tuple[list[Finding], list[Check]]] = {}
         self._chosen = ""
+        self._names = False
 
     def action_found_guide(self) -> None:
         guide.open_guide(self)
@@ -100,9 +103,21 @@ class ReconPane(ToolPane):
     def action_refresh_page(self) -> None:
         self._load()
 
+    def action_toggle_names(self) -> None:
+        self._names = not self._names
+        self.notify(
+            "Showing nearby names on this page. They're never kept."
+            if self._names
+            else "Nearby names hidden."
+        )
+        self._load()
+
+    def _options(self) -> dict[str, dict]:
+        return {"radio": {"names": True}} if self._names else {}
+
     @work(thread=True, exclusive=True, group="recon-all")
     def _load(self) -> None:
-        judged = report.judge(report.collect(DEFAULT))
+        judged = report.judge(report.collect(DEFAULT, self._options()))
         self.app.call_from_thread(self._show, judged)
 
     def _reload(self, name: str) -> None:
@@ -111,7 +126,7 @@ class ReconPane(ToolPane):
 
     @work(thread=True, exclusive=True, group="recon-one")
     def _load_one(self, name: str) -> None:
-        judged = report.judge(report.collect((name,)))
+        judged = report.judge(report.collect((name,), self._options()))
         self.app.call_from_thread(self._show, {**self._judged, **judged})
 
     def _show(self, judged: dict[str, tuple[list[Finding], list[Check]]]) -> None:
