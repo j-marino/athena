@@ -1,0 +1,344 @@
+format = 1
+id = "rust/block-on"
+revision = 1
+title = "Write the smallest async runtime"
+chapter = "ch17"
+order = 10
+book = "https://doc.rust-lang.org/book/ch17-01-futures-and-syntax.html"
+teaches = ["Future", "poll", "Waker", "thread::park", "what async runtimes do"]
+goal = "Write block_on: run any Future to completion on this thread, sleeping while it's waiting."
+brief = """
+The book's async chapter uses a helper crate, and there's no network here to fetch one. That's a good
+excuse to see what's underneath. An async fn doesn't run when you call it: it returns a Future, and
+something has to poll it. That something is called a runtime, and the smallest one fits on a screen.
+
+block_on(future):
+1. Polls the future.
+2. If it's Ready, returns the value.
+3. If it's Pending, sleeps until the future's Waker is called, then polls again.
+
+It mustn't use up a CPU core by polling in a loop. The tests count how many times your function polls,
+to check. Use std::task::Wake to make a Waker, and thread::park and unpark to sleep and wake.
+
+The picture shows the whole conversation between your function and a future.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::future::Future;
+
+/// Runs a future to completion on this thread, sleeping while it waits.
+pub fn block_on<F: Future>(future: F) -> F::Output {
+    let _ = future;
+    todo!("pin the future, make a Waker, and poll it in a loop")
+}
+'''
+
+[[hidden]]
+path = "tests/athena_block_on.rs"
+text = '''
+use level::block_on;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::task::{Context, Poll, Waker};
+use std::thread;
+use std::time::Duration;
+
+/// Fails rather than hangs, if the runtime goes to sleep and never wakes.
+fn watched<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = done.send(work());
+    });
+    finished
+        .recv_timeout(Duration::from_secs(10))
+        .expect("block_on never returned: was it woken, and did it check again?")
+}
+
+#[test]
+fn a_future_that_is_ready_at_once() {
+    assert_eq!(block_on(async { 7 }), 7);
+}
+
+#[test]
+fn it_runs_an_async_block_with_awaits() {
+    async fn add(a: u32, b: u32) -> u32 {
+        a + b
+    }
+    assert_eq!(block_on(async { add(1, 2).await + add(3, 4).await }), 10);
+}
+
+/// A future that's finished on another thread, like a real timer or socket would be.
+struct Delayed {
+    state: Arc<Mutex<(bool, Option<Waker>)>>,
+    polls: Arc<AtomicUsize>,
+    started: bool,
+}
+
+impl Delayed {
+    fn new(polls: Arc<AtomicUsize>) -> Delayed {
+        Delayed { state: Arc::new(Mutex::new((false, None))), polls, started: false }
+    }
+}
+
+impl Future for Delayed {
+    type Output = &'static str;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        self.polls.fetch_add(1, Ordering::SeqCst);
+        let mut state = self.state.lock().unwrap();
+        if state.0 {
+            return Poll::Ready("finished");
+        }
+        state.1 = Some(context.waker().clone());
+        drop(state);
+        if !self.started {
+            self.started = true;
+            let shared = Arc::clone(&self.state);
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(100));
+                let mut state = shared.lock().unwrap();
+                state.0 = true;
+                if let Some(waker) = state.1.take() {
+                    waker.wake();
+                }
+            });
+        }
+        Poll::Pending
+    }
+}
+
+#[test]
+fn it_waits_for_a_wake_from_another_thread() {
+    let polls = Arc::new(AtomicUsize::new(0));
+    let future = Delayed::new(polls);
+    assert_eq!(watched(move || block_on(future)), "finished");
+}
+
+#[test]
+fn it_sleeps_instead_of_polling_in_a_loop() {
+    let polls = Arc::new(AtomicUsize::new(0));
+    let future = Delayed::new(Arc::clone(&polls));
+    watched(move || block_on(future));
+    let count = polls.load(Ordering::SeqCst);
+    assert!(count <= 5, "it polled {count} times in 100 ms: it should sleep until it's woken");
+}
+
+/// Says it isn't ready, and wakes itself straight away, so the wake comes before any sleep.
+struct WakesItselfFirst(bool);
+
+impl Future for WakesItselfFirst {
+    type Output = u8;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<u8> {
+        if self.0 {
+            return Poll::Ready(1);
+        }
+        self.0 = true;
+        context.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+
+#[test]
+fn a_wake_that_comes_before_the_sleep_is_not_lost() {
+    assert_eq!(watched(|| block_on(WakesItselfFirst(false))), 1);
+}
+
+#[test]
+fn it_can_be_used_many_times() {
+    for number in 0..100 {
+        assert_eq!(block_on(async move { number }), number);
+    }
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "it_sleeps_instead_of_polling_in_a_loop"
+says = "A loop that polls again at once uses a whole CPU core while waiting. When poll says Pending, call thread::park, and have your Waker call unpark on this thread."
+
+[hints]
+steps = [
+  "You need three things: a pinned future, a Waker, and a loop. The future has to be pinned because it may hold references to itself, and std::pin::pin! does that for you.",
+  "struct ThreadWaker(Thread); impl Wake for ThreadWaker { fn wake(self: Arc<Self>) { self.0.unpark(); } }. Then Waker::from(Arc::new(ThreadWaker(thread::current()))). Then Context::from_waker(&waker).",
+  "let mut future = pin!(future); loop { match future.as_mut().poll(&mut context) { Poll::Ready(value) => return value, Poll::Pending => thread::park() } }. park is safe here: an unpark that comes first makes the next park return at once.",
+]
+
+[[solutions]]
+why = "park and unpark do the sleeping and waking. An early unpark isn't lost, because park remembers it."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::future::Future;
+use std::pin::pin;
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
+
+struct ThreadWaker(Thread);
+
+impl Wake for ThreadWaker {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Runs a future to completion on this thread, sleeping while it waits.
+pub fn block_on<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
+    let mut context = Context::from_waker(&waker);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(value) => return value,
+            Poll::Pending => thread::park(),
+        }
+    }
+}
+'''
+
+[[solutions]]
+why = "A Mutex and Condvar do the same job, and show what park is doing for you. The flag is what stops a wake being lost."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::future::Future;
+use std::pin::pin;
+use std::sync::{Arc, Condvar, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
+
+#[derive(Default)]
+struct Signal {
+    woken: Mutex<bool>,
+    changed: Condvar,
+}
+
+impl Wake for Signal {
+    fn wake(self: Arc<Self>) {
+        *self.woken.lock().unwrap() = true;
+        self.changed.notify_one();
+    }
+}
+
+/// Runs a future to completion on this thread, sleeping while it waits.
+pub fn block_on<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let signal = Arc::new(Signal::default());
+    let waker = Waker::from(Arc::clone(&signal));
+    let mut context = Context::from_waker(&waker);
+    loop {
+        if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
+            return value;
+        }
+        let mut woken = signal.woken.lock().unwrap();
+        while !*woken {
+            woken = signal.changed.wait(woken).unwrap();
+        }
+        *woken = false;
+    }
+}
+'''
+
+[[not_solutions]]
+why = "A Waker that does nothing, and a loop that polls with no pause, gets the right answer, and it uses a whole core while waiting."
+expect_says = "it should sleep until it's woken"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::future::Future;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
+
+/// Runs a future to completion on this thread, sleeping while it waits.
+pub fn block_on<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let mut context = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
+            return value;
+        }
+    }
+}
+'''
+
+[[not_solutions]]
+why = "A Condvar with no flag loses a wake that arrives before the wait, and then sleeps forever."
+expect_says = "block_on never returned"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::future::Future;
+use std::pin::pin;
+use std::sync::{Arc, Condvar, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
+
+#[derive(Default)]
+struct Signal {
+    lock: Mutex<()>,
+    changed: Condvar,
+}
+
+impl Wake for Signal {
+    fn wake(self: Arc<Self>) {
+        self.changed.notify_one();
+    }
+}
+
+/// Runs a future to completion on this thread, sleeping while it waits.
+pub fn block_on<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let signal = Arc::new(Signal::default());
+    let waker = Waker::from(Arc::clone(&signal));
+    let mut context = Context::from_waker(&waker);
+    loop {
+        if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
+            return value;
+        }
+        let guard = signal.lock.lock().unwrap();
+        drop(signal.changed.wait(guard).unwrap());
+    }
+}
+'''
+
+[explain]
+what_changed = "You wrote a real, working async runtime. Everything async in Rust comes down to this conversation: poll, Pending, wake, and poll again. The compiler turns an async fn into a state machine with one state for each await."
+bites = "Blocking inside an async function stops everything sharing that thread, because nothing else can be polled until it returns. thread::sleep in a future holds up a whole Tokio worker. Use the runtime's own sleep. This is the most common mistake in async Rust."
+real_world = "Tokio's block_on has this shape. The difference is what's around it: Tokio runs many tasks on a few threads, and connects Wakers to epoll on Linux, so a socket becoming readable wakes the right task. A million waiting connections can then share a handful of threads."
+simplified = "This runs one future and has no scheduler, no timers and no I/O. It's enough to see what polling is. Real programs use Tokio or similar."
+links = ["https://doc.rust-lang.org/std/future/trait.Future.html", "https://doc.rust-lang.org/std/task/trait.Wake.html", "https://doc.rust-lang.org/std/thread/fn.park.html", "https://tokio.rs/tokio/tutorial/async"]
+
+[[visuals]]
+title = "The conversation between block_on and a future"
+kind = "threads"
+lanes = ["block_on", "the future", "another thread"]
+[[visuals.steps]]
+at = "1"
+cells = ["poll ──▶", "not ready yet", ""]
+note = "A future does nothing until it's polled. It's asked: are you finished?"
+[[visuals.steps]]
+at = "2"
+cells = ["◀── Pending", "keeps the Waker", "starts the work"]
+note = "It isn't, so it returns Pending. Before it does, it keeps a copy of the Waker, the way a shop takes your number to call you back."
+[[visuals.steps]]
+at = "3"
+cells = ["park (asleep)", "", "working..."]
+note = "block_on goes to sleep, and uses no CPU at all. This is why async can wait on many things cheaply."
+[[visuals.steps]]
+at = "4"
+cells = ["unpark! wakes", "", "waker.wake()"]
+note = "When the work is done, something calls wake. In a real program, it's a timer or the kernel saying a socket has data."
+[[visuals.steps]]
+at = "5"
+cells = ["poll ──▶", "it's finished", ""]
+note = "block_on polls again. A wake only means 'try again', and doesn't promise it's finished, so this is always a loop."
+[[visuals.steps]]
+at = "6"
+cells = ["◀── Ready(value)", "", ""]
+note = "The value comes back, and block_on returns it. That's the whole protocol."

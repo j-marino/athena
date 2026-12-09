@@ -163,12 +163,13 @@ def parse_libtest(output: str) -> TestRun:
         message = panic.group(2).strip() if panic else body.strip()
         where = panic.group(1) if panic else ""
         failures[header.group(1)] = TestFailure(header.group(1), message[:1500], where)
+    # An overflow also ends with SIGABRT, and the overflow is what's worth saying.
     crash = ""
     match = _SIGNAL.search(text)
-    if match:
-        crash = match.group(2)
-    elif "has overflowed its stack" in text:
+    if "has overflowed its stack" in text:
         crash = "stack overflow"
+    elif match:
+        crash = match.group(2)
     return TestRun(
         passed=passed,
         failed=tuple(failures.get(name, TestFailure(name, "")) for name in failed_names),
