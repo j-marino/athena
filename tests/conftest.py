@@ -23,7 +23,7 @@ def pytest_addoption(parser):
         "--full",
         action="store_true",
         default=False,
-        help="also run the slow tests, which play every level for real (same as ATHENA_FULL_TESTS=1)",
+        help="also play every level for real, the slow tests (same as ATHENA_FULL_TESTS=1)",
     )
 
 
@@ -51,7 +51,10 @@ def pytest_configure(config):
 
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config, items):
-    if _full(config) or _asked_for_by_name(config):
+    if _full(config):
+        _longest_first(items)
+        return
+    if _asked_for_by_name(config):
         return
     slow = [item for item in items if item.get_closest_marker("slow")]
     if not slow:
@@ -64,6 +67,20 @@ def pytest_collection_modifyitems(config, items):
 
 
 _LEFT_OUT = pytest.StashKey[int]()
+
+
+def _longest_first(items) -> None:
+    """Start the level proofs first, so workers don't sit idle at the end waiting for one.
+
+    The Rust proofs go first, latest chapter first: the final projects take the longest (kv-server
+    alone is over a minute and a half). Everything else keeps its order.
+    """
+    slow = [item for item in items if item.get_closest_marker("slow")]
+    rust = [item for item in slow if item.nodeid.startswith("tests/systems/")]
+    other_slow = [item for item in slow if not item.nodeid.startswith("tests/systems/")]
+    rest = [item for item in items if not item.get_closest_marker("slow")]
+    rust.sort(key=lambda item: getattr(item.callspec.params["level"], "chapter", ""), reverse=True)
+    items[:] = [*rust, *other_slow, *rest]
 
 
 @pytest.hookimpl(optionalhook=True)
