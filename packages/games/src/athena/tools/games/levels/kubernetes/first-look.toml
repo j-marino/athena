@@ -5,6 +5,7 @@ title = "List what's running and describe a pod"
 order = 10
 chapter = "looking"
 backend = "cluster"
+wrong_answer = "That isn't the node. kubectl get pod web -o wide has a NODE column."
 needs = ["openssl"]
 teaches = ["kubectl get", "kubectl describe"]
 goal = "Find which node the pod called web is on, and say it with game answer."
@@ -18,15 +19,12 @@ kubectl shows you comes from the real API.
 seed = """
 kubectl run web --image=nginx:1.27 >/dev/null
 kubectl wait --for=condition=Ready pod/web --timeout=30s >/dev/null
-kubectl get pod web -o jsonpath='{.spec.nodeName}' > "$ATHENA_STATE/answer"
 """
 
 [[checks]]
 type = "live.script"
 answer = true
 script = '''[ "$1" = "$(kubectl get pod web -o jsonpath='{.spec.nodeName}')" ]'''
-
-wrong_answer = "That isn't the node. kubectl get pod web -o wide has a NODE column."
 
 [hints]
 steps = [
