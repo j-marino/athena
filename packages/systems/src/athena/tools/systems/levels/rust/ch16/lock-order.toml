@@ -325,7 +325,7 @@ pub fn transfer(from: &Account, to: &Account, amount: i64) -> bool {
 [explain]
 what_changed = "There's now one global order for locks, so a waiting cycle can't form. Other threads can still wait, but something always holds the lock that lets it finish."
 bites = "Lock order bugs usually only show up under load. The second solution avoids them entirely, by not holding two locks at once. It has its own cost: for a moment, the money is in neither account, so any total taken at that time would be wrong. Which trade is right depends on the program."
-real_world = "The Linux kernel has rules about lock order written down, and a tool called lockdep that checks them while the kernel runs. Databases deal with the same problem by detecting deadlocks and aborting one of the transactions. parking_lot, a popular Rust crate, can detect deadlocks in debug builds."
+real_world = "The Linux kernel has rules about lock order written down, and a tool called lockdep that checks them while the kernel runs. Databases deal with the same problem by detecting deadlocks and aborting one of the transactions. parking_lot, a popular Rust crate, has an optional deadlock detector."
 simplified = "Real money would use a database transaction, not a Mutex, because it has to survive a crash and work across machines."
 links = ["https://doc.rust-lang.org/std/sync/struct.Mutex.html", "https://www.kernel.org/doc/html/latest/locking/lockdep-design.html"]
 

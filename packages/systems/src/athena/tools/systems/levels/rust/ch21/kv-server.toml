@@ -481,7 +481,7 @@ pub fn serve(listener: TcpListener) {
 [explain]
 what_changed = "You've built a real server: a protocol, a parser, shared state and many clients at once. Keeping the commands in a function with no network in it made the logic simple to think about. The lock covers exactly one whole command, which is what makes INCR correct."
 bites = "The second wrong answer is a classic: a lock held across something that waits, such as a network read. Keep critical sections short, and never wait for the outside world with a lock held. In a real server, this is one of the most common causes of hangs under load."
-real_world = "Redis has this kind of protocol, and you could talk to this server with nc. A newline-separated text protocol is easy to debug by hand, which is why SMTP and HTTP/1 also work this way. Real Redis handles its commands on a single thread, so that it has no locks at all."
+real_world = "Redis has this kind of protocol, and you could talk to this server with nc. A newline-separated text protocol can be debugged by hand, which is why SMTP and HTTP/1 also work this way. Real Redis handles its commands on a single thread, so that it has no locks at all."
 simplified = "Everything's in memory, and is lost on restart. There's no persistence, no authentication, no limit on line length or key count, and no timeouts. Anyone who connects can use all its memory, so don't expose anything like this to a network."
 links = ["https://doc.rust-lang.org/std/io/struct.BufReader.html", "https://doc.rust-lang.org/std/sync/struct.Mutex.html", "https://redis.io/docs/latest/develop/reference/protocol-spec/"]
 

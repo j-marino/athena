@@ -35,7 +35,7 @@ def status(app) -> str:
 
 async def choose(app, pilot, level_id):
     pane = app.query_one(SystemsPane)
-    app.query_one(OptionList).highlighted = pane._choices.index(level_id)
+    app.query_one("#systems-list", OptionList).highlighted = pane._choices.index(level_id)
     await pilot.pause()
 
 
@@ -114,7 +114,6 @@ async def test_a_check_runs_in_a_worker_and_shows_the_real_error():
         await pilot.press("c")
         # The page answers while the compiler runs, because it's in a worker.
         assert "Checking" in status(app)
-        await pilot.press("down", "up")
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert "E0425" in details(app)

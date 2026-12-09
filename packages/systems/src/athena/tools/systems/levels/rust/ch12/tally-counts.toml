@@ -11,7 +11,7 @@ brief = """
 Over three levels you'll build tally, a small version of the Unix tool wc. It's small enough to finish,
 and real enough to need the things real tools need.
 
-This step is the counting, in a library, so it's easy to test. count takes raw bytes, because files
+This step is the counting, in a library, so tests don't need any files. count takes raw bytes, because files
 aren't always valid text, and returns how many lines, words and bytes they have.
 
 Careful: wc's rules are specific, and Athena's tests compare your answers with the real wc program:
@@ -236,7 +236,7 @@ pub fn count(data: &[u8]) -> Counts {
 '''
 
 [explain]
-what_changed = "You stopped assuming a file is text. Working on bytes made it correct for any data, and removed a place it could panic. A library crate also makes this logic easy to test with no files involved."
+what_changed = "You stopped assuming a file is text. Working on bytes made it correct for any data, and removed a place it could panic. A library crate also lets you test this logic with no files involved."
 bites = "'Same as the real tool' turned out to have details. The vertical tab difference exists because Rust's is_ascii_whitespace follows the WHATWG web standard, and C's isspace, which wc uses, doesn't. When you replace a tool, test against that tool."
 real_world = "Comparing with an existing implementation is called differential testing. It's how projects like uutils, a Rust rewrite of GNU coreutils, find differences from the originals. Your test ran the real wc."
 simplified = "Real wc has more options, and with a UTF-8 locale it can treat multibyte spaces specially. These tests use the C locale, which is a byte at a time."

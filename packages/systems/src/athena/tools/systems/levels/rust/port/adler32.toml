@@ -242,7 +242,7 @@ pub fn adler32(data: &[u8]) -> u32 {
 [explain]
 what_changed = "You have the same checksum in a second language, with evidence that they agree. The Rust version has no pointer arithmetic and no way to read outside the data, and each type conversion is written out."
 bites = "Rust's debug and release builds differ on overflow, and C always wraps unsigned numbers. So a rewrite that passes in debug can behave differently in release. For wrap-on-purpose code, use wrapping_add, and say so. The first wrong answer here silently wraps, and gets a wrong result, in a release build."
-real_world = "This is how real rewrites go. Differential testing against the old C has been used by projects replacing C with Rust, such as uutils and zlib-rs, and by the sudo-rs and rav1d rewrites. The big wins aren't speed: they're whole kinds of memory bugs that can't happen any more."
+real_world = "This is how real rewrites go. Projects replacing C with Rust, such as uutils and zlib-rs, compare their results with the originals. The main aim isn't speed: it's removing whole kinds of memory bugs."
 simplified = "Real zlib makes this much faster by only doing the % every 5552 bytes. That number is the most bytes that can be added without overflowing a u32. This level's C is the plain version."
 links = ["https://www.rfc-editor.org/rfc/rfc1950.html#section-8.2", "https://github.com/memorysafety/zlib-rs", "https://doc.rust-lang.org/reference/expressions/operator-expr.html#overflow"]
 

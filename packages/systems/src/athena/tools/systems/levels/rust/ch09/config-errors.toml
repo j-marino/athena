@@ -459,7 +459,7 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
 [explain]
 what_changed = "Failures became values with a type. A caller can match on ConfigError and decide what to do, a person gets a message they can act on, and source() keeps the original cause."
 bites = "Display is for the person, and Debug is for the programmer. A Display message shouldn't repeat its source's text if something is also going to print the chain, or the same words appear twice. The API Guidelines cover this."
-real_world = "Crates like thiserror and anyhow generate much of this, and they're what most real projects use. Writing it by hand once shows you what they're doing. In C, this job falls to return codes and errno, which are easy to ignore. A Result can't be used without handling the failure."
+real_world = "Crates like thiserror and anyhow generate much of this, and they're what most real projects use. Writing it by hand once shows you what they're doing. In C, this job falls to return codes and errno, which can be ignored without a word. A Result can't be used without handling the failure."
 links = ["https://doc.rust-lang.org/std/error/trait.Error.html", "https://rust-lang.github.io/api-guidelines/interoperability.html#error-types-are-meaningful-and-well-behaved-c-good-err", "https://doc.rust-lang.org/reference/expressions/operator-expr.html#the-question-mark-operator"]
 
 [[visuals]]

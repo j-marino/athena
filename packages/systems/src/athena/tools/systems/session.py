@@ -276,6 +276,8 @@ def shell_command(level: Level, subject: Subject, place: Place | None = None) ->
     extra = ["--bind", str(build), "/build", *toolchain.sandbox_words(subject)]
     # cargo's own folders stay out of your code, and outside the sandbox they don't exist.
     extra += ["--setenv", "CARGO_HOME", "/build/.cargo", "--setenv", "CARGO_TARGET_DIR", "/build/t"]
+    # HOME is your folder here, and your shell history doesn't belong in your project.
+    extra += ["--setenv", "HISTFILE", "/build/.bash_history"]
     scope = sandbox.lab_scope()
     limits = sandbox.lab_limits(memory=not scope)
     inner = ["bash", "--noprofile", "--rcfile", f"{sandbox.LAB_CONTROL_DIR}/rc", "-i"]

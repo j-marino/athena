@@ -154,6 +154,7 @@ class SystemsPane(Vertical, can_focus=True):
 
     def on_mount(self) -> None:
         self._fill()
+        self._highlighted()
         self.set_interval(WATCH_SECONDS, self._look_for_saves)
         self._tidy()
 
@@ -173,6 +174,11 @@ class SystemsPane(Vertical, can_focus=True):
     def _fill(self, keep: str | None = None) -> None:
         listing = self.query_one(OptionList)
         keep = keep or self._current_id()
+        # Rebuilding moves the highlight, and that must not replace what the page is showing.
+        with listing.prevent(OptionList.OptionHighlighted):
+            self._rebuild(listing, keep)
+
+    def _rebuild(self, listing: OptionList, keep: str | None) -> None:
         listing.clear_options()
         self._choices = []
         done = progress.load()
@@ -246,7 +252,6 @@ class SystemsPane(Vertical, can_focus=True):
 
     def _check_done(self, level: Level, text: str, solved: bool) -> None:
         self._busy = False
-        self._show(f"{level.title}\n\n{text}")
         if solved:
             self._status(f"Solved. Press e for what it taught, n for the next. {KEYS_NOTE}")
             self._watching = None
@@ -254,8 +259,14 @@ class SystemsPane(Vertical, can_focus=True):
             self._status("Watching for saves. Press w to stop.")
         else:
             self._status(KEYS_NOTE)
-        self._fill(level.id)
-        self._show(f"{level.title}\n\n{text}")
+        # You may have moved on while it ran. Stay where you are, and say what happened.
+        self._fill()
+        if self._current_id() == level.id:
+            self._show(f"{level.title}\n\n{text}")
+        elif solved:
+            self._status(f"Solved {level.id}.")
+        else:
+            self._status(f"{level.id} isn't solved yet. Go back to it to see why.")
 
     def action_watch(self) -> None:
         level = self._current()
