@@ -302,6 +302,11 @@ def test_every_idea_explains_itself_with_a_command(tmp_path):
 
 def test_a_part_can_be_turned_off():
     assert "linux" in cli_assist.idea_parts() and "ctf" in cli_assist.idea_parts()
+    # CTF ideas start off, and Linux ideas start on.
+    assert cli_assist.ideas_off() == {"ctf"}
+    assert run("curl http://c.test/", 0) == []
+    cli_assist.set_ideas("ctf", True)
+    assert settings.get(cli_assist.ON_SETTING) == ["ctf"]
     assert any(i.payload.startswith("athena web") for i in run("curl http://c.test/", 0))
     cli_assist.set_ideas("ctf", False)
     assert settings.get(cli_assist.OFF_SETTING) == ["ctf"]

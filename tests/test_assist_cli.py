@@ -96,7 +96,9 @@ def test_a_parts_ideas_can_be_turned_off_from_the_command_line():
 
     app, runner = build_app(discover()), CliRunner()
     listed = runner.invoke(app, ["assist", "ideas"]).stdout
-    assert "ctf: on" in listed and "linux: on" in listed
+    assert "ctf: off" in listed and "linux: on" in listed and "ctf-hint: on" in listed
+    assert "ctf ideas are on" in runner.invoke(app, ["assist", "ideas", "ctf", "on"]).stdout
+    assert "ctf: on" in runner.invoke(app, ["assist", "ideas"]).stdout
     assert "ctf ideas are off" in runner.invoke(app, ["assist", "ideas", "ctf", "off"]).stdout
     assert cli_assist.ideas_off() == {"ctf"}
     assert "ctf: off" in runner.invoke(app, ["assist", "ideas"]).stdout

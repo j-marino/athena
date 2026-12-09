@@ -15,6 +15,12 @@ def titles(items):
     return [item.title for item in items]
 
 
+@pytest.fixture(autouse=True)
+def ctf_ideas_on():
+    """CTF ideas start off. These tests are about them, so they turn them on, as a person would."""
+    cli_assist.set_ideas("ctf", True)
+
+
 @pytest.fixture
 def on_fedora(tmp_path, monkeypatch):
     release = tmp_path / "os-release"
