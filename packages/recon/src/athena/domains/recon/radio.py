@@ -16,10 +16,12 @@ you've been, which is exactly what Athena never keeps.
 """
 
 import re
+import shlex
 from pathlib import Path
 
 from athena.contract import Action, Check, Evidence, Finding
 from athena.core import parsing
+from athena.core.sanitize import sanitize
 from athena.domains.recon import section
 from athena.safety import probe
 
@@ -42,6 +44,11 @@ WIFI_LIST = (
 SAVED = ("nmcli", "-t", "-f", "TYPE,AUTOCONNECT", "connection", "show")
 RFKILL = ("rfkill", "-J")
 BT_SERVICE = ("systemctl", "is-active", "bluetooth")
+BT_ENABLED = ("systemctl", "is-enabled", "bluetooth")
+# Where systemd-rfkill saves each radio's block, to put it back at boot, and the kernel's command
+# line, where `systemd.restore_state=0` turns that off.
+RFKILL_STATE = Path("/var/lib/systemd/rfkill")
+CMDLINE = Path("/proc/cmdline")
 BLUEZ = (
     "busctl",
     "--json=short",
@@ -56,6 +63,9 @@ BLUEZ = (
 CROWDED = {"2.4 GHz": 5, "5 GHz": 3, "6 GHz": 3}
 _SECURITY = re.compile(r"[A-Za-z0-9. -]{0,40}")
 _SERVICE_STATES = frozenset({"active", "inactive", "failed", "activating", "deactivating"})
+_ENABLED_STATES = frozenset(
+    {"enabled", "enabled-runtime", "disabled", "static", "masked", "alias", "indirect", "linked"}
+)
 _OUI_LINE = re.compile(r"^([0-9A-F]{2}-[0-9A-F]{2}-[0-9A-F]{2})\s+\(hex\)\s+(.+)$")
 _LIST_COMMAND = ("nmcli", "-f", "IN-USE,SSID,SECURITY,SIGNAL,CHAN", "device", "wifi", "list")
 _LIST = Action(
@@ -67,16 +77,75 @@ _LIST = Action(
 
 
 def collect(
-    names: bool = False, sys_root: Path | None = None, oui_file: Path | None = None
+    names: bool = False,
+    sys_root: Path | None = None,
+    oui_file: Path | None = None,
+    scan: dict | None = None,
+    rfkill_state: Path | None = None,
+    cmdline: Path | None = None,
 ) -> dict:
-    """Read what's around. Without `names`, nothing here can say who or where anyone is."""
-    return {
+    """Read what's around. Without `names`, nothing here can say who or where anyone is.
+
+    `scan` is what `tools/recon/bluetooth_scan.py` found, when a person asked for a Bluetooth
+    search that time. Collecting never searches by itself.
+    """
+    data = {
         "names": bool(names),
         "wifi": _collect_wifi(names, oui_file or OUI_FILE),
         "saved": _collect_saved(),
         "address": _collect_address(sys_root or SYS_ROOT),
         "bluetooth": _collect_bluetooth(names, sys_root or SYS_ROOT),
     }
+    data["bluetooth"]["block_lasts"] = block_lasts(rfkill_state or RFKILL_STATE, cmdline or CMDLINE)
+    if scan is not None:
+        data["scan"] = _kept_scan(scan, names)
+    return data
+
+
+def block_lasts(state_dir: Path, cmdline: Path) -> bool | None:
+    """Whether an rfkill block here is put back after a restart, or None if that can't be told.
+
+    systemd-rfkill saves each radio's state in `state_dir` when it changes, and restores it at boot,
+    unless the kernel's command line says `systemd.restore_state=0`.
+    """
+    try:
+        words = cmdline.read_text(encoding="utf-8", errors="replace").split()
+    except OSError:
+        words = None
+    if words is not None and "systemd.restore_state=0" in words:
+        return False
+    try:
+        saved = state_dir.is_dir()
+    except OSError:
+        return None
+    if not saved or words is None:
+        return None
+    return True
+
+
+def makers(addresses: set[str], oui_file: Path = OUI_FILE) -> dict[str, str]:
+    """Makers for hardware addresses, keyed by their first three bytes, like `00-1A-7D`.
+
+    For the Bluetooth search. The addresses themselves are never kept, only the maker's name.
+    """
+    return _makers(addresses, oui_file)
+
+
+def maker_of(address: str, found: dict[str, str]) -> str:
+    return found.get(_prefix(address), "")
+
+
+def _kept_scan(scan: dict, names: bool) -> dict:
+    """Only counts, plain words and, with `names`, names and makers. Checked again in `judge`."""
+    if not isinstance(scan, dict):
+        return {"failure": "unreadable"}
+    kept = {
+        key: scan.get(key)
+        for key in ("failure", "seconds", "heard", "new", "paired_nearby", "stopped", "restore")
+    }
+    if names and isinstance(scan.get("names"), list):
+        kept["names"] = scan["names"]
+    return kept
 
 
 def _failure(result: probe.ProbeResult) -> str:
@@ -246,6 +315,13 @@ def _collect_bluetooth(names: bool, sys_root: Path) -> dict:
         data["service"] = service.failure
     else:
         data["service"] = word if word in _SERVICE_STATES else "unknown"
+    enabled = probe.run(BT_ENABLED)
+    word = enabled.stdout.strip()
+    if enabled.failure in ("missing_program", "timeout"):
+        data["enabled"] = enabled.failure
+    else:
+        # `is-enabled` prints "not-found" for a unit that isn't installed.
+        data["enabled"] = word if word in _ENABLED_STATES or word == "not-found" else "unknown"
     # Asking BlueZ while its service is stopped could start it, and starting it can switch the
     # radio on. So the cache is only read when the service is already running.
     if data["service"] == "active":
@@ -333,7 +409,8 @@ def judge(data: dict) -> tuple[list[Finding], list[Check]]:
         return [], [section.not_built(NAME, TITLE)]
     findings: list[Finding] = []
     checks: list[Check] = []
-    for judge_part in (_judge_wifi, _judge_saved, _judge_address, _judge_bluetooth):
+    parts = (_judge_wifi, _judge_saved, _judge_address, _judge_bluetooth, _judge_scan)
+    for judge_part in parts:
         found, ran = judge_part(data)
         findings += found
         checks += ran
@@ -799,8 +876,179 @@ def _judge_bluetooth(data: dict) -> tuple[list[Finding], list[Check]]:
             ),
         )
     ]
+    findings += _keep_off(bt, blocked)
     found, check = _nearby(bt, blocked, bool(data.get("names")))
     return findings + found, checks + [check]
+
+
+# The commands for keeping Bluetooth off, and for putting it back. Fixed text: nothing read from
+# the machine goes into them.
+DISABLE = Action(
+    "disable",
+    "Stop Bluetooth's service now, and at every start",
+    ("sudo", "systemctl", "disable", "--now", "bluetooth.service"),
+    "system_change",
+    needs_root=True,
+    undo=("sudo", "systemctl", "enable", "--now", "bluetooth.service"),
+)
+BLOCK = Action(
+    "block",
+    "Switch the Bluetooth radio itself off",
+    ("rfkill", "block", "bluetooth"),
+    "user_change",
+    undo=("rfkill", "unblock", "bluetooth"),
+)
+STOP = Action(
+    "stop",
+    "Stop Bluetooth's service again",
+    ("sudo", "systemctl", "stop", "bluetooth.service"),
+    "system_change",
+    needs_root=True,
+    undo=("sudo", "systemctl", "start", "bluetooth.service"),
+)
+SCAN_COMMAND = ("athena", "recon", "radio", "--bluetooth-scan")
+RESTORE = {"stop_service": STOP, "block_radio": BLOCK}
+
+
+def _lasts_text(lasts: bool | None) -> str:
+    if lasts is True:
+        return (
+            "Here, systemd-rfkill saves the block and puts it back when the computer starts, so "
+            "the radio stays off after a restart."
+        )
+    if lasts is False:
+        return (
+            "Here, the kernel's command line has systemd.restore_state=0, so the block is "
+            "forgotten at a restart. Disabling the service is what lasts."
+        )
+    return (
+        "Athena couldn't tell whether the block lasts after a restart here. On most systemd "
+        "systems it does, since systemd-rfkill saves it."
+    )
+
+
+def _keep_off(bt: dict, blocked: bool) -> list[Finding]:
+    """For people who keep Bluetooth off: the two commands that do it, each with its undo.
+
+    Shown when the service is running or starts at boot. Once both are off, there's nothing to
+    offer, and the radio finding already says Bluetooth is off.
+    """
+    service, enabled = bt.get("service", ""), bt.get("enabled", "")
+    running = service in ("active", "activating")
+    starts = enabled in ("enabled", "enabled-runtime")
+    if not running and not starts:
+        return []
+    actions = [DISABLE] + ([] if blocked else [BLOCK])
+    if running and starts:
+        now = "running, and starts at boot"
+    elif running:
+        now = "running, though it won't start at boot"
+    else:
+        now = "stopped, but starts at boot"
+    return [
+        section.finding(
+            "recon.bt.keep_off",
+            "bluetooth:keep_off",
+            "info",
+            "certain",
+            "Read from systemd and rfkill.",
+            "To keep Bluetooth off for good",
+            f"Saw: Bluetooth's service is {now}. The radio is "
+            f"{'switched off' if blocked else 'not switched off'}.\n"
+            "Means: if you don't use Bluetooth, turning it off saves a little battery, and nothing "
+            "nearby can reach this machine over it. Disabling the service stops it now and at "
+            "every start. Blocking the radio with rfkill powers the radio itself down. "
+            f"{_lasts_text(bt.get('block_lasts'))} rfkill needs no sudo on most desktops.\n"
+            "Do: only if you want Bluetooth off, copy these. To undo them: "
+            + " and ".join(shlex.join(action.undo) for action in actions)
+            + ". To search for devices later without leaving it on, run athena recon radio "
+            "--bluetooth-scan. It asks first, and offers to put things back after.",
+            *actions,
+        )
+    ]
+
+
+def _judge_scan(data: dict) -> tuple[list[Finding], list[Check]]:
+    """A Bluetooth search a person asked for this time. Only ever here when they did."""
+    scan = data.get("scan")
+    if scan is None:
+        return [], []
+    check = section.check_id(NAME, "bluetooth_scan")
+    keys = scan.get("restore") if isinstance(scan.get("restore"), list) else []
+    restore = [RESTORE[key] for key in keys if isinstance(key, str) and key in RESTORE]
+    put_back = (
+        "Do: put Bluetooth back as it was before the search, with the commands below."
+        if restore
+        else "Do: nothing to put back. Bluetooth was already on before the search."
+    )
+    failure = scan.get("failure")
+    if failure:
+        why = {
+            "no_adapter": "the Bluetooth service has no radio to search with",
+            "powered_off": "the Bluetooth radio is powered off in the Bluetooth service. Turn it "
+            "on in your desktop's Bluetooth settings, then try again",
+            "busy": "the radio was busy, maybe already searching for something else",
+            "no_service": "the Bluetooth service didn't answer",
+        }.get(str(failure), "the Bluetooth service refused or didn't answer")
+        return [
+            section.finding(
+                "recon.bt.scan",
+                "bluetooth:scan",
+                "info",
+                "certain",
+                "Asked the Bluetooth service over D-Bus.",
+                "The Bluetooth search didn't run",
+                f"Saw: no search was made: {why}.\n"
+                "Means: this says nothing about what's near you.\n" + put_back,
+                *restore,
+            )
+        ], [Check(check, "failed", f"The Bluetooth search didn't run: {why}.")]
+    seconds = _int(scan.get("seconds"))
+    heard, new = _int(scan.get("heard")), _int(scan.get("new"))
+    paired = _int(scan.get("paired_nearby"))
+    lines = [
+        f"Saw: in a {seconds}-second search, {heard} unpaired device{'s' if heard != 1 else ''} "
+        f"answered ({new} not heard before), and {paired} of your paired ones.",
+        "Means: phones, headphones, watches and other gadgets near you answer a search. Counts "
+        "only: names are left out unless you pass --names, and nothing is kept. Athena can't "
+        "spot a tracker following you, like an AirTag: that needs a history of places, which "
+        "it never keeps. Your phone has a feature for that.",
+    ]
+    if scan.get("stopped") is False:
+        lines.append(
+            "The service didn't confirm the search stopped. It ends anyway once Athena "
+            "disconnects, which it has."
+        )
+    named = bool(data.get("names")) and isinstance(scan.get("names"), list)
+    if named:
+        shown = []
+        for item in scan["names"][:100]:
+            if isinstance(item, dict):
+                name = sanitize(str(item.get("name") or "unnamed"))[:60]
+                maker = sanitize(str(item.get("maker") or ""))[:60]
+                shown.append(f"{name} ({maker})" if maker else name)
+        if shown:
+            lines.append("Heard, shown this once and not kept: " + ", ".join(sorted(shown)))
+    lines.append(put_back)
+    return [
+        section.finding(
+            "recon.bt.scan",
+            "bluetooth:scan",
+            "info",
+            "certain",
+            "A search you asked for, through the Bluetooth service over D-Bus.",
+            f"Bluetooth search: {heard} device{'s' if heard != 1 else ''} answered",
+            "\n".join(lines),
+            *restore,
+            evidence=(_metric("scan_heard", heard), _metric("scan_new", new)),
+            external=named,
+        )
+    ], [Check(check, "ran")]
+
+
+def _int(value) -> int:
+    ok = isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 100_000
+    return value if ok else 0
 
 
 def _nearby(bt: dict, blocked: bool, named: bool) -> tuple[list[Finding], Check]:
@@ -818,9 +1066,9 @@ def _nearby(bt: dict, blocked: bool, named: bool) -> tuple[list[Finding], Check]
             check,
             "skipped",
             f"Nearby Bluetooth devices weren't read: {why}, and Athena only asks it when it's "
-            "already running. This says nothing about what's near you. To check yourself, "
-            "start it (systemctl start bluetooth, which may switch the radio on) and run "
-            "athena recon radio again.",
+            "already running. This says nothing about what's near you. To search now, run "
+            "athena recon radio --bluetooth-scan. It asks first, says what to start, and "
+            "offers to put things back after.",
         )
     if bluez.get("failure"):
         return [], Check(
@@ -839,7 +1087,8 @@ def _nearby(bt: dict, blocked: bool, named: bool) -> tuple[list[Finding], Check]
         "a tracker following you, like an AirTag: that needs a history of places, which it never "
         "keeps. Your phone has a feature for that (Find My on iPhone, unknown tracker alerts on "
         "Android).",
-        "Do: for a fresh list, search yourself. It transmits, and takes 10 seconds.",
+        "Do: for a fresh list, search with Athena. It asks first, transmits for 10 seconds, "
+        "and keeps nothing.",
     ]
     if named and bluez.get("names"):
         lines.append("Heard, shown this once and not kept: " + ", ".join(bluez["names"]))
@@ -852,12 +1101,8 @@ def _nearby(bt: dict, blocked: bool, named: bool) -> tuple[list[Finding], Check]
             "Read from the Bluetooth service's cache, without a search.",
             f"{heard} Bluetooth device{'s' if heard != 1 else ''} heard nearby",
             "\n".join(lines),
-            Action(
-                "scan",
-                "Search for 10 seconds (transmits)",
-                ("bluetoothctl", "--timeout", "10", "scan", "on"),
-                "user_change",
-            ),
+            # Not read-only: a search transmits, so it's never marked safe to run.
+            Action("scan", "Search for 10 seconds, after you say yes", SCAN_COMMAND, "user_change"),
             evidence=(_metric("heard", heard), _metric("recent", recent)),
             external=named,
         )
@@ -878,7 +1123,8 @@ def _reveals() -> Finding:
         "saved networks say where you've been. Anyone nearby can see your laptop's Wi-Fi, and its "
         "Bluetooth while it's on. A random Wi-Fi address helps with the first, but not with a "
         "discoverable Bluetooth radio.\n"
-        "Do: only listen, as Athena does. Hearing network names is how all Wi-Fi works, but "
+        "Do: listen, as Athena does unless you ask it to search. Hearing network names is how "
+        "all Wi-Fi works, but "
         "capturing what other people send is a crime in many countries, such as under section 48 "
         "of the UK's Wireless Telegraphy Act 2006. Athena isn't a lawyer.",
     )
@@ -926,14 +1172,17 @@ def card(findings: list[Finding], checks: list[Check]) -> list[str]:
         lines.append("Not on Wi-Fi")
     bt = rules.get("recon.bt.radio")
     nearby = _value(findings, "recon.bt.nearby", "heard")
+    answered = _value(findings, "recon.bt.scan", "scan_heard")
+    # The page's hidden `b` key is named here, so the footer keeps room for q Quit.
+    hint = ". b: search"
     if bt is None:
         lines.append("Bluetooth: couldn't check")
+    elif answered is not None:
+        lines.append(f"Bluetooth: {answered} answered{hint}")
     elif nearby is not None:
-        lines.append(f"Bluetooth: {nearby} heard")
+        lines.append(f"Bluetooth: {nearby} heard{hint}")
+    elif bt.title == "No Bluetooth radio found":
+        lines.append("No Bluetooth")
     else:
-        lines.append(
-            bt.title.replace("Bluetooth is ", "Bluetooth: ")
-            .split(",")[0]
-            .replace("No Bluetooth radio found", "No Bluetooth")
-        )
+        lines.append(bt.title.replace("Bluetooth is ", "Bluetooth: ").split(",")[0] + hint)
     return lines[:3]
