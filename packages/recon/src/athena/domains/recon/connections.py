@@ -24,6 +24,7 @@ from pathlib import Path
 
 from athena.contract import Action, Check, Finding
 from athena.core import parsing
+from athena.core.sanitize import sanitize
 from athena.domains.recon import asn, section
 from athena.safety import probe
 
@@ -570,6 +571,67 @@ def groups(items: list[dict]) -> list[tuple[str, int, Counter]]:
         found.setdefault(label(item), Counter())[owner_label(item["peer"])] += 1
     ordered = sorted(found.items(), key=lambda pair: (-sum(pair[1].values()), pair[0]))
     return [(name, sum(owners.values()), owners) for name, owners in ordered]
+
+
+def graph(data: dict) -> dict:
+    """What this machine talks to, as a graph for the map: kinds of place and owner names only.
+
+    Nodes are this machine, each kind of place nearby (your router, your local network, your
+    internet provider's network) and each organisation on the internet, with how many
+    connections go there and which programs make them. The `link` says how this machine reaches
+    the router: the default route's interface and whether it's Wi-Fi, wired, USB or a VPN. A
+    remote address is never in it: the snapshot this reads holds none.
+    """
+    sockets = data.get("sockets") if isinstance(data, dict) else None
+    if not isinstance(sockets, dict) or sockets.get("failure") or "items" not in sockets:
+        reason = sockets.get("failure") if isinstance(sockets, dict) else ""
+        return {"read": False, "why": sanitize(str(reason or "not read"))[:80], "nodes": []}
+    places: dict[tuple[str, str], dict] = {}
+    for item in connected(sockets["items"]):
+        peer = item["peer"]
+        place = peer["place"]
+        owner = sanitize(peer.get("owner") or "")[:80] if place == "internet" else ""
+        node = places.setdefault(
+            (place, owner),
+            {
+                "place": place,
+                "label": owner or owner_label(peer),
+                "owned": bool(owner),
+                "connections": 0,
+                "programs": Counter(),
+            },
+        )
+        node["connections"] += 1
+        node["programs"][sanitize(label(item))[:60]] += 1
+    nodes = []
+    for node in sorted(places.values(), key=lambda n: (-n["connections"], n["label"])):
+        programs = sorted(node["programs"].items(), key=lambda pair: (-pair[1], pair[0]))
+        nodes.append({**node, "programs": [name for name, _count in programs]})
+    routes = data.get("routes") if isinstance(data.get("routes"), dict) else {}
+    default = next((r for r in routes.get("v4") or [] if isinstance(r, dict) and r.get("dev")), {})
+    default = default or next(
+        (r for r in routes.get("v6") or [] if isinstance(r, dict) and r.get("dev")), {}
+    )
+    device = str(default.get("dev", ""))
+    how = (
+        "VPN"
+        if default.get("vpn")
+        else "USB"
+        if default.get("usb")
+        else "Wi-Fi"
+        if device.startswith("wl")
+        else "wired"
+        if device.startswith(("en", "eth"))
+        else ""
+    )
+    return {
+        "read": True,
+        "why": "",
+        "link": {"device": device if _DEVICE.fullmatch(device) else "", "how": how},
+        "gateway_maker": sanitize(str(data.get("gateway_maker") or ""))[:60],
+        "nodes": nodes,
+        "owner_names": (data.get("owners") or {}).get("status") == "ok",
+    }
 
 
 def _owners_text(owners: Counter) -> str:

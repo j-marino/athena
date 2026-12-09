@@ -232,13 +232,29 @@ def scan(
     brief: output.BriefOption = False,
 ) -> None:
     """Find the devices in your scope and what they are. Asks first, every time."""
-    item = _chosen(value, as_json or graph)
+    data, findings, checks = run_scan(value, yes, rate, limit, as_json or graph)
+    if graph:
+        typer.echo(json.dumps(network.graph(data), indent=1, sort_keys=True))
+        return
+    if as_json:
+        typer.echo(_report(data, findings, checks).to_json(stable))
+        return
+    for part in rv.renderables(view(data, findings, checks), details, brief, tip=TIP):
+        output.console.print(part)
+
+
+def run_scan(value: str, yes: bool, rate: int, limit: int, as_json: bool):
+    """Check the range, ask, scan, and remember a finished scan. Returns data, findings, checks.
+
+    `athena recon map --scan` uses this too, so both ask the same question the same way.
+    """
+    item = _chosen(value, as_json)
     local = _local()
     try:
         network.check_range(item["range"], local["interfaces"], item["interface"])
     except network.ScopeRefused as exc:
         output.fail(f"Not scanned. {exc}", as_json, contract.EXIT_USAGE)
-    if not agreed(yes, as_json or graph, item["range"], rate, limit):
+    if not agreed(yes, as_json, item["range"], rate, limit):
         output.fail("Nothing was sent.", as_json)
     # Imported here, so no other command ever loads the code that sends.
     from athena.tools.recon import lan_scan
@@ -250,26 +266,12 @@ def scan(
         data = lan_scan.scan(item, local, rate, limit, progress=progress)
     except lan_scan.Refused as exc:
         output.fail(str(exc), as_json, contract.EXIT_USAGE)
-    memory = lan_store.load_memory()
-    before = memory["ranges"].get(item["range"], {})
-    data["known"] = before.get("devices", {})
-    data["previous_scans"] = before.get("scans", 0)
-    findings, checks = network.judge(data)
-    if not data["stopped"]:
-        now = datetime.now(UTC).isoformat(timespec="seconds")
-        lan_store.save_memory(network.remember(memory, item["range"], network.devices(data), now))
-    else:
+    findings, checks = lan_store.judge_and_remember(data, item["range"])
+    if data["stopped"]:
         output.err_console.print(
             Text("Stopped early. Here's what was found; none of it was remembered.", style="yellow")
         )
-    if graph:
-        typer.echo(json.dumps(network.graph(data), indent=1, sort_keys=True))
-        return
-    if as_json:
-        typer.echo(_report(data, findings, checks).to_json(stable))
-        return
-    for part in rv.renderables(view(data, findings, checks), details, brief, tip=TIP):
-        output.console.print(part)
+    return data, findings, checks
 
 
 def view(data: dict, findings, checks) -> rv.View:

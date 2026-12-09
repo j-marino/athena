@@ -37,5 +37,5 @@ def _look_up(page: Widget) -> None:
 
 def _show(page, judged: dict) -> None:
     # The page keeps the other sections as they are, and adds this one beside them.
-    page._show({**page._judged, **judged})
+    page._show(judged)
     page.notify(f"Done. Asked {HOST}. Nothing was kept.", title="Recon")
