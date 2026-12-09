@@ -9,7 +9,10 @@ PART = Part(
     title="Linux",
     summary="See how your machine is doing, why, and how to improve and secure it.",
     root=Path(__file__).resolve().parent,
-    tools=("system",),
+    tools=("system", "overview"),
+    commands=("collect",),
+    provides={"commands": "athena.domains.system.commands"},
     help="""
+athena overview               your machine on one screen: who can get in, what to improve
 athena system boot            what took the time on your last boot""",
 )

@@ -34,7 +34,11 @@
    "title": "Linux",
    "summary": "See how your machine is doing, why, and how to improve and secure it.",
    "tools": [
-    "system"
+    "system",
+    "overview"
+   ],
+   "commands": [
+    "collect"
    ]
   },
   "games": {

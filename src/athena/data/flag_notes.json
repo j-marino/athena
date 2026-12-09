@@ -62,6 +62,16 @@
   "git": {"flags": {
     "-C": "run as if started in this folder"
   }},
+  "ss": {"clusters": true, "flags": {
+    "-t": "TCP connections",
+    "-u": "UDP sockets",
+    "-l": "only what's listening",
+    "-n": "show port numbers, not names",
+    "-p": "show which program owns each"
+  }},
+  "systemctl disable": {"flags": {
+    "--now": "also stop it right away"
+  }},
   "git commit": {"flags": {
     "-m": "use this as the commit message",
     "--amend": "replace the last commit instead of adding one",

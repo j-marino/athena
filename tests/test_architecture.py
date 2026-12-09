@@ -118,6 +118,7 @@ BLOCKED = (
     "athena.tools.decode", "athena.tools.web", "athena.tools.wordlists", "athena.parts.osint",
     "athena.tools.osint", "athena.tools.indicators", "athena.parts.screen", "athena.tools.screen",
     "athena.parts.games", "athena.tools.games", "athena.parts.linux", "athena.tools.system",
+    "athena.tools.overview",
     "athena.domains.system",
 )
 

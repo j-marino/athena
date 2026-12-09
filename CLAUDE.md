@@ -48,7 +48,8 @@ These are tested (`tests/test_architecture.py`) or are promises in the README. D
 - **Files a recipe saves (in `/work/out`) are copied out as plain data:** regular files only, mode 0644, size-capped, into `~/.local/share/athena/artifacts/`. Only images are opened, and only after checking their first bytes (`core/browser.open_image`).
 - **Every finding explains itself.** A title alone isn't enough: say what it means and what to try, with commands. `tests/test_no_empty_findings.py` checks this. When Athena finds a flag, show how, such as each decoding layer or the RSA steps.
 - **System checks only read, through `safety/probe.py`.** No shell, no root, no prompts, only commands on its list. Text read from the system never goes into a command unless it's validated. `tests/test_architecture.py` stops domains using `subprocess` or the network, and stops AI libraries anywhere.
-- **Athena refuses to run as root** (`core/root_guard.py`), apart from help and `explain`. `--allow-root` overrides it, but reading files then needs bubblewrap. `tests/test_root_guard.py` checks every command, so a new one can't skip this.
+- **Never claim what wasn't checked.** A system check that couldn't read something reports it as `skipped` or `failed`, and never as fine. Never keep a list of networks a person has been on.
+- **Athena refuses to run as root** (`core/root_guard.py`), apart from help, `explain` and `collect`. `collect` is the only thing made for root: fixed read-only commands, no hashes, no private keys, and it saves as the person who ran sudo. `--allow-root` overrides it, but reading files then needs bubblewrap. `tests/test_root_guard.py` checks every command, so a new one can't skip this.
 - **Never overwrite a user's files.** Their recipes, wordlists, themes and history live outside the package, so updates can't touch them. Athena's manifest lists only what it downloaded.
 
 ## Style

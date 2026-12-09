@@ -1,0 +1,1250 @@
+"""Judges an overview snapshot. Pure functions: same snapshot, same bytes, and no clock read.
+
+Rule of the section: never claim something is safe when it wasn't checked. Anything Athena couldn't
+read is reported as such. A finding says why it matters and who should care, because what's wrong
+for a travelling laptop may be fine for a desktop at home.
+"""
+
+import json
+import re
+from datetime import datetime
+
+from athena import contract
+from athena.contract import Action, Check, Evidence, Finding, Report
+
+DOMAIN = "system"
+SECTIONS = {
+    "ssh": "SSH",
+    "accounts": "Accounts and permissions",
+    "network": "Network",
+    "ports": "Open ports",
+    "bluetooth": "Bluetooth",
+    "security": "Security basics",
+    "updates": "Staying current",
+    "recovery": "Recovery",
+    "health": "Health",
+}
+STALE_DAYS = 30
+ROOT_HINT = 'To check this too, run: sudo "$(which athena)" collect'
+_SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._@:-]{0,100}")
+_SAFE_UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.@\\-]{0,200}")
+_LOOPBACK = ("127.", "[::1]", "::1")
+_VPN_TYPES = ("vpn", "wireguard", "tun")
+_ADMIN_GROUPS = ("wheel", "sudo", "admin")
+_ROOTLIKE_GROUPS = {
+    "docker": "Anyone in docker can start a container with your whole disk mounted, so it's "
+    "as good as having root, with no password.",
+    "libvirt": "Anyone in libvirt can start virtual machines with access to your disks, which is "
+    "close to having root.",
+    "lxd": "Anyone in lxd can start a privileged container, so it's as good as having root.",
+    "disk": "Anyone in disk can read and write your disks directly, past every file permission.",
+}
+_REMOTE_WHO = re.compile(r"^(\S+)\s+(\S+)\s+.*\((?!:)([^)]+)\)\s*$")
+
+
+def _finding(rule, subject, severity, confidence, basis, title, detail, *actions, **extra):
+    return Finding(
+        rule,
+        subject,
+        DOMAIN,
+        severity,
+        confidence,
+        basis,
+        title,
+        detail,
+        extra.get("evidence", ()),
+        tuple(actions),
+        extra.get("lessons", ()),
+        extra.get("external", False),
+    )
+
+
+def _stdout(snapshot: dict, name: str) -> str:
+    source = snapshot["sources"][name]
+    return source["stdout"] if not source.get("failure") else ""
+
+
+def _failure(snapshot: dict, name: str) -> str:
+    return snapshot["sources"][name].get("failure", "")
+
+
+def _json(text: str, default):
+    try:
+        return json.loads(text)
+    except ValueError:
+        return default
+
+
+def _root(snapshot: dict) -> tuple[dict | None, str]:
+    """What `athena collect` saved, unless it's too old, and how old it is in words."""
+    data = snapshot.get("root")
+    if not isinstance(data, dict):
+        return None, ""
+    try:
+        then = datetime.fromisoformat(str(data.get("collected_at")))
+        now = datetime.fromisoformat(str(snapshot.get("collected_at")))
+    except ValueError:
+        return None, ""
+    days = (now - then).days
+    if days > STALE_DAYS or days < 0:
+        return None, ""
+    return data, "from today" if days == 0 else f"from a snapshot {days} days old"
+
+
+def _sshd_settings(text: str) -> dict[str, list[str]]:
+    settings: dict[str, list[str]] = {}
+    for line in text.splitlines():
+        name, _, value = line.strip().partition(" ")
+        if name:
+            settings.setdefault(name.casefold(), []).append(value.strip())
+    return settings
+
+
+def _listening(snapshot: dict) -> list[tuple[str, str, str]]:
+    """Protocol, address and port of what listens beyond this machine."""
+    found = []
+    for line in _stdout(snapshot, "listening").splitlines():
+        fields = line.split()
+        if len(fields) < 5:
+            continue
+        address, _, port = fields[4].rpartition(":")
+        if not address.startswith(_LOOPBACK):
+            found.append((fields[0], address, port))
+    return sorted(set(found))
+
+
+def _firewall(snapshot: dict) -> tuple[str, list[str]]:
+    """on, off or unknown, and which services it lets in."""
+    state = _stdout(snapshot, "firewall_state").strip()
+    if state == "running":
+        return "on", _stdout(snapshot, "firewall_services").split()
+    ufw = _stdout(snapshot, "ufw")
+    if "Status: active" in ufw:
+        return "on", []
+    if "Status: inactive" in ufw or state == "not running":
+        return "off", []
+    return "unknown", []
+
+
+def _active_wifi(snapshot: dict) -> dict | None:
+    for line in _stdout(snapshot, "connections").splitlines():
+        fields = re.split(r"(?<!\\):", line)
+        if len(fields) >= 4 and fields[1] == "802-11-wireless" and fields[3] == "activated":
+            security = ""
+            for row in _stdout(snapshot, "wifi").splitlines():
+                in_use, _, value = row.partition(":")
+                if in_use == "*":
+                    security = value.strip()
+            return {"name": fields[0].replace("\\:", ":"), "security": security}
+    return None
+
+
+def _has_vpn(snapshot: dict) -> bool:
+    for line in _stdout(snapshot, "connections").splitlines():
+        fields = re.split(r"(?<!\\):", line)
+        if len(fields) >= 2 and any(kind in fields[1] for kind in _VPN_TYPES):
+            return True
+    return False
+
+
+def _on_untrusted_network(snapshot: dict) -> bool:
+    wifi = _active_wifi(snapshot)
+    return bool(wifi) and wifi["name"] not in snapshot.get("trusted_networks", [])
+
+
+# ---- SSH
+
+
+def ssh(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    findings, checks = [], []
+    active = _stdout(snapshot, "ssh_active").strip()
+    root, age = _root(snapshot)
+    firewall, services = _firewall(snapshot)
+    settings = _sshd_settings(root["sshd"]) if root and root.get("sshd") else {}
+    if _failure(snapshot, "ssh_active") == "missing_program":
+        return [], [Check("ssh.server", "unsupported", "missing_program")]
+    checks.append(Check("ssh.server", "ran"))
+    running = active == "active"
+    if not running:
+        findings.append(
+            _finding(
+                "ssh.off",
+                "sshd",
+                "info",
+                "certain",
+                "systemd reports the service isn't running.",
+                "The SSH server is off",
+                "Nobody can log in to this machine over the network with SSH right now.",
+            )
+        )
+    else:
+        reachable = firewall == "off" or "ssh" in services
+        password = (settings.get("passwordauthentication") or [""])[0]
+        risky = reachable and password == "yes" and _on_untrusted_network(snapshot)
+        severity = "high" if risky else ("medium" if reachable else "low")
+        stop = Action(
+            "stop",
+            "If you don't use it, turn it off",
+            ("sudo", "systemctl", "disable", "--now", "sshd"),
+            "system_change",
+            needs_root=True,
+            undo=("sudo", "systemctl", "enable", "--now", "sshd"),
+        )
+        detail = (
+            "The firewall lets SSH through, so other machines on this network can try to log in. "
+            if reachable
+            else "It's running, though the firewall doesn't list it as allowed. "
+        )
+        if risky:
+            detail = (
+                "It accepts passwords, the firewall lets it through, and you're on a network you "
+                "haven't marked as trusted, so anyone on this network can try passwords. "
+            )
+        findings.append(
+            _finding(
+                "ssh.reachable" if reachable else "ssh.running",
+                "sshd",
+                severity,
+                "certain",
+                "systemd and the firewall report this directly.",
+                "The SSH server is running" + (" and reachable" if reachable else ""),
+                detail
+                + "That's right if you log in from elsewhere. If you don't, it's a door worth "
+                "closing.",
+                stop,
+                lessons=("ssh-basics",),
+            )
+        )
+    keys = snapshot.get("authorized_keys")
+    checks.append(Check("ssh.your_keys", "ran"))
+    if keys:
+        unrestricted = [key for key in keys if not key.get("options")]
+        lines = "\n".join(
+            f"{key.get('type', '?')} {key.get('fingerprint', '?')} {key.get('comment', '')}".strip()
+            + (f" [limited: {key['options']}]" if key.get("options") else "")
+            for key in keys
+        )
+        findings.append(
+            _finding(
+                "ssh.your_keys",
+                "authorized_keys",
+                "low" if running and unrestricted else "info",
+                "certain",
+                "Read from your ~/.ssh/authorized_keys.",
+                f"{len(keys)} SSH key{'s' if len(keys) != 1 else ''} can log in as you",
+                f"Whoever holds the private half of these can log in as you, with no password "
+                f"while the server runs:\n{lines}\nRemove any you don't recognise from "
+                "~/.ssh/authorized_keys.",
+                evidence=(Evidence("authorized_keys", "metric", "count", len(keys)),),
+                external=True,
+            )
+        )
+    elif keys == []:
+        findings.append(
+            _finding(
+                "ssh.no_keys",
+                "authorized_keys",
+                "info",
+                "certain",
+                "Read from your ~/.ssh/authorized_keys.",
+                "No SSH keys can log in as you",
+                "Your authorized_keys file has no keys in it.",
+            )
+        )
+    if not running:
+        return findings, checks
+    if settings:
+        checks.append(Check("ssh.settings", "ran"))
+        findings += _ssh_settings(settings, age)
+    else:
+        checks.append(Check("ssh.settings", "skipped", "needs_root"))
+    if root and isinstance(root.get("keys"), dict):
+        checks.append(Check("ssh.other_keys", "ran"))
+        others = {
+            name: found
+            for name, found in root["keys"].items()
+            if found and name != snapshot.get("user")
+        }
+        if others:
+            names = ", ".join(f"{name} ({len(found)})" for name, found in sorted(others.items()))
+            findings.append(
+                _finding(
+                    "ssh.other_keys",
+                    "authorized_keys:others",
+                    "low",
+                    "certain",
+                    f"Read by athena collect, {age}.",
+                    "Other accounts have SSH keys too",
+                    f"Keys can also log in as: {names}. Check you know whose they are.",
+                    external=True,
+                )
+            )
+    else:
+        checks.append(Check("ssh.other_keys", "skipped", "needs_root"))
+    remote = [
+        (match[1], match[3])
+        for match in map(_REMOTE_WHO.match, _stdout(snapshot, "who").splitlines())
+        if match
+    ]
+    checks.append(Check("ssh.sessions", "ran"))
+    if remote:
+        names = ", ".join(f"{user} from {place}" for user, place in remote)
+        findings.append(
+            _finding(
+                "ssh.logged_in_now",
+                "who",
+                "medium",
+                "certain",
+                "Read from who.",
+                "Someone is logged in over the network now",
+                f"{names}. If that isn't you, look into it.",
+                external=True,
+            )
+        )
+    return findings, checks
+
+
+def _ssh_settings(settings: dict[str, list[str]], age: str) -> list[Finding]:
+    found = []
+    basis = f"Read by athena collect, {age}."
+    root_login = (settings.get("permitrootlogin") or [""])[0]
+    if root_login == "yes":
+        found.append(
+            _finding(
+                "ssh.root_login",
+                "sshd:permitrootlogin",
+                "high",
+                "certain",
+                basis,
+                "Root can log in over SSH with a password",
+                "Root is the name every attacker tries first, and it has no limits. Set "
+                "PermitRootLogin no in /etc/ssh/sshd_config.d/, then restart sshd.",
+            )
+        )
+    if (settings.get("passwordauthentication") or [""])[0] == "yes":
+        found.append(
+            _finding(
+                "ssh.password_login",
+                "sshd:passwordauthentication",
+                "medium",
+                "certain",
+                basis,
+                "SSH accepts passwords",
+                "Passwords can be guessed, and anyone who can reach the port can try. Once you log "
+                "in with a key, set PasswordAuthentication no. Test a second login first, so you "
+                "don't lock yourself out.",
+            )
+        )
+    allowed = settings.get("allowusers") or []
+    found.append(
+        _finding(
+            "ssh.who_may",
+            "sshd:allowusers",
+            "info",
+            "certain",
+            basis,
+            f"SSH is limited to: {' '.join(allowed)}"
+            if allowed
+            else "SSH isn't limited to named accounts",
+            "AllowUsers lists who may log in. Without it, any account with a key or a password "
+            "can.",
+            external=bool(allowed),
+        )
+    )
+    return found
+
+
+# ---- Accounts
+
+
+def _members(group_text: str) -> dict[str, list[str]]:
+    groups: dict[str, list[str]] = {}
+    for line in group_text.splitlines():
+        fields = line.split(":")
+        if len(fields) >= 4:
+            groups[fields[0]] = [name for name in fields[3].split(",") if name]
+    return groups
+
+
+def accounts(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    findings, checks = [], []
+    passwd = _stdout(snapshot, "passwd")
+    if not passwd:
+        return [], [Check("accounts.list", "failed", _failure(snapshot, "passwd") or "empty")]
+    checks.append(Check("accounts.list", "ran"))
+    logins = []
+    for line in passwd.splitlines():
+        fields = line.split(":")
+        if len(fields) >= 7 and not fields[6].endswith(("nologin", "false", "sync", "halt")):
+            if fields[2] == "0" or (fields[2].isdecimal() and 1000 <= int(fields[2]) < 60000):
+                logins.append(fields[0])
+    directory = re.search(
+        r"^passwd:.*\b(sss|ldap|winbind)\b", snapshot["files"].get("nsswitch", ""), re.M
+    )
+    extra = (
+        " This machine may also get accounts from a directory service, which aren't all listed."
+        if directory
+        else ""
+    )
+    findings.append(
+        _finding(
+            "accounts.logins",
+            "logins",
+            "info",
+            "likely" if directory else "certain",
+            "Read from the account database.",
+            f"{len(logins)} accounts can log in: {', '.join(logins)}",
+            "These have a login shell. System accounts for services can't log in this way." + extra,
+            external=True,
+        )
+    )
+    groups = _members(_stdout(snapshot, "group"))
+    admins = sorted({name for group in _ADMIN_GROUPS for name in groups.get(group, [])})
+    findings.append(
+        _finding(
+            "accounts.admins",
+            "admins",
+            "info",
+            "certain",
+            "Read from the group list.",
+            f"Can become root with sudo: {', '.join(admins) or 'nobody listed'}",
+            "Members of the admin group can run anything as root, after typing their password.",
+            external=True,
+            lessons=("sudo-and-groups",),
+        )
+    )
+    for group, why in _ROOTLIKE_GROUPS.items():
+        members = groups.get(group, [])
+        if members:
+            you = snapshot.get("user") in members
+            findings.append(
+                _finding(
+                    f"accounts.{group}_group",
+                    f"group:{group}",
+                    "medium" if group in ("docker", "lxd", "disk") else "low",
+                    "certain",
+                    "Read from the group list.",
+                    f"In the {group} group: {', '.join(members)}",
+                    why
+                    + (
+                        " So any program running as you can do it too. It's a common trade-off "
+                        "for convenience, and worth knowing about."
+                        if you
+                        else ""
+                    ),
+                    external=True,
+                    lessons=("sudo-and-groups",),
+                )
+            )
+    sudo_text = snapshot["sources"]["sudo_self"]["stdout"]
+    checks.append(Check("accounts.sudo_self", "ran"))
+    if "NOPASSWD" in sudo_text:
+        findings.append(
+            _finding(
+                "accounts.passwordless_sudo",
+                "sudo:self",
+                "medium",
+                "certain",
+                "Read from sudo -n -l.",
+                "You can use sudo without a password",
+                "Any program running as you can become root without asking. Edit it with sudo "
+                "visudo if that isn't what you want.",
+            )
+        )
+    root, age = _root(snapshot)
+    if root:
+        checks.append(Check("accounts.empty_passwords", "ran"))
+        empties = root.get("empty_passwords")
+        if isinstance(empties, list) and empties:
+            findings.append(
+                _finding(
+                    "accounts.empty_passwords",
+                    "shadow",
+                    "high",
+                    "certain",
+                    f"Read by athena collect, {age}.",
+                    f"Accounts with no password: {', '.join(map(str, empties))}",
+                    "Anyone may be able to log in to these without a password. Set a password, or "
+                    "lock them with: sudo passwd -l NAME",
+                    external=True,
+                )
+            )
+    else:
+        checks.append(Check("accounts.empty_passwords", "skipped", "needs_root"))
+    return findings, checks
+
+
+# ---- Network
+
+
+def network(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    findings, checks = [], []
+    if _failure(snapshot, "connections") == "missing_program":
+        return [], [Check("network.wifi", "unsupported", "missing_program")]
+    checks.append(Check("network.wifi", "ran"))
+    wifi = _active_wifi(snapshot)
+    trusted = snapshot.get("trusted_networks", [])
+    routes = _json(_stdout(snapshot, "routes"), [])
+    routes = routes if isinstance(routes, list) else []
+    gateway = ", ".join(sorted({str(r.get("gateway", "")) for r in routes if isinstance(r, dict)}))
+    if not wifi:
+        findings.append(
+            _finding(
+                "net.current",
+                "network",
+                "info",
+                "certain",
+                "Read from NetworkManager.",
+                "Not on Wi-Fi",
+                f"Default route: {gateway or 'none'}.",
+            )
+        )
+    else:
+        name, security = wifi["name"], wifi["security"]
+        known = name in trusted
+        protection = security or "none reported"
+        findings.append(
+            _finding(
+                "net.current",
+                "network",
+                "info",
+                "certain",
+                "Read from NetworkManager, without scanning.",
+                f"On Wi-Fi: {name}",
+                f"Security: {protection}. Gateway: {gateway or 'none'}. "
+                f"{'You trust this network.' if known else 'You have not marked it as trusted.'} "
+                "Athena can't prove a network is safe. It can only point out reasons for care.",
+                external=True,
+            )
+        )
+        if not security or security == "--":
+            findings.append(
+                _finding(
+                    "net.wifi.open",
+                    "wifi:security",
+                    "high",
+                    "certain",
+                    "NetworkManager reports no encryption.",
+                    "This Wi-Fi has no encryption",
+                    "Anyone nearby can read what isn't encrypted by the site or app itself. Avoid "
+                    "logging in to anything that matters, use a VPN, or disconnect.",
+                    Action(
+                        "disconnect",
+                        "To disconnect",
+                        ("nmcli", "connection", "down", name),
+                        "user_change",
+                    )
+                    if _SAFE_NAME.fullmatch(name)
+                    else Action("list", "See your connections", ("nmcli", "connection", "show")),
+                )
+            )
+        elif "WEP" in security or (
+            ("WPA1" in security or security == "WPA") and "WPA2" not in security
+        ):
+            findings.append(
+                _finding(
+                    "net.wifi.weak",
+                    "wifi:security",
+                    "medium",
+                    "certain",
+                    "NetworkManager reports the encryption in use.",
+                    f"This Wi-Fi uses old encryption: {security}",
+                    "It can be broken, so treat this network as if it were open.",
+                )
+            )
+        if not known:
+            vpn = _has_vpn(snapshot)
+            findings.append(
+                _finding(
+                    "net.wifi.unknown",
+                    "wifi:trust",
+                    "low" if not vpn else "info",
+                    "possible",
+                    "Whether you trust it is only known if you say so.",
+                    "This network isn't on your trusted list",
+                    "That's not a problem in itself. On a network you don't control, whoever runs "
+                    "it can see where you connect."
+                    + (" Your VPN helps with that." if vpn else " A VPN helps with that.")
+                    + " If you trust it, add it with: athena overview trust add NAME",
+                )
+            )
+    if len(routes) > 1:
+        findings.append(
+            _finding(
+                "net.two_routes",
+                "routes",
+                "low",
+                "likely",
+                "Read from ip route.",
+                "More than one way out to the internet",
+                "Traffic could leave by a way you don't expect. It's normal with a VPN, or while "
+                "both Wi-Fi and a cable are connected.",
+            )
+        )
+    return findings, checks
+
+
+# ---- Ports
+
+
+def ports(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    if _failure(snapshot, "listening"):
+        return [], [Check("ports.listening", "failed", _failure(snapshot, "listening"))]
+    found = _listening(snapshot)
+    firewall, _services = _firewall(snapshot)
+    tcp = sorted({port for proto, _address, port in found if proto == "tcp"}, key=_port_order)
+    udp = sorted({port for proto, _address, port in found if proto == "udp"}, key=_port_order)
+    root, _age = _root(snapshot)
+    who = "" if root and root.get("ports") else " Which program owns each needs root. " + ROOT_HINT
+    checks = [Check("ports.listening", "ran")]
+    if not found:
+        return [
+            _finding(
+                "ports.none",
+                "listening",
+                "info",
+                "certain",
+                "Read from ss.",
+                "Nothing listens beyond this machine",
+                "No program is waiting for connections from the network.",
+            )
+        ], checks
+    severity = "medium" if firewall == "off" and tcp else "info"
+    guard = {
+        "on": "Your firewall decides which of these can really be reached.",
+        "off": "Your firewall is off, so all of these can be reached from your network.",
+        "unknown": "Athena couldn't tell whether a firewall is on.",
+    }[firewall]
+    return [
+        _finding(
+            "ports.listening",
+            "listening",
+            severity,
+            "certain",
+            "Read from ss.",
+            f"{len(tcp)} TCP and {len(udp)} UDP ports listen beyond this machine",
+            f"TCP: {' '.join(tcp) or 'none'}. UDP: {' '.join(udp) or 'none'}. {guard}{who}",
+            Action("list", "See them yourself", ("ss", "-tuln")),
+            lessons=("ports-and-firewalls",),
+        )
+    ], checks
+
+
+def _port_order(port: str) -> tuple[int, str]:
+    return (int(port), port) if port.isdecimal() else (70000, port)
+
+
+# ---- Bluetooth
+
+
+def _bluez(text: str) -> tuple[list[dict], list[dict]] | None:
+    """Bluetooth adapters and devices, from the Bluetooth service. None if it can't be read."""
+    data = _json(text, None)
+    try:
+        objects = data["data"][0]
+    except (TypeError, KeyError, IndexError):
+        return None
+    if not isinstance(objects, dict):
+        return None
+    adapters, devices = [], []
+    for interfaces in objects.values():
+        if not isinstance(interfaces, dict):
+            continue
+        for name, store in (("org.bluez.Adapter1", adapters), ("org.bluez.Device1", devices)):
+            properties = interfaces.get(name)
+            if isinstance(properties, dict):
+                store.append(
+                    {
+                        key: value.get("data")
+                        for key, value in properties.items()
+                        if isinstance(value, dict)
+                    }
+                )
+    return adapters, devices
+
+
+def bluetooth(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    data = _json(_stdout(snapshot, "rfkill"), {})
+    radios = data.get("rfkilldevices", []) if isinstance(data, dict) else []
+    radio = next((d for d in radios if isinstance(d, dict) and d.get("type") == "bluetooth"), None)
+    checks = [Check("bluetooth.state", "ran")]
+    if not radio:
+        return [
+            _finding(
+                "bt.absent",
+                "bluetooth",
+                "info",
+                "likely",
+                "rfkill lists no Bluetooth radio.",
+                "No Bluetooth radio found",
+                "Nothing here can connect over Bluetooth.",
+            )
+        ], checks
+    off = (
+        _finding(
+            "bt.off",
+            "bluetooth",
+            "info",
+            "certain",
+            "Read from rfkill and the Bluetooth service.",
+            "Bluetooth is off",
+            "Nothing can connect to it.",
+        ),
+    )
+    if radio.get("soft") == "blocked" or radio.get("hard") == "blocked":
+        return list(off), checks
+    state = _bluez(_stdout(snapshot, "bluetooth"))
+    service = _stdout(snapshot, "bt_service").strip()
+    if state is None and service and service != "active":
+        return [
+            _finding(
+                "bt.no_service",
+                "bluetooth",
+                "info",
+                "certain",
+                "Read from systemd.",
+                "The Bluetooth service isn't running",
+                "There's a Bluetooth radio, but with no service using it, nothing can connect.",
+            )
+        ], checks
+    if state is None:
+        checks.append(
+            Check("bluetooth.devices", "failed", _failure(snapshot, "bluetooth") or "unreadable")
+        )
+        return [
+            _finding(
+                "bt.on",
+                "bluetooth",
+                "info",
+                "likely",
+                "rfkill says the radio isn't blocked, but the Bluetooth service didn't answer.",
+                "Bluetooth isn't switched off",
+                "Athena couldn't ask what's connected, so check your system settings.",
+            )
+        ], checks
+    checks.append(Check("bluetooth.devices", "ran"))
+    adapters, devices = state
+    if adapters and not any(adapter.get("Powered") for adapter in adapters):
+        return list(off), checks
+    connected = sorted(str(d.get("Alias", "unnamed")) for d in devices if d.get("Connected"))
+    paired = sum(1 for device in devices if device.get("Paired"))
+    found = [
+        _finding(
+            "bt.on",
+            "bluetooth",
+            "info",
+            "certain",
+            "Read from the Bluetooth service.",
+            f"Bluetooth is on, with {len(connected)} connected",
+            ("Connected: " + ", ".join(connected) + ". " if connected else "")
+            + f"{paired} paired. If that's not what you expect, check your system settings.",
+            external=bool(connected),
+        )
+    ]
+    if any(adapter.get("Discoverable") for adapter in adapters):
+        found.append(
+            _finding(
+                "bt.discoverable",
+                "bluetooth:discoverable",
+                "low",
+                "certain",
+                "Read from the Bluetooth service.",
+                "This machine is discoverable over Bluetooth",
+                "Devices nearby can see it and ask to pair. Leave this on only while pairing.",
+                Action(
+                    "hide",
+                    "Turn it off",
+                    ("bluetoothctl", "discoverable", "off"),
+                    "user_change",
+                    undo=("bluetoothctl", "discoverable", "on"),
+                ),
+            )
+        )
+    return found, checks
+
+
+# ---- Security basics
+
+
+def security(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    findings, checks = [], []
+    firewall, services = _firewall(snapshot)
+    if firewall == "unknown":
+        checks.append(Check("security.firewall", "unsupported", "missing_program"))
+    else:
+        checks.append(Check("security.firewall", "ran"))
+        findings.append(
+            _finding(
+                "sec.firewall",
+                "firewall",
+                "info" if firewall == "on" else "medium",
+                "certain",
+                "Read from the firewall's own tool.",
+                f"The firewall is {firewall}",
+                f"It lets in: {' '.join(services)}."
+                if services
+                else "A firewall stops other machines reaching programs that listen here.",
+                lessons=("ports-and-firewalls",),
+            )
+        )
+    selinux = _stdout(snapshot, "selinux").strip()
+    apparmor = _stdout(snapshot, "apparmor").strip()
+    if selinux:
+        checks.append(Check("security.mac", "ran"))
+        findings.append(
+            _finding(
+                "sec.selinux",
+                "selinux",
+                "info" if selinux == "Enforcing" else "medium",
+                "certain",
+                "Read from getenforce.",
+                f"SELinux is {selinux.lower()}",
+                "It limits what a program can do even if it's taken over."
+                + ("" if selinux == "Enforcing" else " It isn't protecting you right now."),
+            )
+        )
+    elif apparmor:
+        checks.append(Check("security.mac", "ran"))
+        findings.append(
+            _finding(
+                "sec.apparmor",
+                "apparmor",
+                "info" if apparmor == "Yes" else "low",
+                "certain",
+                "Read from aa-enabled.",
+                f"AppArmor enabled: {apparmor}",
+                "It limits what a program can do even if it's taken over.",
+            )
+        )
+    else:
+        checks.append(Check("security.mac", "unsupported", "missing_program"))
+    boot = _stdout(snapshot, "secure_boot")
+    if boot:
+        checks.append(Check("security.secure_boot", "ran"))
+        enabled = "enabled" in boot
+        findings.append(
+            _finding(
+                "sec.secure_boot",
+                "secure-boot",
+                "info" if enabled else "low",
+                "certain",
+                "Read from mokutil.",
+                f"Secure Boot is {'on' if enabled else 'off'}",
+                "It checks that what starts your machine hasn't been tampered with. Turning it on "
+                "is a firmware setting, and it can stop some unsigned drivers loading, so it's not "
+                "urgent on a machine others can't get their hands on."
+                if not enabled
+                else "It checks that what starts your machine hasn't been tampered with.",
+            )
+        )
+    else:
+        checks.append(Check("security.secure_boot", "skipped", _failure(snapshot, "secure_boot")))
+    data = _json(_stdout(snapshot, "disks"), {})
+    if isinstance(data, dict) and data.get("blockdevices"):
+        checks.append(Check("security.disk_encryption", "ran"))
+        encrypted = _any_device(data["blockdevices"], lambda d: d.get("fstype") == "crypto_LUKS")
+        findings.append(
+            _finding(
+                "sec.disk_encryption",
+                "disk",
+                "info" if encrypted else "medium",
+                "likely",
+                "Read from lsblk. Encryption it doesn't recognise wouldn't show.",
+                "Your disk is encrypted" if encrypted else "No encrypted disk was found",
+                "If this machine is lost or stolen, your files are safe while it's off."
+                if encrypted
+                else "If this machine is lost or stolen, anyone can read your files by plugging in "
+                "the disk. It matters most on a laptop. Adding it usually means reinstalling, so "
+                "plan it for next time, and keep backups.",
+                lessons=("disk-encryption",),
+            )
+        )
+    else:
+        checks.append(Check("security.disk_encryption", "failed", "unreadable"))
+    lock = snapshot.get("screen_lock", "")
+    if isinstance(lock, str) and re.search(r"^Autolock=false", lock, re.M):
+        findings.append(
+            _finding(
+                "sec.screen_lock",
+                "screen-lock",
+                "medium",
+                "certain",
+                "Read from your KDE settings.",
+                "Your screen doesn't lock by itself",
+                "Anyone who walks up to an unattended machine has your session. Turn it on in "
+                "System Settings, under Screen Locking.",
+            )
+        )
+    ntp = _stdout(snapshot, "ntp").strip()
+    if ntp == "NTPSynchronized=no":
+        findings.append(
+            _finding(
+                "sec.clock",
+                "clock",
+                "low",
+                "certain",
+                "Read from timedatectl.",
+                "Your clock isn't being kept in sync",
+                "A wrong clock breaks secure websites and makes logs misleading.",
+            )
+        )
+    return findings, checks
+
+
+def _any_device(devices: list, test) -> bool:
+    for device in devices:
+        if isinstance(device, dict) and (
+            test(device) or _any_device(device.get("children") or [], test)
+        ):
+            return True
+    return False
+
+
+# ---- Staying current
+
+
+def updates(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    findings, checks = [], []
+    uptime = snapshot["files"].get("uptime", "").split()
+    days = int(float(uptime[0]) // 86400) if uptime else 0
+    running = _stdout(snapshot, "kernel").strip()
+    rows = _stdout(snapshot, "kernels").splitlines()
+    newest = rows[0].split()[0].removeprefix("kernel-") if rows and rows[0].split() else ""
+    if newest and running:
+        checks.append(Check("updates.kernel", "ran"))
+        if newest != running:
+            findings.append(
+                _finding(
+                    "updates.reboot_kernel",
+                    "kernel",
+                    "low",
+                    "likely",
+                    "Compares the running kernel with the newest one installed.",
+                    "A newer kernel is installed, waiting for a restart",
+                    f"Running {running}, and {newest} is installed. Security fixes in it don't "
+                    "apply until you restart.",
+                )
+            )
+    else:
+        checks.append(Check("updates.kernel", "unsupported", "missing_program"))
+    if days >= 30:
+        findings.append(
+            _finding(
+                "updates.long_uptime",
+                "uptime",
+                "low",
+                "certain",
+                "Read from /proc/uptime.",
+                f"Up for {days} days without a restart",
+                "Kernel and library updates often need a restart to take effect.",
+            )
+        )
+    checks.append(Check("updates.packages", "skipped", "not_built_yet"))
+    return findings, checks
+
+
+# ---- Recovery
+
+
+def recovery(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    tools = snapshot.get("backup_tools") or []
+    checks = [Check("recovery.tools", "ran")]
+    if tools:
+        return [
+            _finding(
+                "rec.tools",
+                "backup",
+                "info",
+                "possible",
+                "This only shows the program is installed, not that it runs or works.",
+                f"Backup tools installed: {', '.join(map(str, tools))}",
+                "Having one isn't the same as having a backup. Try restoring a file now and then.",
+            )
+        ], checks
+    return [
+        _finding(
+            "rec.none",
+            "backup",
+            "low",
+            "possible",
+            "This looks for common tools, so other backups wouldn't show.",
+            "No common backup tool was found",
+            "If you back up another way, ignore this. If you don't, a failed disk or a bad command "
+            "loses your files. restic and borg are good free choices.",
+        )
+    ], checks
+
+
+# ---- Health
+
+
+def _kib(meminfo: str, name: str) -> int:
+    match = re.search(rf"^{name}:\s+(\d+) kB", meminfo, re.M)
+    return int(match[1]) if match else 0
+
+
+def _pressure(text: str, kind: str, window: str = "avg60") -> float:
+    match = re.search(rf"^{kind} .*\b{window}=([0-9.]+)", text, re.M)
+    return float(match[1]) if match else 0.0
+
+
+def health(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    findings, checks = [], []
+    files = snapshot["files"]
+    meminfo = files.get("meminfo", "")
+    total, available = _kib(meminfo, "MemTotal"), _kib(meminfo, "MemAvailable")
+    if total:
+        checks.append(Check("health.memory", "ran"))
+        findings += _memory(snapshot, total, available)
+    else:
+        checks.append(Check("health.memory", "failed", "unreadable"))
+    for name, label, thresholds, why in (
+        (
+            "cpu",
+            "CPU",
+            (30.0, 60.0),
+            "Programs keep waiting for a turn on the processor. Check what's busy.",
+        ),
+        (
+            "io",
+            "Disk",
+            (20.0, 50.0),
+            "Programs keep waiting for the disk, which often feels like general slowness.",
+        ),
+    ):
+        text = files.get(f"pressure_{name}", "")
+        if not text:
+            checks.append(Check(f"health.pressure_{name}", "unsupported", "not_in_this_kernel"))
+            continue
+        checks.append(Check(f"health.pressure_{name}", "ran"))
+        some = _pressure(text, "some")
+        if some >= thresholds[0]:
+            findings.append(
+                _finding(
+                    f"health.{name}_pressure",
+                    f"pressure:{name}",
+                    "medium" if some >= thresholds[1] else "low",
+                    "certain",
+                    "Measured by the kernel, averaged over the last minute.",
+                    f"{label} is a bottleneck right now: programs waited {some:.0f}% of the time",
+                    why,
+                    evidence=(Evidence(f"pressure_{name}", "metric", "some_avg60", some, "%"),),
+                    lessons=("pressure",),
+                )
+            )
+    power = _stdout(snapshot, "power").strip()
+    if power == "power-saver" and _pressure(files.get("pressure_cpu", ""), "some") >= 10:
+        findings.append(
+            _finding(
+                "health.power_saver",
+                "power",
+                "low",
+                "likely",
+                "Your power profile, alongside measured CPU pressure.",
+                "Power saver is on while the CPU is busy",
+                "It trades speed for battery, and could be part of why things feel slow.",
+                Action(
+                    "balanced",
+                    "To change it",
+                    ("powerprofilesctl", "set", "balanced"),
+                    "user_change",
+                    undo=("powerprofilesctl", "set", "power-saver"),
+                ),
+            )
+        )
+    for name, scope, severity in (
+        ("failed_system", "system", "medium"),
+        ("failed_user", "your", "low"),
+    ):
+        units = _json(_stdout(snapshot, name), None)
+        if not isinstance(units, list):
+            checks.append(
+                Check(f"health.{name}", "failed", _failure(snapshot, name) or "unreadable")
+            )
+            continue
+        checks.append(Check(f"health.{name}", "ran"))
+        names = [u["unit"] for u in units if isinstance(u, dict) and isinstance(u.get("unit"), str)]
+        if names:
+            first = names[0]
+            command = ["systemctl", *(["--user"] if name == "failed_user" else []), "status", first]
+            findings.append(
+                _finding(
+                    f"health.{name}",
+                    f"failed:{scope}",
+                    severity,
+                    "certain",
+                    "Read from systemd.",
+                    f"{len(names)} of {scope} services failed",
+                    "A failed service may or may not matter: often it's something you don't use. "
+                    f"Its status says why it stopped. They are: {', '.join(names[:8])}"
+                    + (" and more." if len(names) > 8 else "."),
+                    *(
+                        (Action("status", "See why", tuple(command)),)
+                        if _SAFE_UNIT.fullmatch(first)
+                        else ()
+                    ),
+                    external=True,
+                )
+            )
+    if _stdout(snapshot, "df"):
+        checks.append(Check("health.disks", "ran"))
+        for line in _stdout(snapshot, "df").splitlines()[1:]:
+            fields = line.split()
+            if len(fields) == 2 and fields[1].endswith("%") and fields[1][:-1].isdecimal():
+                used = int(fields[1][:-1])
+                if used >= 90:
+                    findings.append(
+                        _finding(
+                            "health.disk_full",
+                            f"disk:{fields[0]}",
+                            "high" if used >= 97 else "medium",
+                            "certain",
+                            "Read from df.",
+                            f"{fields[0]} is {used}% full",
+                            "A full disk makes programs fail in strange ways. See what's using "
+                            "the space before deleting anything.",
+                            external=True,
+                        )
+                    )
+    else:
+        checks.append(Check("health.disks", "failed", _failure(snapshot, "df") or "empty"))
+    return findings, checks
+
+
+def _memory(snapshot: dict, total: int, available: int) -> list[Finding]:
+    gib = 1024 * 1024
+    share = available / total
+    rows: dict[str, int] = {}
+    for line in _stdout(snapshot, "memory_by_program").splitlines():
+        size, _, name = line.strip().partition(" ")
+        if size.isdecimal() and name:
+            rows[name.strip()] = rows.get(name.strip(), 0) + int(size)
+    top = sorted(rows.items(), key=lambda item: (-item[1], item[0]))[:5]
+    listing = ", ".join(f"{name} {size / gib:.1f} GB" for name, size in top)
+    used = total - available
+    found = [
+        _finding(
+            "health.memory",
+            "memory",
+            "high" if share < 0.05 else ("medium" if share < 0.15 else "info"),
+            "certain",
+            "Read from /proc/meminfo and ps.",
+            f"{available / gib:.1f} GB of memory is free to use, out of {total / gib:.1f} GB",
+            f"In use by programs: about {used / gib:.1f} GB. Biggest: {listing}. "
+            "Programs sharing memory count more than once in those figures. Memory that looks used "
+            "but is only cache is given back when needed, so the free figure is the one to watch.",
+            evidence=(
+                Evidence("meminfo", "metric", "available_kib", available, "KiB"),
+                Evidence("meminfo", "metric", "total_kib", total, "KiB"),
+            ),
+            external=True,
+            lessons=("memory",),
+        )
+    ]
+    pressure = _pressure(snapshot["files"].get("pressure_memory", ""), "full")
+    if pressure >= 5:
+        found.append(
+            _finding(
+                "health.memory_pressure",
+                "pressure:memory",
+                "high" if pressure >= 20 else "medium",
+                "certain",
+                "Measured by the kernel, averaged over the last minute.",
+                f"Short of memory right now: everything stalled {pressure:.0f}% of the time",
+                "Close something large, or look at what's biggest above.",
+                lessons=("pressure",),
+            )
+        )
+    log = _stdout(snapshot, "oom")
+    whole = len(re.findall(r"^Out of memory: Killed process", log, re.M))
+    capped = len(re.findall(r"^Memory cgroup out of memory: Killed process", log, re.M))
+    if whole:
+        found.append(
+            _finding(
+                "health.oom_system",
+                "oom:system",
+                "high",
+                "certain",
+                "Read from the kernel log for this boot.",
+                f"The whole machine ran out of memory {whole} time{'s' if whole != 1 else ''} "
+                "this boot",
+                "The kernel killed a program to keep running. See which: journalctl -k -b -g "
+                "'Out of memory'",
+            )
+        )
+    if capped:
+        found.append(
+            _finding(
+                "health.oom_limited",
+                "oom:limited",
+                "info",
+                "certain",
+                "Read from the kernel log for this boot.",
+                f"{capped} program{'s' if capped != 1 else ''} hit a memory limit set on "
+                f"{'them' if capped != 1 else 'it'} this boot",
+                "This isn't your machine running out. Something set a limit on that one program, "
+                "like a sandbox or a container, and it went over.",
+            )
+        )
+    return found
+
+
+CHECKERS = {
+    "ssh": ssh,
+    "accounts": accounts,
+    "network": network,
+    "ports": ports,
+    "bluetooth": bluetooth,
+    "security": security,
+    "updates": updates,
+    "recovery": recovery,
+    "health": health,
+}
+
+
+def report(snapshot: dict, sections: tuple[str, ...] = (), version: str = "") -> Report:
+    """Judge a snapshot. It reads nothing else, not even the clock."""
+    findings: list[Finding] = []
+    checks: list[Check] = []
+    for name in sections or tuple(CHECKERS):
+        found, ran = CHECKERS[name](snapshot)
+        findings += found
+        checks += ran
+    bad = any(check.status in ("failed", "skipped") for check in checks)
+    sources = tuple(
+        {
+            "id": name,
+            "argv": source.get("argv", []),
+            "exit_code": source.get("exit_code"),
+            "truncated": bool(source.get("truncated")),
+        }
+        for name, source in sorted(snapshot["sources"].items())
+    )
+    return Report(
+        "overview",
+        ",".join(sections) or "all",
+        "partial" if bad else "ok",
+        snapshot["host"],
+        sources,
+        tuple(checks),
+        tuple(findings),
+        (),
+        version,
+        str(snapshot.get("collected_at", "")),
+        contract.EXIT_OK,
+    )
+
+
+def section_of(rule: str) -> str:
+    prefix = rule.split(".", 1)[0]
+    return {
+        "ssh": "ssh",
+        "accounts": "accounts",
+        "net": "network",
+        "ports": "ports",
+        "bt": "bluetooth",
+        "sec": "security",
+        "updates": "updates",
+        "rec": "recovery",
+        "health": "health",
+    }.get(prefix, "health")

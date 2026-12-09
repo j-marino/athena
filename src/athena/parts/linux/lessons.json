@@ -3,6 +3,30 @@
   "boot-phases": {
    "title": "What happens when Linux boots",
    "text": "A boot runs in stages, one after another. Firmware (BIOS or UEFI) checks the hardware. The boot loader, usually GRUB, starts Linux. The kernel finds your hardware. The initrd, a small early system, finds and mounts your real disk. Then userspace: systemd starts your services.\nsystemd-analyze time shows how long each stage took. systemd-analyze blame lists how long each unit took to start, but that's elapsed time, not work done. Units start side by side, so a slow one may only be waiting for another, and removing it may not help.\nTry: systemd-analyze critical-chain shows what the boot really waited for."
+  },
+  "memory": {
+   "title": "Used, free and available memory",
+   "text": "Linux uses spare memory as a cache of your disk, so 'used' often looks high. That's good: the cache makes things faster, and it's handed back the moment a program needs it.\nThe number to watch is 'available' in free -h: how much programs could really have.\nSwap is space used when memory runs short. On zram it's compressed memory rather than a disk. Some use is normal. Trouble is when things keep moving in and out.\nTry: free -h, then ps -eo rss,comm --sort=-rss | head"
+  },
+  "pressure": {
+   "title": "Pressure: is the machine really struggling?",
+   "text": "Load average and percentages don't say whether anything is actually held up. Pressure does. The kernel measures how often programs had to wait for the CPU, memory or the disk.\n'some' means at least one program was waiting. 'full' means everything was. avg60 is the share of the last 60 seconds.\nTry: cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io"
+  },
+  "ssh-basics": {
+   "title": "Who can log in over SSH",
+   "text": "An SSH server listens for logins from other machines. Three things decide who gets in: whether the server is running, whether the firewall lets the connection through, and what it accepts.\nIt can accept a password, or a key listed in ~/.ssh/authorized_keys. Keys can't be guessed, so turning passwords off is the usual advice, once a key login works.\nTry: systemctl status sshd, cat ~/.ssh/authorized_keys, sudo sshd -T | grep -i -E 'password|rootlogin|allowusers'"
+  },
+  "sudo-and-groups": {
+   "title": "sudo, groups and being root",
+   "text": "sudo runs one command as root, after your password. Being in the wheel or sudo group is what allows it.\nSome groups give root without looking like it. Docker's is the classic example: a container can mount your whole disk, with no password asked.\nTry: id, then getent group wheel docker"
+  },
+  "ports-and-firewalls": {
+   "title": "Ports and firewalls",
+   "text": "A program that waits for connections listens on a port. If it listens on 127.0.0.1, only this machine can reach it. If it listens on 0.0.0.0, it's listening on every network.\nA firewall then decides which of those connections are let in. Both matter: nothing listening means nothing to reach, and a firewall covers what you forgot.\nTry: ss -tuln, then firewall-cmd --list-services"
+  },
+  "disk-encryption": {
+   "title": "Disk encryption",
+   "text": "Without encryption, anyone who has your disk can read it, whatever your login password is, by plugging it into another machine.\nWith it, the disk is unreadable until a passphrase is given at boot. It protects you when the machine is off, not while it's on and unlocked.\nIt's usually set up when installing. Try: lsblk -o NAME,TYPE,FSTYPE and look for crypto_LUKS"
   }
  }
 }
