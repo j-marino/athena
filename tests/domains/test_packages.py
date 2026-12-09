@@ -219,6 +219,14 @@ def test_the_command_shows_findings_commands_and_what_was_not_checked(tmp_path):
     assert "--deep" in result.stdout
 
 
+def test_the_command_uses_the_report_layout_and_never_shows_a_check_id(tmp_path):
+    printed = run_cli(tmp_path).stdout
+    assert printed.startswith("Packages: ") and "== Updates " in printed
+    assert "UNKNOWN  Whether any package has broken dependencies" in printed
+    assert "packages.broken" not in printed and "slow_add_deep" not in printed
+    assert printed.isascii()
+
+
 def test_the_command_gives_json(tmp_path):
     data = json.loads(run_cli(tmp_path, "--json", "--stable").stdout)
     assert data["schema"].startswith("athena.report") and data["command"]["tool"] == "packages"

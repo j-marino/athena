@@ -1,19 +1,19 @@
 """Command-line interface for package health."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from rich.console import Console
-from rich.padding import Padding
 from rich.text import Text
 
 from athena import __version__, contract
 from athena.contract import Report
-from athena.core import flag_notes
+from athena.core import report_view
 from athena.core.sanitize import sanitize
-from athena.domains.system import packages
+from athena.domains.system import packages, wording
 
 EXAMPLES = """\
 Examples:
@@ -27,37 +27,46 @@ anything. Only dnf is understood so far."""
 app = typer.Typer(epilog=EXAMPLES)
 console = Console()
 err_console = Console(stderr=True)
-_STYLES = {"high": "bold red", "medium": "bold yellow", "low": "bold", "info": ""}
-_REASONS = {
-    "slow_add_deep": "it's slow, so add --deep to include it",
-    "missing_program": "dnf isn't on this system",
-    "timeout": "it took too long",
-    "failed": "dnf couldn't answer, maybe because its data hasn't been downloaded yet",
-}
+# What each check looks at, and why it might not have run, in words. Ids are never shown.
+WORDS = replace(
+    wording.WORDS,
+    subject="Packages",
+    names={
+        **wording.CHECK_NAMES,
+        "packages.unneeded": "which packages may no longer be needed",
+        "packages.extras": "which packages come from no repository you have",
+        "packages.duplicates": "whether any package is installed twice",
+        "packages.broken": "whether any package has broken dependencies",
+    },
+    reasons={
+        **wording.REASONS,
+        "slow_add_deep": "it's slow, so add --deep to include it",
+        "missing_program": "dnf isn't on this system",
+        "failed": "dnf couldn't answer, maybe because its data hasn't been downloaded yet",
+    },
+    # dnf's history undo can't always put things back as they were, so it's only "may".
+    undo_label="Later, this may undo it: ",
+)
+SECTIONS = {"updates": "Updates", "packages": "Installed packages"}
+
+
+def _section(name: str) -> str:
+    return "updates" if name.startswith("updates.") else "packages"
 
 
 def _print(report: Report) -> None:
+    """The report in core's layout, every explanation shown, as it's short."""
     for error in report.errors:
         console.print(Text(sanitize(error), style="yellow"))
-    seen: set = set()
-    for finding in report.ordered_findings():
-        console.print(Text(sanitize(finding.title), style=_STYLES[finding.severity]))
-        console.print(Padding(Text(sanitize(finding.detail)), (0, 0, 0, 2), expand=False))
-        for action in finding.actions:
-            command = " ".join(sanitize(word) for word in action.argv)
-            console.print(Text(f"  {sanitize(action.title)}: {command}", "cyan"), soft_wrap=True)
-            notes = flag_notes.short_line(command, seen) if flag_notes.enabled() else ""
-            if notes:
-                console.print(Text(f"    {notes}", "dim"))
-            if action.undo:
-                undo = " ".join(sanitize(word) for word in action.undo)
-                console.print(Text(f"    Later, this may undo it: {undo}", "dim"), soft_wrap=True)
-        console.print()
-    for check in report.checks:
-        if check.status != "ran":
-            reason = _REASONS.get(check.reason, sanitize(check.reason))
-            console.print(Text(f"? Not checked: {sanitize(check.id)} ({reason})", "yellow"))
-    console.print(Text("Learn more: athena explain packages", "dim"))
+    view = report_view.build(
+        SECTIONS,
+        ((_section(finding.rule), finding) for finding in report.ordered_findings()),
+        ((_section(check.id), check) for check in report.checks),
+        WORDS,
+    )
+    # The footer adds "Learn more: athena explain packages", from the findings' lessons.
+    for part in report_view.renderables(view, details=True):
+        console.print(part)
 
 
 @app.callback(invoke_without_command=True)

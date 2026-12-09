@@ -1,6 +1,6 @@
 """A system report for a person to read, on the command line and in the TUI.
 
-It uses the same status words and layout as the overview (`domains/system/report_view.py`). What
+It uses the same status words and layout as the overview (`athena.core.report_view`). What
 was measured comes first, since that's the answer, then problems, worst first, then anything that
 couldn't be checked.
 """
@@ -10,8 +10,9 @@ from collections.abc import Iterator
 from rich.text import Text
 
 from athena.contract import Report
+from athena.core import report_view as view
 from athena.core.sanitize import sanitize
-from athena.domains.system import report_view as view
+from athena.domains.system.wording import WORDS
 
 
 def renderables(report: Report) -> Iterator:
@@ -28,7 +29,7 @@ def renderables(report: Report) -> Iterator:
     blocks = []
     for finding in findings:
         item = view.item_from_finding(
-            finding, flags_seen, "info" if finding.severity == "info" else ""
+            finding, flags_seen, "info" if finding.severity == "info" else "", WORDS
         )
         # An explanation several findings share is only shown once.
         if item.detail in explained:
@@ -36,7 +37,9 @@ def renderables(report: Report) -> Iterator:
         explained.add(item.detail)
         lessons.update(dict.fromkeys(item.lessons))
         blocks.append(item)
-    blocks += [view.item_from_check(check) for check in report.checks if check.status != "ran"]
+    blocks += [
+        view.item_from_check(check, WORDS) for check in report.checks if check.status != "ran"
+    ]
     for item in blocks:
         statuses.append(item.status)
         yield from view.render_item(item, True)

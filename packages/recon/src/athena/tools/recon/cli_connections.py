@@ -35,6 +35,7 @@ def register(app: typer.Typer) -> None:
         stable: output.StableOption = False,
         save_snapshot: output.SaveOption = None,
         from_snapshot: output.FromOption = None,
+        brief: output.BriefOption = False,
     ) -> None:
         """What this machine talks to, grouped by program and by who owns the other end.
 
@@ -51,7 +52,15 @@ def register(app: typer.Typer) -> None:
                 )
             follow(time.sleep)
             return
-        output.show(("connections",), "connections", as_json, stable, save_snapshot, from_snapshot)
+        output.show(
+            ("connections",),
+            "connections",
+            as_json,
+            stable,
+            save_snapshot,
+            from_snapshot,
+            brief=brief,
+        )
 
 
 def _line(entry: tuple[str, str, str, str]) -> Text:
