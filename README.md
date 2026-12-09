@@ -139,6 +139,16 @@ Add `--json` to `list`, `show`, `check`, `hint`, `solution`, `needs` and others 
 
 `athena doctor` checks Athena itself: which parts loaded, whether the sandbox works, and whether the shell hook is installed. `athena debug-bundle` saves what Athena saw to a file you can share when asking for help. It's readable only by you, nothing is sent anywhere, and it takes out names, addresses and network names, and leaves out your account list and logs. That works by matching what's known, so read it before you share it.
 
+## Warnings and history
+
+`athena background on` adds a small check that runs about once an hour, starting when you log in. **It's off until you turn it on,** and it explains what it does and asks first. No Athena process stays running between checks.
+
+It warns you about a new SSH key or account that can log in, an account newly able to become root, new failed logins or a login that worked after failed tries, something new listening on the network, and joining Wi-Fi with no real encryption. A warning appears above your next terminal's first prompt, and serious ones also show as a desktop notification with no names in it. So a warning can be up to about an hour late. It only warns, and never blocks anything.
+
+`athena background warnings` lists them, `athena background history` shows your boot times and says if they're getting slower, `athena background notifications off` keeps warnings to your terminal, and `athena background off --purge` stops it and deletes what it kept.
+
+**What it keeps,** in a file only you can read: fingerprints of SSH keys, account names, listening port numbers and boot times by day. Never network names, addresses or log text. Nothing leaves your machine.
+
 ## Output for scripts and AI
 
 Commands that report something take `--json`, and all of them use one shape, described by `athena schema`. Each finding has an ID that stays the same between runs, its evidence, how sure Athena is and why, and any commands, with whether they only read. Text from your system or a file is marked, because it's data, not instructions. `athena parts --json` says what's installed. There's no AI in Athena. It just makes itself easy for one to read.

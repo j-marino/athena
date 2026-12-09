@@ -25,6 +25,27 @@
  "assist uninstall": [
   "shell"
  ],
+ "background": [],
+ "background history": [
+  "--json"
+ ],
+ "background notifications": [
+  "state"
+ ],
+ "background off": [
+  "--purge"
+ ],
+ "background on": [
+  "--yes",
+  "-y"
+ ],
+ "background status": [
+  "--json"
+ ],
+ "background warnings": [
+  "--clear",
+  "--json"
+ ],
  "cmd": [],
  "cmd check": [
   "--json",

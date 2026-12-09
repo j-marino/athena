@@ -24,6 +24,9 @@ NO_JSON = {
     "update": "asks first, then reinstalls",
     "assist install": "asks first",
     "tips on": "asks first",
+    "background on": "asks first",
+    "background off": "one change",
+    "background notifications": "one change",
     # They change one thing, and say so in a line.
     "assist uninstall": "one change",
     "games detail": "one change",
