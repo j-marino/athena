@@ -4,6 +4,7 @@ revision = 1
 title = "Checkpoint: Wrong branch, unfinished work, and a remote that moved"
 order = 300
 chapter = "sharing"
+checkpoint = true
 needs = ["git"]
 teaches = ["fetch", "rebase", "stash", "push -u"]
 goal = "shop.git gets a branch fix/vat with 'Fix VAT rate' on top of the latest main. Your main matches the remote's. You're on fix/vat, with notes.txt still uncommitted."

@@ -31,6 +31,10 @@ from athena.tools.games.escapes import EscapeFilter
 from athena.tools.games.levels import Level
 
 END = "@@athena-end@@"
+# Between the blocks after solving. The lab's shell waits while Athena holds the rest of its reply,
+# so Enter can show the next block. Any other key skips them and goes to the shell as typed.
+PAGE = "@@athena-page@@"
+PAGE_PROMPT = "(Enter: more. Any other key: skip.)"
 MAX_LINE = 4096
 MAX_REPLY = 16 * 1024
 MAX_COMMANDS = 200
@@ -207,7 +211,7 @@ class Play:
         if lab.solved(self.level, self.root, **self._options):
             return self._check_for_solved() or "That's right, and this level is already solved."
         said = lab.near_miss(self.level, self.root, **self._options)
-        return said or "That's not it. 'game hint' can help."
+        return said or level_wrong_answer(self.level)
 
     def _reset(self) -> str:
         if self.level.backend == "netlab":
@@ -238,6 +242,17 @@ class Play:
         return f"{said}\n{count}" if said else f"Not yet. {count} 'game hint' can help."
 
 
+def level_wrong_answer(level: Level) -> str:
+    """What to say about a wrong answer. A level can say what's usually behind it."""
+    return level.wrong_answer or "That's not it. 'game hint' can help."
+
+
+def links_text(level: Level) -> list[str]:
+    if not level.links:
+        return []
+    return ["To read more:", *(f"  {title}: {url}" for title, url in level.links)]
+
+
 def solution_text(level: Level) -> str:
     if not level.solutions:
         return "This level has no written solution."
@@ -255,6 +270,8 @@ def explain_text(level: Level) -> str:
         lines += [f"What changed: {level.what_changed}", ""]
     if level.bites:
         lines += [f"Where this bites: {level.bites}", ""]
+    if level.links:
+        lines += [*links_text(level), ""]
     if level.teaches:
         lines.append(f"This covers: {', '.join(level.teaches)}")
     return "\n".join(lines).strip()
@@ -273,6 +290,7 @@ def solved_text(level: Level, commands: list[str]) -> str:
     lines = ["", f"Solved: {level.title}", ""]
     if level.what_changed:
         lines += [f"What changed: {level.what_changed}", ""]
+    lines.append(PAGE)
     shown = [sanitize(command) for command in commands if command.split()[:1] != ["game"]]
     if shown:
         lines.append("What you ran:")
@@ -282,15 +300,19 @@ def solved_text(level: Level, commands: list[str]) -> str:
             notes = flag_notes.short_line(command, seen) if flag_notes.enabled() else ""
             if notes:
                 lines.append(f"      {notes}")
-        lines.append("")
+        lines += ["", PAGE]
     typed = set(shown)
     other = next((s for s in level.solutions if not set(s["run"]) <= typed), None)
     if other:
         lines.append(f"Another way: {other['why']}")
         lines += [f"  $ {command}" for command in other["run"]]
-        lines.append("")
+        lines += ["", PAGE]
     if level.bites:
         lines += [f"Where this bites: {level.bites}", ""]
+    if level.links:
+        lines += [*links_text(level), ""]
+    if lines[-1] == PAGE:
+        lines.pop()
     lines.append(moving_on)
     return "\n".join(lines)
 
@@ -326,15 +348,54 @@ def _copy_size(source: int, target: int) -> None:
         pass
 
 
-def _send(descriptor: int, text: str) -> None:
+def _send(descriptor: int, text: str, *, finished: bool = True) -> None:
     """Reply without ever waiting. If a learner has broken their hook, that's only their game."""
-    data = (
-        f"{text[:MAX_REPLY]}\n{END}\n".encode("utf-8", "replace") if text else f"{END}\n".encode()
-    )
+    lines = [text[:MAX_REPLY]] if text else []
+    if finished:
+        lines.append(END)
+    if not lines:
+        return
     try:
-        os.write(descriptor, data)
+        os.write(descriptor, ("\n".join(lines) + "\n").encode("utf-8", "replace"))
     except OSError:
         pass
+
+
+def _page_blocks(reply: str) -> list[str]:
+    """Split a reply where it may pause. Blank edges go, so that a pause doesn't look like a gap."""
+    return [block.strip("\n") for block in reply.split(f"\n{PAGE}\n")]
+
+
+class _Pager:
+    """The blocks of a reply still to show. While there are any, the lab's shell is waiting."""
+
+    def __init__(self, replies: int) -> None:
+        self.replies = replies
+        self.blocks: list[str] = []
+
+    def start(self, reply: str) -> None:
+        self.blocks = _page_blocks(reply)
+        self._show_next()
+
+    def _show_next(self) -> None:
+        block = self.blocks.pop(0)
+        if self.blocks:
+            _send(self.replies, f"{block}\n\n{PAGE_PROMPT}", finished=False)
+        else:
+            _send(self.replies, block)
+
+    @property
+    def active(self) -> bool:
+        return bool(self.blocks)
+
+    def key(self, data: bytes) -> bytes:
+        """Take what was typed, and return anything that should still reach the shell."""
+        if data[:1] in (b"\r", b"\n"):
+            self._show_next()
+            return data[1:]
+        self.blocks = []
+        _send(self.replies, "")
+        return data
 
 
 def _write_all(descriptor: int, data: bytes) -> None:
@@ -437,6 +498,7 @@ def _proxy(
     output = sys.stdout.fileno()
     # Only levels you added are filtered. Athena's own need nothing taken out.
     escapes = EscapeFilter() if session.level.yours else None
+    pager = _Pager(replies)
     while True:
         if grown.is_set():
             session.too_big = True
@@ -457,7 +519,10 @@ def _proxy(
             data = os.read(terminal, 65536)
             if not data:
                 return
-            _write_all(master, data)
+            if pager.active:
+                data = pager.key(data)
+            if data:
+                _write_all(master, data)
         if requests in ready:
             buffered += os.read(requests, MAX_LINE)
             *lines, buffered = buffered.split(b"\n")
@@ -470,7 +535,7 @@ def _proxy(
                     continue
                 reply = session.handle(pending)
                 pending = ""
-                _send(replies, sanitize(reply))
+                pager.start(sanitize(reply))
 
 
 def opening_text(level: Level, root: Path | None = None) -> list[str]:
