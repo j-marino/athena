@@ -1,5 +1,6 @@
 """Answers to questions about this machine, from the same checks as the overview."""
 
+import shutil
 from dataclasses import replace
 
 from athena import __version__
@@ -18,5 +19,10 @@ def report(sections: tuple[str, ...], prefixes: tuple[str, ...] = ()) -> Report:
 
 
 def lines(found: Report) -> list[tuple[int, str, str]]:
-    """Everything the checks said, explained, since you asked about it."""
-    return list(render.lines(found, details=True))
+    """Everything the checks said, explained, since you asked about it.
+
+    It's the overview's own layout, as plain text, so an answer reads the same as the overview.
+    """
+    width = min(shutil.get_terminal_size().columns, 100)
+    text = render.text(found, details=True, width=width)
+    return [(0, line, "") for line in text.rstrip("\n").splitlines()]
