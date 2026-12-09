@@ -12,6 +12,7 @@ Someone left three certificates on the server, and only one will work for the pa
 covers, in a part called the Subject Alternative Name, or SAN for short. Browsers only look there.
 The files are in the folder called certs.
 """
+wrong_answer = "That certificate doesn't cover pay.shop.example. Read only its Subject Alternative Name, and remember that * covers exactly one part of a name. Answer with the file name, like cert-2.pem."
 
 [setup]
 cwd = "certs"
@@ -84,3 +85,7 @@ done
 [explain]
 what_changed = "Nothing changed. The right certificate covers pay.shop.example through its wildcard, *.shop.example."
 bites = "Covering the name is only one test. A browser also checks the dates, and that a trusted authority signed it. These three are self-signed, so a browser would still warn about all of them."
+links = [
+  { title = "openssl-x509 manual page", url = "https://docs.openssl.org/3.0/man1/openssl-x509/" },
+  { title = "MDN: what a TLS certificate holds", url = "https://developer.mozilla.org/en-US/docs/Web/Security/Practical_implementation_guides/TLS" },
+]

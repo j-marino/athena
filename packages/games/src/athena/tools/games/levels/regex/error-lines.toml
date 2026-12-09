@@ -75,3 +75,7 @@ expect_says = "indented line"
 [explain]
 what_changed = "errors.txt has only the lines that begin with ERROR. server.log is the same as before."
 bites = "A pattern is only as good as the log format. If that format later puts a timestamp first, ^ERROR quietly matches nothing, so check the count from time to time."
+links = [
+  { title = "grep manual page", url = "https://man7.org/linux/man-pages/man1/grep.1.html" },
+  { title = "Regular-Expressions.info: anchors", url = "https://www.regular-expressions.info/anchors.html" },
+]

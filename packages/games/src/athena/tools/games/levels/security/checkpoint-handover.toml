@@ -1,0 +1,162 @@
+format = 1
+id = "security/checkpoint-handover"
+revision = 1
+title = "Checkpoint: Take over a server safely"
+order = 70
+chapter = "certificates"
+checkpoint = true
+needs = ["openssl", "sha256sum", "shuf", "find"]
+teaches = ["chmod 600", "sha256sum -c", "openssl x509 -checkhost"]
+goal = "keys/server.key is readable only by you. The download that fails SHA256SUMS is gone, and the rest stay. site.pem is a copy of the one certificate in certs that covers www.shop.example and runs for more than 30 days."
+brief = """
+A colleague left, and you're taking over their server. Three things are waiting. The site's private key can
+be read by everyone. One of the agent downloads doesn't match the project's checksums, and must not be
+installed. And the site needs a certificate for www.shop.example: copy the right one from certs to site.pem,
+next to the key. One certificate in certs runs out in a few days, which is too soon. You're in the server folder.
+"""
+
+[setup]
+cwd = "server"
+script = '''
+mkdir -p server/keys server/downloads server/certs
+cd server
+echo 'made up for this level' > keys/server.key
+chmod 644 keys/server.key
+for name in agent-1.4.bin agent-1.5.bin plugin-1.5.bin; do
+  head -c 3000 /dev/urandom | base64 > "downloads/$name"
+done
+(cd downloads && sha256sum ./*.bin | sed 's|\./||' > SHA256SUMS)
+cp downloads/SHA256SUMS "$ATHENA_SECRET/sums"
+bad=$(printf 'agent-1.4.bin\nagent-1.5.bin\nplugin-1.5.bin\n' | shuf -n 1)
+echo "$bad" > "$ATHENA_SECRET/bad"
+printf 'agent-1.4.bin\nagent-1.5.bin\nplugin-1.5.bin\n' | grep -vx "$bad" > "$ATHENA_SECRET/good"
+# ! is never in base64, so this always changes the byte, and keeps the size the same.
+printf '!' | dd of="downloads/$bad" bs=1 seek=100 conv=notrunc status=none
+make_cert() {
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout /dev/null \
+    -days "$2" -subj "/CN=$3" -addext "subjectAltName=$4" -out "$1" 2> /dev/null
+}
+set -- $(printf '1\n2\n3\n4\n' | shuf)
+make_cert "certs/cert-$1.pem" 365 www.shop.example 'DNS:shop.example,DNS:www.shop.example'
+make_cert "certs/cert-$2.pem" 4 www.shop.example 'DNS:www.shop.example'
+make_cert "certs/cert-$3.pem" 365 www.shop.example 'DNS:shop.example'
+make_cert "certs/cert-$4.pem" 365 shop.example 'DNS:*.www.shop.example'
+cp "certs/cert-$1.pem" "$ATHENA_SECRET/right.pem"
+cp "certs/cert-$2.pem" "$ATHENA_SECRET/soon.pem"
+'''
+
+[[checks]]
+type = "file.mode"
+path = "server/keys/server.key"
+mode = "600"
+
+[[checks]]
+type = "script"
+script = '''
+cd /lab/server/downloads || exit 1
+[ ! -e "$(cat /athena-secret/bad)" ] || exit 1
+while read -r name; do [ -f "$name" ] || exit 1; done < /athena-secret/good
+cmp -s SHA256SUMS /athena-secret/sums
+'''
+
+[[checks]]
+type = "script"
+script = '''cmp -s /lab/server/site.pem /athena-secret/right.pem'''
+
+[[feedback]]
+says = "SHA256SUMS has changed. It's what you check against, so it has to stay as the project published it. Use game reset."
+when = { type = "script", script = '''[ -e /lab/server/downloads/SHA256SUMS ] && ! cmp -s /lab/server/downloads/SHA256SUMS /athena-secret/sums''' }
+
+[[feedback]]
+says = "A download that matched its checksum is gone. Use game reset, and let sha256sum -c say which one fails."
+when = { type = "script", script = '''cd /lab/server/downloads && while read -r name; do [ -f "$name" ] || exit 0; done < /athena-secret/good; exit 1''' }
+
+[[feedback]]
+says = "site.pem covers the name, but it runs out in a few days. openssl x509 -checkend 2592000 fails for a certificate that ends within 30 days."
+when = { type = "script", script = '''cmp -s /lab/server/site.pem /athena-secret/soon.pem''' }
+
+[[feedback]]
+says = "site.pem doesn't cover www.shop.example. Only the Subject Alternative Name counts, and *.www.shop.example covers names below www, not www itself. openssl x509 -checkhost asks directly."
+when = { type = "script", script = '''[ -e /lab/server/site.pem ] && ! cmp -s /lab/server/site.pem /athena-secret/right.pem''' }
+
+[[feedback]]
+says = "server.key can still be read by others, or by your group. A private key should be 600: read and write for you, nothing for anyone else."
+when = { type = "not", check = { type = "file.mode", path = "server/keys/server.key", mode = "600" } }
+
+[[feedback]]
+says = "The key is safe now. Next, the tampered download is still there: sha256sum -c SHA256SUMS, run in downloads, says which one fails."
+when = { type = "script", script = '''[ -e "/lab/server/downloads/$(cat /athena-secret/bad)" ]''' }
+
+[[feedback]]
+says = "The key and downloads are done. Now copy the right certificate to site.pem."
+when = { type = "file.absent", path = "server/site.pem" }
+
+[hints]
+steps = [
+  "Three separate jobs, each from this chapter: a file mode, a checksum list, and reading certificates. game check says which are still open.",
+  "chmod 600 locks a file to you. sha256sum -c SHA256SUMS checks each download, run from inside downloads. openssl x509 -noout -checkhost NAME says whether a certificate covers a name, and -checkend SECONDS whether it runs out within that time.",
+  "chmod 600 keys/server.key, then (cd downloads && sha256sum -c SHA256SUMS) and rm the one that says FAILED, then for f in certs/*.pem; do openssl x509 -in $f -noout -checkhost www.shop.example -checkend 2592000; done, and cp the one that matches and won't expire to site.pem.",
+]
+
+[[solutions]]
+why = "One step for each job, letting the tools do the checking."
+run = [
+  "chmod 600 keys/server.key",
+  "cd downloads && sha256sum -c SHA256SUMS 2> /dev/null | grep FAILED | cut -d : -f 1 | xargs rm && cd ..",
+  '''
+for f in certs/*.pem; do
+  if openssl x509 -in "$f" -noout -checkend 2592000 > /dev/null && openssl x509 -in "$f" -noout -checkhost www.shop.example | grep -q 'does match'; then
+    cp "$f" site.pem
+  fi
+done
+''',
+]
+
+[[solutions]]
+why = "The same, with go-rwx for the key and a loop that compares each checksum itself."
+run = [
+  "chmod go-rwx keys/server.key",
+  '''cd downloads && while read -r sum name; do [ "$(sha256sum "$name" | cut -d ' ' -f 1)" = "$sum" ] || rm "$name"; done < SHA256SUMS && cd ..''',
+  '''
+for f in certs/*.pem; do
+  openssl x509 -in "$f" -noout -checkend 2592000 > /dev/null || continue
+  if openssl x509 -in "$f" -noout -ext subjectAltName | grep -q 'DNS:www.shop.example,\|DNS:www.shop.example$'; then
+    cp "$f" site.pem
+  fi
+done
+''',
+]
+
+[[not_solutions]]
+why = "The certificate made for exactly this one name is the one that runs out in four days. The name isn't the only test."
+run = [
+  "chmod 600 keys/server.key",
+  "cd downloads && sha256sum -c SHA256SUMS 2> /dev/null | grep FAILED | cut -d : -f 1 | xargs rm && cd ..",
+  '''for f in certs/*.pem; do openssl x509 -in "$f" -noout -ext subjectAltName | grep -qx ' *DNS:www.shop.example' && cp "$f" site.pem; done''',
+]
+expect_says = "runs out in a few days"
+
+[[not_solutions]]
+why = "Rewriting the checksum list makes every file pass, and proves nothing."
+run = [
+  "chmod 600 keys/server.key",
+  "cd downloads && sha256sum *.bin > SHA256SUMS && cd ..",
+]
+expect_says = "SHA256SUMS has changed"
+
+[[not_solutions]]
+why = "A wildcard one level below www doesn't cover www itself."
+run = [
+  "chmod 600 keys/server.key",
+  "cd downloads && sha256sum -c SHA256SUMS 2> /dev/null | grep FAILED | cut -d : -f 1 | xargs rm && cd ..",
+  '''for f in certs/*.pem; do openssl x509 -in "$f" -noout -ext subjectAltName | grep -q '\*\.www\.shop\.example' && cp "$f" site.pem; done''',
+]
+expect_says = "doesn't cover www.shop.example"
+
+[explain]
+what_changed = "The key is closed to everyone but you. The tampered download is gone. site.pem is the certificate that covers the site's name and won't run out for a year."
+bites = "When you take over a server, assume the old key may have been copied while it was open to everyone. Plan to replace the key and its certificate, not just to fix the mode."
+links = [
+  { title = "openssl-x509 manual page", url = "https://docs.openssl.org/3.0/man1/openssl-x509/" },
+  { title = "sha256sum manual page", url = "https://man7.org/linux/man-pages/man1/sha256sum.1.html" },
+]

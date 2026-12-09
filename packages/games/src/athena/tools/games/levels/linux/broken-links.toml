@@ -1,0 +1,100 @@
+format = 1
+id = "linux/broken-links"
+revision = 1
+title = "Remove only the symlinks that lead nowhere"
+order = 45
+chapter = "files"
+needs = ["find"]
+teaches = ["find -xtype l", "broken symlinks", "relative link targets"]
+goal = "Every symlink under site that leads nowhere is gone. Working symlinks, and every real file and folder, are still there."
+brief = """
+An old release was deleted from the site folder, and the links that pointed into it now lead nowhere.
+Tools that follow them fail with "No such file or directory". Remove the broken links and keep the ones that
+still work. A link stores a path, and a relative path is read from the folder the link is in, not from where
+you are. You're in the site folder.
+"""
+
+[setup]
+cwd = "site"
+script = '''
+mkdir -p site/releases/v2 site/static/css site/conf
+cd site
+echo 'version 2' > releases/v2/index.html
+echo 'body {}' > static/css/main.css
+echo 'port=80' > conf/web.conf
+ln -s releases/v2 current
+ln -s ../static/css/main.css conf/style.css
+ln -s web.conf conf/active.conf
+ln -s releases/v1 previous
+ln -s ../releases/v1/old.css static/css/old.css
+ln -s missing.conf conf/backup.conf
+ln -s /lab/site/releases/v1/index.html 'old home'
+'''
+
+[[checks]]
+type = "script"
+output = '''
+./conf/active.conf
+./conf/style.css
+./current
+'''
+script = '''cd /lab/site && find . -type l | LC_ALL=C sort'''
+
+[[checks]]
+type = "script"
+output = '''
+./conf/web.conf
+./releases/v2/index.html
+./static/css/main.css
+'''
+script = '''cd /lab/site && find . -type f | LC_ALL=C sort'''
+
+[[feedback]]
+when = { type = "file.absent", path = "site/current" }
+says = "current is gone, and it still worked: it leads to releases/v2. Use game reset. find -type l matches every link, working or not. Look at -xtype in man find."
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "file.absent", path = "site/conf/style.css" }, { type = "file.absent", path = "site/conf/active.conf" }] }
+says = "A working link in conf is gone. Its path is relative, so it's read from inside conf, where it does lead somewhere. Use game reset, and let find test each link for you."
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "file.absent", path = "site/releases/v2/index.html" }, { type = "file.absent", path = "site/static/css/main.css" }, { type = "file.absent", path = "site/conf/web.conf" }] }
+says = "A real file is gone. rm on a link removes only the link, never what it points at, so something else removed it. Use game reset."
+
+[[feedback]]
+when = { type = "script", script = '''[ -L "/lab/site/old home" ]''' }
+unless = { type = "file.exists", path = "site/previous" }
+says = "One broken link is left, and its name has a space in it. Let find delete it, or pass names with -print0 and xargs -0."
+
+[hints]
+steps = [
+  "A broken link is one whose path leads nowhere. ls -l shows where each link points, and test -e on a link tests what it points at, not the link itself.",
+  "find -type l matches every link. find -xtype l matches a link only when what it points at isn't there, so only the broken ones. Look first, then add -delete.",
+  "find . -xtype l, then find . -xtype l -delete",
+]
+
+[[solutions]]
+why = "Let find test each link, then delete the broken ones."
+run = ["find . -xtype l", "find . -xtype l -delete"]
+
+[[solutions]]
+why = "With -L, find follows links, so -type l is only true for a link it couldn't follow."
+run = ["find -L . -type l", "find -L . -type l -exec rm -- {} +"]
+
+[[not_solutions]]
+why = "-type l is every link, including the ones that work."
+run = ["find . -type l -delete"]
+expect_says = "current is gone"
+
+[[not_solutions]]
+why = "Testing from here reads each relative path from the wrong folder."
+run = ['''find . -type l -print0 | while IFS= read -r -d '' link; do [ -e "$(readlink "$link")" ] || rm -- "$link"; done''']
+expect_says = "A working link in conf"
+
+[explain]
+what_changed = "The three links into the deleted release, and the one to a file that was never there, are gone. The three working links and every real file are untouched."
+bites = "A link that's broken now can work again later, if what it names comes back, like a disk that wasn't mounted yet. Check why it's broken before you delete it."
+links = [
+  { title = "find manual page", url = "https://man7.org/linux/man-pages/man1/find.1.html" },
+  { title = "symlink: how symbolic links work", url = "https://man7.org/linux/man-pages/man7/symlink.7.html" },
+]

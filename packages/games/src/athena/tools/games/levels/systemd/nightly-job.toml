@@ -1,7 +1,7 @@
 format = 1
 id = "systemd/nightly-job"
 revision = 1
-title = "Checkpoint: Get a nightly job ready"
+title = "Get a nightly job ready"
 order = 60
 chapter = "timers"
 needs = ["systemd-analyze", "systemctl"]
@@ -50,25 +50,38 @@ WantedBy=timers.target
 """
 
 [[checks]]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/root/etc/systemd/system/cleanup.service"]
-output = ""
-
-[[checks]]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/root/etc/systemd/system/cleanup.timer"]
-output = ""
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/root/etc/systemd/system/cleanup.service)" ]
+'''
 
 [[checks]]
 type = "script"
 script = '''
-d=/lab/root/etc/systemd/system
-v() { sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$1" | grep "^$2=" | tail -1 | cut -d= -f2-; }
-[ "$(v "$d/cleanup.service" Restart)" = on-failure ] || exit 1
-[ "$(sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$d/cleanup.timer" | grep -c '^OnCalendar=')" = 1 ] || exit 1
-c=$(v "$d/cleanup.timer" OnCalendar)
-[ "$(systemd-analyze calendar "$c" 2>/dev/null | sed -n 's/^Normalized form: //p')" = '*-*-* 02:30:00' ]
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/root/etc/systemd/system/cleanup.timer)" ]
 '''
+
+[[checks]]
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ "$(v /lab/root/etc/systemd/system/cleanup.service Service Restart)" = on-failure ] || exit 1
+[ "$(vals /lab/root/etc/systemd/system/cleanup.timer Timer OnCalendar | wc -l)" = 1 ] || exit 1
+[ "$(systemd-analyze calendar "$(v /lab/root/etc/systemd/system/cleanup.timer Timer OnCalendar)" 2>/dev/null | sed -n 's/^ *Normalized form: //p')" = '*-*-* 02:30:00' ]
+'''
+
+# verify reports this one with the unit's name, and not its path.
+[[checks]]
+type = "file.executable"
+path = "jobs/cleanup.sh"
 
 [[checks]]
 type = "cmd"
@@ -89,33 +102,39 @@ output = "enabled"
 [[feedback]]
 says = "verify says the script can't be run. A unit file can be perfect and still fail on this: look at the script's permissions."
 [feedback.when]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/root/etc/systemd/system/cleanup.service"]
-contains = "Permission denied"
-exit = 1
+type = "not"
+check = { type = "file.executable", path = "jobs/cleanup.sh" }
 [feedback.unless]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/root/etc/systemd/system/cleanup.timer"]
-contains = "Unknown section"
-exit = 1
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(vals /lab/root/etc/systemd/system/cleanup.timer Timer OnCalendar)" ]
+'''
 
 [[feedback]]
 says = "Both files pass verify, but the time is wrong. Run systemd-analyze calendar on your expression: it should come out as 02:30 every day."
 [feedback.when]
 type = "script"
 script = '''
-d=/lab/root/etc/systemd/system
-[ -z "$(systemd-analyze verify "$d/cleanup.timer" 2>&1)" ] || exit 1
-c=$(sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$d/cleanup.timer" | grep '^OnCalendar=' | tail -1 | cut -d= -f2-)
-[ "$(systemd-analyze calendar "$c" 2>/dev/null | sed -n 's/^Normalized form: //p')" != '*-*-* 02:30:00' ]
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/root/etc/systemd/system/cleanup.timer)" ] || exit 1
+[ "$(systemd-analyze calendar "$(v /lab/root/etc/systemd/system/cleanup.timer Timer OnCalendar)" 2>/dev/null | sed -n 's/^ *Normalized form: //p')" != '*-*-* 02:30:00' ]
 '''
 
 [[feedback]]
 says = "The files are right, but the timer isn't enabled, so it wouldn't begin waiting after a boot. It's the timer that needs enabling, not the service."
 [feedback.when]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/root/etc/systemd/system/cleanup.timer"]
-output = ""
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/root/etc/systemd/system/cleanup.timer)" ]
+'''
 [feedback.unless]
 type = "cmd"
 argv = ["systemctl", "--root=/lab/root", "is-enabled", "cleanup.timer"]
@@ -198,3 +217,7 @@ expect_says = "at every boot"
 [explain]
 what_changed = "The script can be executed, both files can be read in full, and a link in timers.target.wants says the timer belongs at boot. On a real machine it would still need starting, or a reboot, before it waits for 02:30."
 bites = "A timer's enable link only takes effect at the next boot, so use systemctl enable --now cleanup.timer on a real machine. Also, Restart=on-failure on a oneshot job retries quickly by default, so a job that always fails can run into the start limit."
+links = [
+  { title = "systemd.timer manual page", url = "https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html" },
+  { title = "systemd-analyze manual page: see verify and calendar", url = "https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html" },
+]

@@ -142,3 +142,7 @@ expect_says = "still leaves the temp file"
 [explain]
 what_changed = "The trap removes the temp file however the script ends, and there's only one cleanup line to keep right."
 bites = "Use single quotes in the trap, so $tmp is read when it runs. In bash it also runs after Ctrl-C or kill, but nothing runs after kill -9, so a file can still be left behind."
+links = [
+  { title = "BashFAQ: making a temp file safely", url = "https://mywiki.wooledge.org/BashFAQ/062" },
+  { title = "Greg's wiki: signals and traps", url = "https://mywiki.wooledge.org/SignalTrap" },
+]

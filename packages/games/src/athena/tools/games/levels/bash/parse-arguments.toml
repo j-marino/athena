@@ -162,3 +162,6 @@ expect_says = "wrong exit status"
 [explain]
 what_changed = "The script checks its arguments before doing anything. A mistake gets a usage line on stderr and status 2, not a report on the wrong thing."
 bites = "getopts stops at the first word that isn't a flag, so report.sh Ann -v counts as two names here. It also doesn't read long flags like --verbose."
+links = [
+  { title = "BashFAQ: handling options", url = "https://mywiki.wooledge.org/BashFAQ/035" },
+]

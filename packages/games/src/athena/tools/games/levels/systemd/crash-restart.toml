@@ -43,25 +43,35 @@ Restart=no
 """
 
 [[checks]]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/worker/worker.service"]
-output = ""
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/worker/worker.service)" ]
+'''
 
 [[checks]]
 type = "script"
 script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
 f=/lab/worker/worker.service
-v() { sed -E 's/^[[:space:]]+//; s/[[:space:]]*=[[:space:]]*/=/' "$f" | grep "^$1=" | tail -1 | cut -d= -f2-; }
-[ "$(v Restart)" = on-failure ] || exit 1
-[ "$(systemd-analyze timespan "$(v RestartSec)" 2>/dev/null | awk '/Human:/ {print $2}')" = 5s ]
+[ "$(v $f Service Restart)" = on-failure ] || exit 1
+[ "$(systemd-analyze timespan "$(v $f Service RestartSec)" 2>/dev/null | awk '/Human:/ {print $2}')" = 5s ]
 '''
 
 [[feedback]]
 says = "verify has a complaint. Read what it prints: a setting in the wrong section or with a bad value is ignored."
 [feedback.unless]
-type = "cmd"
-argv = ["systemd-analyze", "verify", "/lab/worker/worker.service"]
-output = ""
+type = "script"
+script = '''
+vals() { awk -v s="[$2]" -v k="$3" '/^[[:space:]]*\[/ { c = $0; gsub(/[[:space:]]/, "", c); next } c == s && $0 ~ ("^[[:space:]]*" k "[[:space:]]*=") { x = $0; sub(/^[^=]*=[[:space:]]*/, "", x); sub(/[[:space:]]+$/, "", x); print x }' "$1"; }
+v() { vals "$@" | tail -n 1; }
+complaints() { n=${1##*/}; systemd-analyze verify --man=no "$1" 2>&1 | awk -v p="$1:" -v n="$n: " 'index($0, p) == 1 || index($0, n) == 1'; }
+[ -z "$(complaints /lab/worker/worker.service)" ]
+'''
 [feedback.when]
 type = "file.exists"
 path = "worker/worker.service"
@@ -141,3 +151,6 @@ expect_says = "wrong section"
 [explain]
 what_changed = "The file now asks systemd to start the worker again five seconds after a non-zero exit or a crash, and to leave it stopped after exit code 0. This was never run: the table in man systemd.service is the source for what each value does."
 bites = "No value restarts a service you stopped with systemctl stop, not even always. Restarts also have a rate limit, StartLimitBurst=, and once it's reached systemd stops trying. A program that hangs without exiting isn't restarted either, unless you set up a watchdog."
+links = [
+  { title = "systemd.service manual page: see Restart=", url = "https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html" },
+]

@@ -128,3 +128,7 @@ expect_says = "a setting that's empty stays empty"
 [explain]
 what_changed = "The script uses a setting if it has a value, and a default if not, and set -u has nothing to stop for."
 bites = "A default can hide a mistake. If PORT is misspelled where it's set, the job quietly uses 8080. Where a wrong guess does harm, use ${BACKUP_DIR:?set BACKUP_DIR}, which stops with that message."
+links = [
+  { title = "BashFAQ: parameter expansion", url = "https://mywiki.wooledge.org/BashFAQ/073" },
+  { title = "BashGuide: parameter expansion", url = "https://mywiki.wooledge.org/BashGuide/Parameters" },
+]

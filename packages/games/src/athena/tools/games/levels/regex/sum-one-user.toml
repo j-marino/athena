@@ -1,6 +1,6 @@
 format = 1
 id = "regex/sum-one-user"
-revision = 1
+revision = 2
 title = "Add up one column for one user"
 order = 80
 chapter = "awk"
@@ -12,13 +12,16 @@ The storage bill jumped, and your manager wants sam's total. usage.csv has one u
 columns date, user, megabytes, seconds and approved_by. There's also a user called samantha, and sam's name
 can show up as the approver on other people's uploads, so a plain search for sam won't do.
 """
+wrong_answer = "That isn't sam's total. Add up the megabytes column, the third, only on lines where the user column, the second, is exactly sam."
 
 [setup]
 script = '''
 total=0
+# sam's uploads are 61 MB or more, so 12 of them total at least 732, above the 720 that 12 rows of
+# seconds can reach. Adding the wrong column can then never give the right answer by chance.
 echo 'date,user,megabytes,seconds,approved_by' > raw.csv
 for n in $(seq 12); do
-  size=$((1 + RANDOM % 900))
+  size=$((61 + RANDOM % 840))
   total=$((total + size))
   echo "2026-03-$((10 + n)),sam,$size,$((1 + RANDOM % 60)),lee" >> raw.csv
 done
@@ -70,3 +73,7 @@ run = ["game answer \"$(awk '$2 == \"sam\" { total += $3 } END { print total + 0
 [explain]
 what_changed = "Nothing changed. You have sam's real total, not including samantha or uploads sam only approved."
 bites = "Splitting at commas breaks if a value can contain a comma, like \"Lee, Ming\" in quotes. For CSV files from other people, use a real CSV tool."
+links = [
+  { title = "gawk manual page", url = "https://man7.org/linux/man-pages/man1/gawk.1.html" },
+  { title = "Grymoire: awk", url = "https://www.grymoire.com/Unix/Awk.html" },
+]

@@ -1,0 +1,145 @@
+format = 1
+id = "bash/keep-arguments"
+revision = 1
+title = "Pass a list of names on without breaking them"
+order = 85
+chapter = "input"
+needs = ["bash", "tar", "gzip"]
+teaches = ["\"$@\"", "arrays", "\"${list[@]}\""]
+goal = "pack.sh OUT NAME... should pack exactly the named files into OUT, whatever spaces or wildcard characters their names have."
+brief = """
+pack.sh puts the files you name into one archive: ./pack.sh week.tar.gz "march report.txt" todo.txt.
+It keeps the names in a plain variable, and a name with a space turns into two names that don't exist. Fix it
+so every name stays whole. The script is in the folder job, and Athena tests it with other names.
+"""
+
+[setup]
+cwd = "job"
+script = '''
+chmod +x job/pack.sh
+'''
+
+[[setup.files]]
+path = "job/pack.sh"
+text = '''
+#!/bin/bash
+# Pack the named files into one archive.
+# Usage: ./pack.sh OUT NAME...
+out=$1
+shift
+names="$*"
+tar -czf "$out" $names
+'''
+
+[[setup.files]]
+path = "job/march report.txt"
+text = "Sales were up.\n"
+
+[[setup.files]]
+path = "job/todo.txt"
+text = "Call the bank.\n"
+
+[[checks]]
+type = "script"
+script = '''
+mkdir -p /tmp/w && cd /tmp/w || exit 1
+echo a > 'q1 report.txt'
+echo b > 'two  spaces.txt'
+echo c > '*.txt'
+echo d > 'plain.txt'
+echo e > 'not me.txt'
+bash /lab/job/pack.sh /tmp/out.tar.gz 'q1 report.txt' 'two  spaces.txt' '*.txt' > /dev/null 2>&1 || exit 1
+[ "$(tar -tzf /tmp/out.tar.gz | LC_ALL=C sort)" = "$(printf '%s\n' '*.txt' 'q1 report.txt' 'two  spaces.txt')" ]
+'''
+
+[[feedback]]
+says = "A name with a space still breaks in two. \"$*\" joins every name into one piece of text, and leaving $names unquoted splits it again at every space. Keep the names as a list: \"$@\", or an array."
+when = { type = "script", script = '''
+mkdir -p /tmp/w && cd /tmp/w || exit 1
+echo a > 'q1 report.txt'
+bash /lab/job/pack.sh /tmp/out.tar.gz 'q1 report.txt' > /dev/null 2>&1
+! tar -tzf /tmp/out.tar.gz 2> /dev/null | grep -qx 'q1 report.txt'
+''' }
+
+[[feedback]]
+says = "Names with spaces work, but the file called *.txt brought every .txt file with it. An unquoted word is also read as a wildcard. Quote the list where you use it."
+when = { type = "script", script = '''
+mkdir -p /tmp/w && cd /tmp/w || exit 1
+echo c > '*.txt'
+echo d > 'plain.txt'
+bash /lab/job/pack.sh /tmp/out.tar.gz '*.txt' > /dev/null 2>&1
+tar -tzf /tmp/out.tar.gz 2> /dev/null | grep -qx 'plain.txt'
+''' }
+
+[[feedback]]
+says = "The whole list became one name. \"$*\" with quotes is a single word made of every name. \"$@\" keeps each one separate."
+when = { type = "script", script = '''
+mkdir -p /tmp/w && cd /tmp/w || exit 1
+echo a > a.txt
+echo b > b.txt
+bash /lab/job/pack.sh /tmp/out.tar.gz a.txt b.txt 2>&1 | grep -q 'a.txt b.txt'
+''' }
+
+[hints]
+steps = [
+  "Once a list of names is joined into one piece of text, the shell can't tell where one name ended. Keep it as a list the whole way.",
+  "\"$@\", with the quotes, is every argument as its own word. An array keeps a list too: names=(\"$@\"), then use it as \"${names[@]}\".",
+  "Change the last two lines to: names=(\"$@\") and tar -czf \"$out\" -- \"${names[@]}\"",
+]
+
+[[solutions]]
+why = "An array keeps each name as its own word, and \"${names[@]}\" passes them all on unchanged."
+run = ['''
+cat > pack.sh <<'EOF'
+#!/bin/bash
+out=$1
+shift
+names=("$@")
+tar -czf "$out" -- "${names[@]}"
+EOF
+''']
+
+[[solutions]]
+why = "With nothing to add to the list, \"$@\" on its own does the same."
+run = ['''
+cat > pack.sh <<'EOF'
+#!/bin/bash
+out=$1
+shift
+tar -czf "$out" -- "$@"
+EOF
+''']
+
+[[not_solutions]]
+why = "Quoting the joined text makes every name into one."
+run = ['''
+cat > pack.sh <<'EOF'
+#!/bin/bash
+out=$1
+shift
+names="$*"
+tar -czf "$out" "$names"
+EOF
+''']
+expect_says = "one name"
+
+[[not_solutions]]
+why = "An unquoted $@ is split and expanded like any other unquoted word."
+run = ['''
+cat > pack.sh <<'EOF'
+#!/bin/bash
+out=$1
+shift
+tar -czf "$out" $@
+EOF
+''']
+expect_says = "breaks in two"
+
+[explain]
+what_changed = "The names reach tar exactly as they were given, as separate words, with no splitting and no wildcards."
+bites = "The same goes for a command or its options kept in a variable: opts=\"-v --exclude=*.log\" breaks the same way. Keep them in an array too, like opts=(-v --exclude='*.log'). The -- tells tar that what follows are names, even one that starts with -."
+links = [
+  { title = "BashFAQ: putting a command in a variable", url = "https://mywiki.wooledge.org/BashFAQ/050" },
+  { title = "BashGuide: arrays", url = "https://mywiki.wooledge.org/BashGuide/Arrays" },
+  { title = "Greg's wiki: quotes", url = "https://mywiki.wooledge.org/Quotes" },
+]

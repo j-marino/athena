@@ -134,3 +134,7 @@ expect_says = "still exits 0"
 [explain]
 what_changed = "A missing file now gives no output, a message on stderr, and a non-zero status. So $(...) stays empty, and if or && can see the failure."
 bites = "$? changes after every command, even an echo. Save it straight away with status=$? if you need it after printing something."
+links = [
+  { title = "BashGuide: exit status", url = "https://mywiki.wooledge.org/BashGuide/TestsAndConditionals" },
+  { title = "BashGuide: input and output", url = "https://mywiki.wooledge.org/BashGuide/InputAndOutput" },
+]

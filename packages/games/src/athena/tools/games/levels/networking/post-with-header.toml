@@ -133,3 +133,8 @@ expect_says = "doesn't hold a ticket"
 [explain]
 what_changed = "The helpdesk opened a ticket for B12, and ~/ticket.json holds its answer, including the ticket number."
 bites = "A key on the command line lands in your shell history, and other users can see it in ps while curl runs. Reading it from a file with $(cat ...) only helps the history. curl -H @file keeps it out of ps as well."
+links = [
+  { title = "Everything curl: posting JSON", url = "https://everything.curl.dev/http/post/json.html" },
+  { title = "MDN: the Content-Type header", url = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Type" },
+  { title = "MDN: HTTP status codes", url = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status" },
+]

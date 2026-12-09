@@ -83,6 +83,7 @@
     "-C": "change to this folder first",
     "-T": "read the names from this file",
     "--exclude": "leave out names matching this pattern",
+    "--null": "with -T: names in the list end with a zero byte",
     "-t": "list the contents",
     "-x": "extract the contents",
     "-v": "name each file as it goes",
@@ -104,7 +105,9 @@
     "-printf": "print each result in this format",
     "-size": "by size, like +10M for over 10 MB",
     "-perm": "match by permissions; /077 means any of these bits",
-    "-type": "only this kind of thing: f is a file, d a folder"
+    "-type": "only this kind of thing: f is a file, d a folder",
+    "-xtype": "like -type, but for a link, the kind of thing it points at; l there means it leads nowhere",
+    "-L": "follow symlinks, so -type l is only true for broken ones"
   }},
   "athena ctf": {"flags": {
     "-r": "also scan inside subfolders"
@@ -204,9 +207,12 @@
   "git diff": {"flags": {
     "--name-only": "list only the names of the changed files"
   }},
-  "sort": {"flags": {
+  "sort": {"clusters": true, "flags": {
     "-u": "keep only one of each repeated line",
-    "-n": "compare as numbers"
+    "-n": "compare as numbers",
+    "-r": "largest or last first",
+    "-t": "columns are split at this character",
+    "-k": "sort by this column, like 3,3 for column 3 alone"
   }},
   "set": {"flags": {
     "-e": "stop when a command fails",
@@ -308,7 +314,12 @@
   }},
   "pkill": {"flags": {
     "-x": "match the exact process name",
-    "-HUP": "send the hangup signal, which many servers read as reload"
+    "-HUP": "send the hangup signal, which many servers read as reload",
+    "-KILL": "send SIGKILL, which ends it at once and can't be caught or ignored",
+    "-9": "the same as -KILL"
+  }},
+  "pgrep": {"flags": {
+    "-x": "match the exact process name"
   }},
   "ps": {"clusters": true, "flags": {
     "-e": "show every process",
@@ -337,13 +348,17 @@
     "-noout": "leave out the encoded certificate",
     "-ext": "print only these extensions",
     "-checkhost": "check the certificate fits this host name",
-    "-subject": "print the name it was issued to"
+    "-subject": "print the name it was issued to",
+    "-enddate": "print when it stops being valid, its notAfter date",
+    "-startdate": "print when it starts being valid, its notBefore date",
+    "-checkend": "fail if it runs out within this many seconds"
   }},
   "gpg": {"flags": {
     "--verify": "check a signature against a file"
   }},
   "tr": {"flags": {
-    "-d": "delete these characters"
+    "-d": "delete these characters",
+    "-c": "use every character not in the list"
   }},
   "ssh": {"flags": {
     "-f": "go to the background before running the command",

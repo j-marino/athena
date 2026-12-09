@@ -86,6 +86,23 @@ def control_dir(level: Level, root: Path | None = None) -> Path:
     return run_dir(level, root) / "control"
 
 
+def identity_binds(level: Level, root: Path | None = None) -> list[str]:
+    """One plain user for setup, checks and solutions, as the learner's own shell has.
+
+    Without this they'd see this system's real /etc/passwd, so a setup script could write your
+    username into the lab without meaning to, the way ssh-keygen does in a key's comment.
+    """
+    folder = run_dir(level, root) / "identity"
+    if not (folder / "passwd").is_file():
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        netlab.write_identity(folder)
+    return [
+        arg
+        for name in ("passwd", "group")
+        for arg in ("--ro-bind", str(folder / name), f"/etc/{name}")
+    ]
+
+
 def state_dir(level: Level, root: Path | None = None) -> Path:
     """Where a running lab's servers keep what should survive leaving and coming back."""
     folder = run_dir(level, root) / "state"
@@ -165,6 +182,7 @@ def build(level: Level, root: Path | None = None) -> Path:
             timeout=30,
             secret=secret_dir(level, root),
             secret_writable=True,
+            extra=identity_binds(level, root),
         )
         if done.exit_code != 0:
             raise LabError(f"Setting up this level failed: {done.output[-400:]}")
@@ -236,8 +254,9 @@ def _clear_run(run: Path) -> None:
         folder = run / name
         if folder.is_dir() and any(folder.iterdir()) and not _wipe(folder):
             raise LabError("Some of this level's files couldn't be removed.")
-    # Only Athena writes here, and the lab sees it read-only.
+    # Only Athena writes these, and the lab sees them read-only.
     shutil.rmtree(run / "control", ignore_errors=True)
+    shutil.rmtree(run / "identity", ignore_errors=True)
 
 
 def clear(level: Level, root: Path | None = None) -> None:
@@ -326,6 +345,7 @@ def runner(
         timeout=checks.MAX_CHECK_SECONDS + 2,
         stop=stop,
         secret=secret_dir(level, root),
+        extra=identity_binds(level, root),
     )
     return checks.Runner(static, live, given)
 
@@ -360,6 +380,7 @@ def run_commands(level: Level, commands: list[str], root: Path | None = None) ->
         env=_SETUP_ENV,
         workdir=level.workdir,
         timeout=30,
+        extra=identity_binds(level, root),
     )
 
 

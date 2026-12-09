@@ -1,0 +1,118 @@
+format = 1
+id = "regex/checkpoint-text"
+revision = 1
+title = "Checkpoint: Count failed logins by address"
+order = 90
+chapter = "awk"
+checkpoint = true
+needs = ["grep", "sed", "awk", "sort", "uniq", "shuf"]
+teaches = ["grep", "sed -n s///p", "sort | uniq -c"]
+goal = "report.txt has one line for each address with a failed password in auth.log, as COUNT ADDRESS, with the most failures first."
+brief = """
+Someone has been guessing passwords on this server, and you need a list to block. auth.log is the ssh part
+of the system log. Each failed password has its own line, and the address it came from follows the word from.
+Be careful: lines for an unknown user have two more words before the address, one user name looks like an
+address, and successful logins and disconnects mention addresses too. Leading spaces in report.txt are fine.
+"""
+
+[setup]
+script = '''
+n=0
+line() {
+  n=$((n + 1))
+  printf 'Mar  9 10:%02d:%02d web sshd[%d]: %s\n' $((n / 60)) $((n % 60)) $((2000 + n)) "$1" >> raw.log
+}
+fail() { line "Failed password for $1 from $2 port $((40000 + RANDOM % 20000)) ssh2"; }
+for i in 1 2 3 4 5 6 7 8 9; do fail 'invalid user admin' 203.0.113.5; done
+for i in 1 2 3 4 5 6; do fail sam 198.51.100.7; done
+for i in 1 2; do line "Accepted password for sam from 198.51.100.7 port 5$i$i$i$i ssh2"; done
+for i in 1 2 3; do fail root 192.0.2.44; done
+fail 'invalid user oracle' 192.0.2.44
+fail 'invalid user 10.9.9.9' 203.0.113.9
+fail 'invalid user test' 203.0.113.9
+fail lee 198.51.100.20
+line 'Accepted publickey for lee from 198.51.100.21 port 50022 ssh2'
+line 'Disconnected from authenticating user root 192.0.2.4 port 50000 [preauth]'
+line 'Server listening on 0.0.0.0 port 22.'
+shuf raw.log > auth.log
+rm raw.log
+'''
+
+[[checks]]
+type = "script"
+output = '''
+9 203.0.113.5
+6 198.51.100.7
+4 192.0.2.44
+2 203.0.113.9
+1 198.51.100.20
+'''
+script = '''awk '{ $1 = $1; print }' /lab/report.txt'''
+
+[[feedback]]
+when = { type = "script", script = '''grep -Eqv '^ *[0-9]+ [0-9]+(\.[0-9]+){3}$' /lab/report.txt''' }
+says = "Some lines in report.txt aren't COUNT ADDRESS. On the invalid user lines, the address is two words further along, so a fixed field number like $11 picks up the wrong word. Find the address by the word from before it."
+
+[[feedback]]
+when = { type = "file.contains", path = "report.txt", text = "10.9.9.9" }
+says = "10.9.9.9 is in the report, and it's a user name someone tried, not where they came from. Take the address after the word from, not any address on the line."
+
+[[feedback]]
+when = { type = "any", checks = [{ type = "file.contains", path = "report.txt", text = "192.0.2.4\n" }, { type = "file.contains", path = "report.txt", text = "198.51.100.21" }, { type = "file.contains", path = "report.txt", text = "0.0.0.0" }] }
+says = "The report has an address with no failed password. Successful logins and disconnects mention addresses as well. Keep only the lines that say Failed password."
+
+[[feedback]]
+when = { type = "script", script = '''awk '{ $1 = $1; print }' /lab/report.txt | grep -qx '8 198\.51\.100\.7' ''' }
+says = "198.51.100.7 shows 8, and it failed 6 times. The other 2 were sam logging in. Keep only the lines that say Failed password."
+
+[[feedback]]
+when = { type = "script", script = '''head -n 1 /lab/report.txt | grep -q '198\.51\.100\.20' ''' }
+says = "The counts are right, but the fewest failures come first. sort -rn puts the largest numbers at the top."
+
+[hints]
+steps = [
+  "Three steps in a pipe: keep only the failed password lines, take the address from each one, then count the addresses and sort by count.",
+  "grep 'Failed password' keeps those lines. grep -oE 'from [0-9.]+' takes the word from and the address, and cut -d ' ' -f 2 drops the word. sort | uniq -c counts each address, and sort -rn puts the most first.",
+  "grep 'Failed password' auth.log | grep -oE 'from [0-9.]+' | cut -d ' ' -f 2 | sort | uniq -c | sort -rn > report.txt",
+]
+
+[[solutions]]
+why = "Pick the lines, cut out the address after from, then count."
+run = ["grep 'Failed password' auth.log | grep -oE 'from [0-9.]+' | cut -d ' ' -f 2 | sort | uniq -c | sort -rn > report.txt"]
+
+[[solutions]]
+why = "sed can pick the lines and take the address in one step: -n with p prints only the lines where the replacement worked."
+run = ["sed -n -E 's/.*Failed password for .* from ([0-9.]+) port .*/\\1/p' auth.log | sort | uniq -c | sort -rn > report.txt"]
+
+[[solutions]]
+why = "awk can look for the word from on each line, and print the word after it."
+run = ['''awk '/Failed password/ { for (i = 1; i < NF; i++) if ($i == "from") print $(i + 1) }' auth.log | sort | uniq -c | sort -rn > report.txt''']
+
+[[not_solutions]]
+why = "Any address on the line includes a user name that looks like one."
+run = ["grep 'Failed password' auth.log | grep -oE '[0-9]+(\\.[0-9]+){3}' | sort | uniq -c | sort -rn > report.txt"]
+expect_says = "10.9.9.9 is in the report"
+
+[[not_solutions]]
+why = "The word from is on successful logins and disconnects too."
+run = ["grep -oE 'from [0-9.]+' auth.log | cut -d ' ' -f 2 | sort | uniq -c | sort -rn > report.txt"]
+expect_says = "no failed password"
+
+[[not_solutions]]
+why = "A fixed field number is wrong on the invalid user lines."
+run = ["awk '/Failed password/ { print $11 }' auth.log | sort | uniq -c | sort -rn > report.txt"]
+expect_says = "two words further along"
+
+[[not_solutions]]
+why = "sort -n puts the fewest first."
+run = ["grep 'Failed password' auth.log | grep -oE 'from [0-9.]+' | cut -d ' ' -f 2 | sort | uniq -c | sort -n > report.txt"]
+expect_says = "fewest failures come first"
+
+[explain]
+what_changed = "report.txt lists five addresses with how often each failed, the worst first. auth.log is the same as before."
+bites = "A count of failures isn't proof of an attack. One person with a wrong saved password can fail many times. Tools like fail2ban do this counting for you, and block for a while instead of for ever."
+links = [
+  { title = "grep manual page", url = "https://man7.org/linux/man-pages/man1/grep.1.html" },
+  { title = "uniq manual page", url = "https://man7.org/linux/man-pages/man1/uniq.1.html" },
+  { title = "sed manual page", url = "https://man7.org/linux/man-pages/man1/sed.1.html" },
+]
