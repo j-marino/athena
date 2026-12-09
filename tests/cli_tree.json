@@ -377,7 +377,8 @@
   "--from-snapshot",
   "--json",
   "--save-snapshot",
-  "--stable"
+  "--stable",
+  "--watch"
  ],
  "recon public": [
   "--json",
