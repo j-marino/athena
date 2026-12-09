@@ -123,4 +123,7 @@ expect_says = "a feature that isn't ready"
 
 [explain]
 what_changed = "release has a new commit with the same change and message as the fix. develop didn't change. The two commits have different hashes."
-bites = "Git now has the same change twice under different hashes. A later merge usually copes, but if that code has changed since, you can get a conflict."
+bites = "Git now has the same change twice under different hashes. A later merge usually copes, but if that code has changed since, you can get a conflict. git cherry-pick -x adds a line to the message saying where the commit came from, which helps people later."
+links = [
+  { title = "git cherry-pick", url = "https://git-scm.com/docs/git-cherry-pick" },
+]

@@ -1,6 +1,6 @@
 format = 1
 id = "git/second-folder"
-revision = 1
+revision = 2
 title = "Fix something in a second folder"
 order = 130
 chapter = "branches"
@@ -83,6 +83,26 @@ path = "draft.txt"
 status = "??"
 
 [[checks]]
+type = "file.equals"
+path = "shop/layout.txt"
+text = "three columns"
+
+[[checks]]
+type = "cmd"
+argv = ["git", "-C", "/lab/shop", "show", ":layout.txt"]
+output = "three columns"
+
+[[checks]]
+type = "file.equals"
+path = "shop/style.txt"
+text = "bold"
+
+[[checks]]
+type = "file.equals"
+path = "shop/draft.txt"
+text = "ideas"
+
+[[checks]]
 type = "git.stash_count"
 repo = "shop"
 count = 0
@@ -98,7 +118,7 @@ says = "The fix went onto feature/redesign. It needs to be on main, and the rede
 [[feedback]]
 when = { type = "not", check = { type = "script", script = '[ "$(git -C /lab/shop worktree list --porcelain | grep -c ^worktree)" = 1 ]' } }
 unless = { type = "not", check = { type = "git.branch_top_subject", repo = "shop", branch = "main", subject = "Fix closing time" } }
-says = "The fix is on main. Git still lists the second folder, though, so finish by removing it with git worktree remove."
+says = "The fix is on main. Git still lists the second folder, though, so finish by removing it with git worktree remove. If you deleted the folder by hand, git worktree prune clears git's note of it."
 
 [[feedback]]
 when = { type = "git.path_status", repo = "shop", path = "layout.txt", status = " M" }
@@ -123,7 +143,7 @@ run = [
 ]
 
 [[solutions]]
-why = "The stash can do it too, but only if it's told to keep what was staged, with --index and -u."
+why = "The stash ends in the same state, if it's told to take new files with -u and to put back what was staged with --index. It's riskier: your work leaves the folder for a while, and a conflict on the way back can leave you with less than you started with."
 run = [
   "git stash push -u",
   "git switch main",
@@ -161,5 +181,8 @@ run = [
 expect_says = "plain pop forgets staging"
 
 [explain]
-what_changed = "main has the fix. The shop folder never changed branch, and what was staged is still staged. Both folders shared one set of history."
+what_changed = "main has the fix. The shop folder is as it was: same branch, same files, and what was staged is still staged. With a second folder, it was never touched, and both folders shared one set of history."
 bites = "A branch can only be checked out in one folder at a time. Deleting a second folder by hand leaves git's note of it behind until git worktree prune."
+links = [
+  { title = "git worktree", url = "https://git-scm.com/docs/git-worktree" },
+]

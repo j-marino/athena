@@ -80,3 +80,6 @@ expect_says = "notes.txt went into the commit"
 [explain]
 what_changed = "A new commit holds your price change. notes.txt is still changed on disk, and not staged."
 bites = "git add . and git commit -a stage everything. Read git status first, or a secret or a half-done file can go in."
+links = [
+  { title = "Pro Git: recording changes", url = "https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository" },
+]

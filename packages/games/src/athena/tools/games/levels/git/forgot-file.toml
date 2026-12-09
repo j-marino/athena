@@ -112,3 +112,7 @@ expect_says = "it's not in a commit yet"
 [explain]
 what_changed = "The old commit was replaced by a new one with the same message and both files. Its hash is different."
 bites = "Amending makes a new commit. If you already pushed the old one, others have it, and your histories no longer match."
+links = [
+  { title = "Pro Git: undoing things", url = "https://git-scm.com/book/en/v2/Git-Basics-Undoing-Things" },
+  { title = "git commit, including --amend", url = "https://git-scm.com/docs/git-commit" },
+]

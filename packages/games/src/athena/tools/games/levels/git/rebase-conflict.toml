@@ -4,13 +4,14 @@ revision = 1
 title = "Finish a rebase that stopped at a conflict"
 order = 210
 chapter = "history"
-needs = ["git"]
+needs = ["git", "nano"]
 teaches = ["rebase --continue"]
 goal = "Finish the rebase of feature/saturday onto main. hours.txt should have both 'Mon to Fri 9 to 6' and 'Sat 10 to 2'."
 brief = """
 You ran git rebase main, and it stopped partway through, because main changed the same part of hours.txt
 as your commit. Main's closing time of 6 is right, and so is your new Saturday line. Keep both. When
-you continue, git may open the editor for the message, which is nano here: Ctrl+X closes it. The folder is called shop.
+you continue, git opens the editor for the message, which is nano here. The message is fine, so Ctrl+X
+leaves it as it is. The folder is called shop.
 """
 
 [setup]
@@ -117,7 +118,7 @@ says = "The rebase finished, but hours.txt lost main's closing time. It should s
 steps = [
   "A rebase replays commits one at a time. It's paused on the one that clashes, and waits for you to fix the file and carry on.",
   "git status says what's happening. Edit hours.txt so it reads the way it should, and remove the marker lines. Then stage it, which tells git it's fixed.",
-  "Make hours.txt say 'Mon to Fri 9 to 6' and 'Sat 10 to 2', then git add hours.txt and git rebase --continue",
+  "Make hours.txt say 'Mon to Fri 9 to 6' and 'Sat 10 to 2', then git add hours.txt and git rebase --continue. When nano opens, press Ctrl+X to keep the message.",
 ]
 
 [[solutions]]
@@ -157,3 +158,7 @@ expect_says = "lost main's closing time"
 [explain]
 what_changed = "Both commits are on top of main now, and the second holds the file as you wrote it. The rebase is over."
 bites = "In a rebase, the words ours and theirs swap round: ours is the branch you're moving onto. So read the file, and don't guess with --ours or --theirs."
+links = [
+  { title = "git rebase", url = "https://git-scm.com/docs/git-rebase" },
+  { title = "Pro Git: rebasing", url = "https://git-scm.com/book/en/v2/Git-Branching-Rebasing" },
+]

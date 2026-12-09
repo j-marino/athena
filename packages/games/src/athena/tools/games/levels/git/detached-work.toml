@@ -8,7 +8,7 @@ needs = ["git"]
 teaches = ["detached HEAD", "switch -c"]
 goal = "Your two receipt commits should be on a branch called hotfix/receipt. main stays as it is."
 brief = """
-You checked out the tag v1.0 to look at an old bug, then fixed it there with two commits. git status
+You went to the tag v1.0 with git switch --detach to look at an old bug, then fixed it there with two commits. git status
 says HEAD detached: you're on a commit and not on a branch, so nothing is holding on to your work. If
 you switch away, those commits will have no name. The folder is called shop.
 """
@@ -26,7 +26,7 @@ git tag v1.0
 echo 'loyalty' > points.txt
 git add points.txt
 git commit -qm 'Add loyalty points'
-git checkout -q v1.0
+git switch -q --detach v1.0
 echo 'total and tax' > receipt.txt
 git commit -qam 'Show tax on receipt'
 echo 'Thank you' >> receipt.txt
@@ -110,3 +110,7 @@ expect_says = "your commits aren't on it"
 [explain]
 what_changed = "Your two commits now have a branch name, so they're safe. Nothing about the commits themselves changed."
 bites = "Commits with no name stay in the reflog for a while, and git eventually cleans them up. Don't count on that as a backup."
+links = [
+  { title = "git switch, including --detach", url = "https://git-scm.com/docs/git-switch" },
+  { title = "How to name commits, such as HEAD@{1}", url = "https://git-scm.com/docs/gitrevisions" },
+]
