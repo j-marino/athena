@@ -1,17 +1,33 @@
-"""Reads levels. A level is plain data, so adding one means adding a file."""
+"""Reads levels. A level is plain data, so adding one means adding a file.
+
+Athena's own levels ship with it. Yours go in ~/.config/athena/games/<subject>/, where a new folder
+is a new subject and a level with the same id as one of Athena's replaces it. Nothing in a level
+runs on your system: it's checked here, and only its setup and checks run, in the sandbox.
+"""
 
 import functools
 import re
+import shutil
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from athena.core import settings
 from athena.tools.games import checks
 
 LEVELS_DIR = Path(__file__).resolve().parent / "levels"
 FORMAT = 1
 MAX_TEXT = 4000
+MAX_SCRIPT = 16000
+MAX_FILE_BYTES = 256 * 1024
+MAX_FILES = 200
+MAX_LEVELS_OF_YOURS = 500
+SUBJECT_FILE = "subject.toml"
+BACKENDS = ("workspace", "netlab")
+# Where a level's programs are looked for, which is the sandbox's PATH and not your own.
+LAB_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 _LEVEL_ID = re.compile(r"[a-z0-9-]{1,40}/[a-z0-9-]{1,60}")
+_PROGRAM = re.compile(r"[A-Za-z0-9._+-]{1,60}")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
@@ -39,6 +55,10 @@ class Level:
     not_solutions: tuple[dict, ...]
     what_changed: str
     bites: str
+    backend: str = "workspace"
+    boot: str = ""
+    chapter: str = ""
+    yours: bool = False
 
     @property
     def subject(self) -> str:
@@ -47,6 +67,25 @@ class Level:
     @property
     def name(self) -> str:
         return self.id.split("/", 1)[1]
+
+    @property
+    def workdir(self) -> str:
+        return "/lab" if self.cwd == "." else f"/lab/{self.cwd}"
+
+    @property
+    def wants_answer(self) -> bool:
+        return checks.uses_answer(self.checks)
+
+
+@dataclass(frozen=True)
+class Subject:
+    name: str
+    title: str
+    order: int = 100
+    about: str = ""
+    install: dict = field(default_factory=dict)
+    note: str = ""
+    yours: bool = False
 
 
 def safe_relative(path: object) -> str:
@@ -59,10 +98,10 @@ def safe_relative(path: object) -> str:
     return path
 
 
-def _text(data: dict, key: str, default: str | None = None) -> str:
+def _text(data: dict, key: str, default: str | None = None, limit: int = MAX_TEXT) -> str:
     value = data.get(key, default)
-    if not isinstance(value, str) or len(value) > MAX_TEXT or _CONTROL.search(value):
-        raise LevelError(f"'{key}' must be plain text of up to {MAX_TEXT} characters.")
+    if not isinstance(value, str) or len(value) > limit or _CONTROL.search(value):
+        raise LevelError(f"'{key}' must be plain text of up to {limit} characters.")
     return value
 
 
@@ -73,13 +112,54 @@ def _solutions(items: object, expect: bool) -> tuple[dict, ...]:
         run = item.get("run") if isinstance(item, dict) else None
         if not isinstance(run, list) or not run or not all(isinstance(r, str) for r in run):
             raise LevelError("Each solution needs a 'run' list of commands.")
+        if any(_CONTROL.search(command) for command in run):
+            raise LevelError("A solution's commands can't have control characters.")
         _text(item, "why")
         if expect:
             _text(item, "expect_says", "")
     return tuple(items)
 
 
-def parse(text: str, source: str = "") -> Level:
+def _hints(data: dict) -> tuple[str, ...]:
+    hints = data.get("hints", {}).get("steps", [])
+    if not isinstance(hints, list) or not all(isinstance(hint, str) for hint in hints):
+        raise LevelError("hints.steps must be a list of text.")
+    if any(len(hint) > MAX_TEXT or _CONTROL.search(hint) for hint in hints):
+        raise LevelError(f"A hint must be plain text of up to {MAX_TEXT} characters.")
+    return tuple(hints)
+
+
+def _needs(data: dict) -> tuple[str, ...]:
+    needs = data.get("needs", [])
+    if not isinstance(needs, list) or not all(
+        isinstance(name, str) and _PROGRAM.fullmatch(name) for name in needs
+    ):
+        raise LevelError("'needs' must be a list of program names.")
+    return tuple(needs)
+
+
+def _files(setup: dict) -> tuple[tuple[str, str], ...]:
+    items = setup.get("files", [])
+    if not isinstance(items, list) or len(items) > MAX_FILES:
+        raise LevelError(f"A level can have up to {MAX_FILES} setup files.")
+    return tuple((safe_relative(item.get("path")), _text(item, "text")) for item in items)
+
+
+def _validate_checks(level_checks: tuple, feedback: tuple, backend: str) -> None:
+    for check in level_checks:
+        checks.validate(check)
+    for item in feedback:
+        _text(item, "says")
+        checks.validate(item["when"])
+        if "unless" in item:
+            checks.validate(item["unless"])
+    conditions = [*level_checks, *(item["when"] for item in feedback)]
+    conditions += [item["unless"] for item in feedback if "unless" in item]
+    if backend != "netlab" and any(checks.uses_live(check) for check in conditions):
+        raise LevelError('Network and process checks need backend = "netlab".')
+
+
+def parse(text: str, source: str = "", yours: bool = False) -> Level:
     """Check a level completely before anything in it is used."""
     try:
         data = tomllib.loads(text)
@@ -90,77 +170,191 @@ def parse(text: str, source: str = "") -> Level:
     level_id = data.get("id")
     if not isinstance(level_id, str) or not _LEVEL_ID.fullmatch(level_id):
         raise LevelError(f"{source}: the id must look like git/wrong-branch.")
-    setup = data.get("setup", {})
-    files = tuple(
-        (safe_relative(item.get("path")), _text(item, "text")) for item in setup.get("files", [])
-    )
-    level_checks = tuple(data.get("checks", []))
-    if not level_checks:
-        raise LevelError(f"{source}: a level needs at least one check.")
-    feedback = tuple(data.get("feedback", []))
+    backend = data.get("backend", "workspace")
+    if backend not in BACKENDS:
+        raise LevelError(f"{source}: the backend must be one of {', '.join(BACKENDS)}.")
     try:
-        for check in level_checks:
-            checks.validate(check)
-        for item in feedback:
-            _text(item, "says")
-            checks.validate(item["when"])
-            if "unless" in item:
-                checks.validate(item["unless"])
-    except (checks.CheckError, KeyError, TypeError) as exc:
+        setup = data.get("setup", {})
+        level_checks = tuple(data.get("checks", []))
+        if not level_checks:
+            raise LevelError("A level needs at least one check.")
+        feedback = tuple(data.get("feedback", []))
+        _validate_checks(level_checks, feedback, backend)
+        explain = data.get("explain", {})
+        if "boot" in setup and backend != "netlab":
+            raise LevelError('Only backend = "netlab" can have a boot script.')
+        return Level(
+            id=level_id,
+            title=_text(data, "title"),
+            order=int(data.get("order", 0)),
+            goal=_text(data, "goal"),
+            brief=_text(data, "brief", ""),
+            needs=_needs(data),
+            teaches=tuple(str(item) for item in data.get("teaches", [])),
+            revision=int(data.get("revision", 1)),
+            cwd=safe_relative(setup.get("cwd", ".")),
+            files=_files(setup),
+            script=_text(setup, "script", "", MAX_SCRIPT),
+            checks=level_checks,
+            feedback=feedback,
+            hints=_hints(data),
+            solutions=_solutions(data.get("solutions", []), False),
+            not_solutions=_solutions(data.get("not_solutions", []), True),
+            what_changed=_text(explain, "what_changed", ""),
+            bites=_text(explain, "bites", ""),
+            backend=backend,
+            boot=_text(setup, "boot", "", MAX_SCRIPT),
+            chapter=_text(data, "chapter", ""),
+            yours=yours,
+        )
+    except (checks.CheckError, LevelError, KeyError, TypeError, ValueError, AttributeError) as exc:
         raise LevelError(f"{source}: {exc}") from exc
-    hints = data.get("hints", {}).get("steps", [])
-    if not isinstance(hints, list) or not all(isinstance(hint, str) for hint in hints):
-        raise LevelError(f"{source}: hints.steps must be a list of text.")
-    explain = data.get("explain", {})
-    return Level(
-        id=level_id,
-        title=_text(data, "title"),
-        order=int(data.get("order", 0)),
-        goal=_text(data, "goal"),
-        brief=_text(data, "brief", ""),
-        needs=tuple(str(item) for item in data.get("needs", [])),
-        teaches=tuple(str(item) for item in data.get("teaches", [])),
-        revision=int(data.get("revision", 1)),
-        cwd=safe_relative(setup.get("cwd", ".")),
-        files=files,
-        script=_text(setup, "script", ""),
-        checks=level_checks,
-        feedback=feedback,
-        hints=tuple(hints),
-        solutions=_solutions(data.get("solutions", []), False),
-        not_solutions=_solutions(data.get("not_solutions", []), True),
-        what_changed=_text(explain, "what_changed", ""),
-        bites=_text(explain, "bites", ""),
-    )
 
 
-def load_file(path: Path) -> Level:
+def load_file(path: Path, yours: bool = False) -> Level:
     try:
-        return parse(path.read_text(encoding="utf-8"), path.name)
+        if path.stat().st_size > MAX_FILE_BYTES:
+            raise LevelError(f"{path.name}: it's larger than {MAX_FILE_BYTES // 1024} KB.")
+        return parse(path.read_text(encoding="utf-8"), path.name, yours)
     except (OSError, UnicodeError) as exc:
         raise LevelError(f"{path.name}: {exc}") from exc
 
 
+def user_dir() -> Path:
+    return settings.config_dir() / "games"
+
+
+def _level_files(folder: Path) -> list[Path]:
+    return sorted(path for path in folder.rglob("*.toml") if path.name != SUBJECT_FILE)
+
+
+def _load_subject(path: Path, yours: bool) -> Subject:
+    """A subject's title and install commands. It's only a label, so a bad file never stops play."""
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        data = {}
+
+    def plain(key: str) -> str:
+        value = data.get(key, "")
+        return value[:MAX_TEXT] if isinstance(value, str) and not _CONTROL.search(value) else ""
+
+    install = data.get("install") if isinstance(data.get("install"), dict) else {}
+    order = data.get("order", 100)
+    return Subject(
+        name=path.parent.name,
+        title=plain("title") or path.parent.name.capitalize(),
+        order=order if isinstance(order, int) else 100,
+        about=plain("about"),
+        install={str(k): str(v) for k, v in install.items() if not _CONTROL.search(f"{k}{v}")},
+        note=plain("note"),
+        yours=yours,
+    )
+
+
 @functools.cache
-def _load_all() -> tuple[Level, ...]:
-    found = [load_file(path) for path in sorted(LEVELS_DIR.rglob("*.toml"))]
-    return tuple(sorted(found, key=lambda level: (level.subject, level.order, level.id)))
+def _shipped() -> tuple[Level, ...]:
+    return tuple(load_file(path) for path in _level_files(LEVELS_DIR))
+
+
+@functools.cache
+def _shipped_subjects() -> tuple[Subject, ...]:
+    folders = sorted(path for path in LEVELS_DIR.iterdir() if path.is_dir())
+    return tuple(_load_subject(folder / SUBJECT_FILE, False) for folder in folders)
+
+
+def _load_yours(folder: Path) -> tuple[tuple[Level, ...], tuple[str, ...]]:
+    """Your levels, and what's wrong with any that can't be used. A bad file stops nothing else."""
+    found: list[Level] = []
+    wrong: list[str] = []
+    for path in _level_files(folder)[:MAX_LEVELS_OF_YOURS]:
+        try:
+            level = load_file(path, yours=True)
+            if path.relative_to(folder).parts[0] != level.subject:
+                raise LevelError(
+                    f"{path.name}: its id starts with {level.subject}, "
+                    f"so it belongs in a folder called {level.subject}."
+                )
+            found.append(level)
+        except LevelError as exc:
+            wrong.append(str(exc))
+    return tuple(found), tuple(wrong)
+
+
+_yours_cache: dict[tuple, tuple[tuple[Level, ...], tuple[str, ...]]] = {}
+
+
+def _yours() -> tuple[tuple[Level, ...], tuple[str, ...]]:
+    """Read again only when a file has changed, because a lab asks for levels often."""
+    folder = user_dir()
+    if not folder.is_dir():
+        return (), ()
+    try:
+        stats = [(str(path), path.stat()) for path in _level_files(folder)]
+    except OSError:
+        return (), ()
+    signature = (str(folder), *((name, s.st_mtime_ns, s.st_size) for name, s in stats))
+    if signature not in _yours_cache:
+        _yours_cache.clear()
+        _yours_cache[signature] = _load_yours(folder)
+    return _yours_cache[signature]
+
+
+def problems_with_yours() -> list[str]:
+    """Why any of your level files can't be used."""
+    return list(_yours()[1])
+
+
+def subjects() -> list[Subject]:
+    """Every subject with levels, in the recommended order."""
+    found = {item.name: item for item in _shipped_subjects()}
+    for level in _yours()[0]:
+        if level.subject not in found:
+            found[level.subject] = _load_subject(user_dir() / level.subject / SUBJECT_FILE, True)
+    return sorted(found.values(), key=lambda item: (item.order, item.name))
+
+
+def subject_info(name: str) -> Subject | None:
+    return next((item for item in subjects() if item.name == name), None)
 
 
 def all_levels() -> list[Level]:
-    return list(_load_all())
+    """Every level in the recommended order. One of yours replaces one of Athena's with its id."""
+    merged = {level.id: level for level in _shipped()}
+    merged.update({level.id: level for level in _yours()[0]})
+    order = {item.name: index for index, item in enumerate(subjects())}
+    return sorted(
+        merged.values(),
+        key=lambda level: (order.get(level.subject, 999), level.subject, level.order, level.id),
+    )
+
+
+def in_subject(subject: str) -> list[Level]:
+    return [level for level in all_levels() if level.subject == subject]
 
 
 def get(level_id: str) -> Level | None:
-    return next((level for level in _load_all() if level.id == level_id), None)
+    return next((level for level in all_levels() if level.id == level_id), None)
+
+
+def _index(group: list[Level], level: Level) -> int:
+    return next((index for index, item in enumerate(group) if item.id == level.id), 0)
 
 
 def next_after(level: Level) -> Level | None:
-    subject = [item for item in _load_all() if item.subject == level.subject]
-    at = subject.index(level)
-    return subject[at + 1] if at + 1 < len(subject) else None
+    group = in_subject(level.subject)
+    at = _index(group, level)
+    return group[at + 1] if at + 1 < len(group) else None
 
 
 def position(level: Level) -> tuple[int, int]:
-    subject = [item for item in _load_all() if item.subject == level.subject]
-    return subject.index(level) + 1, len(subject)
+    group = in_subject(level.subject)
+    return _index(group, level) + 1, len(group)
+
+
+def missing_programs(level: Level) -> list[str]:
+    """What a level needs that this system doesn't have. Looked for where the sandbox looks."""
+    needed = list(level.needs)
+    if level.backend == "netlab":
+        needed += ["ip", "unshare", "nsenter"]
+    return sorted({name for name in needed if shutil.which(name, path=LAB_PATH) is None})
