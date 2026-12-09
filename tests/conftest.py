@@ -9,6 +9,7 @@ def isolated_athena_folders(tmp_path_factory, monkeypatch):
     root = tmp_path_factory.mktemp("athena-home")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(root / "config"))
     monkeypatch.setenv("XDG_DATA_HOME", str(root / "data"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(root / "cache"))
     # The terminal assistant's marker and commands go here, never to your real runtime folder.
     runtime = root / "runtime"
     runtime.mkdir(mode=0o700)

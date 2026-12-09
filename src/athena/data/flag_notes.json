@@ -62,6 +62,40 @@
   "git": {"flags": {
     "-C": "run as if started in this folder"
   }},
+  "git commit": {"flags": {
+    "-m": "use this as the commit message",
+    "--amend": "replace the last commit instead of adding one",
+    "--no-edit": "keep the message as it is",
+    "-a": "stage changes to tracked files first"
+  }},
+  "git reset": {"flags": {
+    "--hard": "also throw away uncommitted changes to tracked files",
+    "--soft": "keep your changes staged"
+  }},
+  "git restore": {"flags": {
+    "--staged": "unstage it, leaving your file as it is"
+  }},
+  "git branch": {"flags": {
+    "-f": "move a branch that already exists",
+    "-d": "delete a branch that's fully merged",
+    "-D": "delete a branch even if it isn't merged"
+  }},
+  "git switch": {"flags": {
+    "-c": "create the branch and switch to it"
+  }},
+  "git checkout": {"flags": {
+    "-b": "create the branch and switch to it"
+  }},
+  "git rebase": {"flags": {
+    "-i": "choose what happens to each commit",
+    "--onto": "move commits onto this one",
+    "--continue": "carry on after fixing a conflict"
+  }},
+  "git merge": {"flags": {
+    "--abort": "give up and go back to before the merge",
+    "--continue": "finish the merge after fixing conflicts",
+    "--no-edit": "use the suggested message"
+  }},
   "git log": {"flags": {
     "--all": "include every branch",
     "--oneline": "one short line per commit",

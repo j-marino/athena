@@ -1,0 +1,81 @@
+format = 1
+id = "git/first-commit"
+revision = 1
+title = "Commit only one of two changes"
+order = 10
+needs = ["git"]
+teaches = ["status", "add", "commit"]
+goal = "Commit the change to price.txt, with any message. Your change to notes.txt should stay uncommitted."
+brief = """
+You've edited two files, in the folder called shop. Only the price change is ready. A commit takes
+what's staged, so you choose what goes in.
+"""
+
+[setup]
+cwd = "shop"
+script = """
+cd shop
+git init -q
+git add .
+git commit -qm 'Start the shop'
+echo 'Bread: 3' > price.txt
+echo 'Remember to order flour' > notes.txt
+"""
+
+[[setup.files]]
+path = "shop/price.txt"
+text = "Bread: 2\n"
+
+[[setup.files]]
+path = "shop/notes.txt"
+text = "Nothing yet\n"
+
+[[checks]]
+type = "git.commit_count"
+repo = "shop"
+count = 2
+
+[[checks]]
+type = "git.file_at"
+repo = "shop"
+ref = "HEAD"
+path = "price.txt"
+contains = "Bread: 3"
+
+[[checks]]
+type = "git.path_status"
+repo = "shop"
+path = "notes.txt"
+status = " M"
+
+[[feedback]]
+when = { type = "git.file_at", repo = "shop", ref = "HEAD", path = "notes.txt", contains = "flour" }
+says = "notes.txt went into the commit too. It should stay out. Try: git reset --soft HEAD~1, then git restore --staged notes.txt"
+
+[[feedback]]
+when = { type = "git.path_status", repo = "shop", path = "price.txt", status = "M " }
+says = "price.txt is staged. Now make the commit."
+
+[hints]
+steps = [
+  "A commit only includes what's staged. git status shows what is and isn't.",
+  "git add takes the name of a file, so you can stage just one.",
+  "git add price.txt, then git commit -m 'Raise the price of bread'",
+]
+
+[[solutions]]
+why = "Stage one file, then commit."
+run = ["git add price.txt", "git commit -m 'Raise the price of bread'"]
+
+[[solutions]]
+why = "git commit can also take a path, and commits just that file."
+run = ["git commit -m 'Raise the price of bread' price.txt"]
+
+[[not_solutions]]
+why = "Staging everything takes notes.txt too."
+run = ["git add .", "git commit -m 'Everything'"]
+expect_says = "notes.txt went into the commit"
+
+[explain]
+what_changed = "A new commit holds your price change. notes.txt is still changed on disk, and not staged."
+bites = "git add . and git commit -a stage everything. Read git status first, or a secret or a half-done file can go in."

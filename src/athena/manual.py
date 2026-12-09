@@ -47,6 +47,8 @@ FILES = (
     ("~/.local/share/athena/artifacts/", "files recipes saved, like spectrograms"),
     ("~/.local/share/athena/history/", "what each section's recipes ran"),
     ("~/.local/share/athena/ctf/", "saved progress and write-ups"),
+    ("~/.local/share/athena/games/", "which game levels you've solved"),
+    ("~/.cache/athena/games/run/", "your work on game levels"),
 )
 
 
