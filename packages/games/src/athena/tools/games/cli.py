@@ -13,7 +13,7 @@ from rich.text import Text
 from athena.contract import EXIT_FAILED, EXIT_MISSING_CAPABILITY, EXIT_USAGE, Check
 from athena.core import sandbox, settings
 from athena.core.sanitize import sanitize
-from athena.tools.games import lab, levels, netlab, progress, report, verify
+from athena.tools.games import downloads, lab, levels, netlab, progress, report, verify
 from athena.tools.games.levels import Level, LevelError
 
 EXAMPLES = """\
@@ -209,29 +209,15 @@ def play(
     from athena.tools.games.play import play_levels
 
     level = _next_unsolved(target) if "/" not in target else _find(target)
-    if not sandbox.available():
-        _fail(NO_SANDBOX, EXIT_MISSING_CAPABILITY)
-    missing = levels.missing_programs(level)
-    if missing:
-        _fail(
-            f"This level needs {', '.join(missing)}. 'athena games needs' says how to get it.",
-            EXIT_MISSING_CAPABILITY,
-        )
-    if level.backend == "netlab" and not netlab.available():
-        _fail(_NO_NAMESPACES, EXIT_MISSING_CAPABILITY)
+    why = lab.why_not(level)
+    if why:
+        _fail(why, EXIT_MISSING_CAPABILITY)
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         _fail("A level needs a real terminal to play in.")
     try:
         play_levels(level, keep=keep)
     except (lab.LabError, netlab.NetlabError) as exc:
         _fail(str(exc))
-
-
-_NO_NAMESPACES = (
-    "This level has its own private network, and this system doesn't allow that inside a sandbox. "
-    "Some systems restrict user namespaces. On Ubuntu, see its notes on AppArmor and "
-    "unprivileged_userns."
-)
 
 
 def _next_unsolved(subject: str) -> Level:
@@ -275,14 +261,16 @@ def _need_sandbox(as_json: bool, command: str) -> None:
 def check(level_id: IdArgument, as_json: JsonOption = False) -> None:
     """Check a level you've started, from outside it."""
     level = _find(level_id, as_json, "check")
+    if level.backend == "read":
+        _finish(as_json, "check", "A reading level is answered inside it, with athena games play.")
     _need_sandbox(as_json, "check")
     if not lab.exists(level):
         _finish(as_json, "check", "You haven't started this level yet.")
-    if level.backend == "netlab":
+    if level.is_live:
         _finish(
             as_json,
             "check",
-            "This level's network only exists while you're in it. Use 'game check' inside it.",
+            "What this level checks only exists while you're in it. Use 'game check' inside it.",
         )
     failing = lab.failing(level)
     solved = not failing
@@ -430,7 +418,7 @@ def needs(
     if not sandbox.available():
         console.print(Text(NO_SANDBOX, style="yellow"))
     elif not netlab.available():
-        console.print(Text(_NO_NAMESPACES, style="yellow"))
+        console.print(Text(lab.NO_NAMESPACES, style="yellow"))
     for item in chosen:
         missing = sorted(
             {
@@ -439,6 +427,13 @@ def needs(
                 for name in levels.missing_programs(level)
             }
         )
+        wanted = _download_for(item.name)
+        if wanted and not missing and not downloads.present(wanted):
+            size = downloads.total_size(wanted) / 1e6
+            console.print(
+                Text(f"{item.name}: needs a download of {size:.0f} MB: athena games get {wanted}")
+            )
+            continue
         if not missing:
             console.print(Text(f"{item.name}: you have everything it needs."))
             continue
@@ -467,6 +462,64 @@ def detail(
         _fail(f"Choose one of: {', '.join(DETAILS)}.", EXIT_USAGE)
     settings.set_value(DETAIL_SETTING, choice)
     console.print(Text(f"Levels are now set to: {choice}"))
+
+
+def _download_for(subject: str) -> str:
+    """Which download a subject's levels need, if any."""
+    group = levels.in_subject(subject)
+    return next(
+        (
+            downloads.FOR_BACKEND[lvl.backend]
+            for lvl in group
+            if lvl.backend in downloads.FOR_BACKEND
+        ),
+        "",
+    )
+
+
+@app.command()
+def get(
+    subject: Annotated[str, typer.Argument(help="What to get: docker or kubernetes.")],
+    yes: Annotated[bool, typer.Option("--yes", help="Don't ask first.")] = False,
+    remove: Annotated[bool, typer.Option("--remove", help="Delete it again.")] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Download what a subject needs, after showing the size and asking. Checked by SHA-256."""
+    if subject not in downloads.SUBJECTS:
+        names = ", ".join(sorted(downloads.SUBJECTS))
+        _finish(as_json, "get", f"There's nothing to get for {sanitize(subject)}. Try: {names}.", 2)
+    if remove:
+        downloads.remove(subject)
+        if as_json:
+            report.show(report.build("get"))
+        else:
+            console.print(Text(f"Deleted what was downloaded for {subject}."))
+        return
+    if downloads.present(subject):
+        if as_json:
+            report.show(report.build("get"))
+        else:
+            console.print(Text(f"You already have what {subject} needs."))
+        return
+    if not yes:
+        if as_json or not _can_ask():
+            _finish(as_json, "get", "This asks first. Add --yes to go ahead.", EXIT_USAGE)
+        console.print(Text(downloads.describe(subject)), soft_wrap=True)
+        if not typer.confirm("Download it?"):
+            console.print("Nothing was downloaded.")
+            return
+    try:
+        downloads.get(subject, None if as_json else _progress)
+    except downloads.DownloadError as exc:
+        _finish(as_json, "get", str(exc))
+    if as_json:
+        report.show(report.build("get"))
+    else:
+        console.print(Text(f"Done. Try: athena games play {subject}"))
+
+
+def _progress(text: str) -> None:
+    console.print(Text(text), soft_wrap=True)
 
 
 def _level_files(path: Path) -> list[Path]:

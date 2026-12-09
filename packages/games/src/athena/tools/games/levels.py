@@ -63,6 +63,7 @@ class Level:
     bites: str
     backend: str = "workspace"
     boot: str = ""
+    seed: str = ""
     chapter: str = ""
     yours: bool = False
     links: tuple[tuple[str, str], ...] = ()
@@ -227,8 +228,8 @@ def parse(text: str, source: str = "", yours: bool = False) -> Level:
         feedback = tuple(data.get("feedback", []))
         _validate_checks(level_checks, feedback, backend)
         explain = data.get("explain", {})
-        if "boot" in setup and backend not in LIVE_BACKENDS:
-            raise LevelError(f"Only these backends can have a boot script: {LIVE_BACKENDS}.")
+        if ("boot" in setup or "seed" in setup) and backend not in LIVE_BACKENDS:
+            raise LevelError(f"Only these backends can have live scripts: {LIVE_BACKENDS}.")
         if backend == "read":
             _validate_read_level(level_checks, setup)
         return Level(
@@ -252,6 +253,7 @@ def parse(text: str, source: str = "", yours: bool = False) -> Level:
             bites=_text(explain, "bites", ""),
             backend=backend,
             boot=_text(setup, "boot", "", MAX_SCRIPT),
+            seed=_text(setup, "seed", "", MAX_SCRIPT),
             chapter=_text(data, "chapter", ""),
             yours=yours,
             links=_links(explain),
@@ -432,4 +434,8 @@ def missing_programs(level: Level) -> list[str]:
     needed = [*level.needs, "bash", "setsid"]
     if level.backend == "netlab":
         needed += ["ip", "unshare", "nsenter"]
+    if level.backend == "container":
+        needed += ["podman", "newuidmap", "newgidmap", "systemd-run", "systemctl"]
+    if level.backend == "cluster":
+        needed += ["openssl"]
     return sorted({name for name in needed if shutil.which(name, path=LAB_PATH) is None})

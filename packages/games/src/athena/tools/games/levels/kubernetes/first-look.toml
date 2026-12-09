@@ -1,0 +1,48 @@
+format = 1
+id = "kubernetes/first-look"
+revision = 1
+title = "List what's running and describe a pod"
+order = 10
+chapter = "looking"
+backend = "cluster"
+needs = ["openssl"]
+teaches = ["kubectl get", "kubectl describe"]
+goal = "Find which node the pod called web is on, and say it with game answer."
+brief = """
+kubectl is how you talk to a Kubernetes cluster. A pod is the smallest thing it runs. A node is a
+machine that pods run on. In this cluster the machines are pretend, and nothing truly runs, but what
+kubectl shows you comes from the real API.
+"""
+
+[setup]
+seed = """
+kubectl run web --image=nginx:1.27 >/dev/null
+kubectl wait --for=condition=Ready pod/web --timeout=30s >/dev/null
+kubectl get pod web -o jsonpath='{.spec.nodeName}' > "$ATHENA_STATE/answer"
+"""
+
+[[checks]]
+type = "live.script"
+answer = true
+script = '''[ "$1" = "$(kubectl get pod web -o jsonpath='{.spec.nodeName}')" ]'''
+
+wrong_answer = "That isn't the node. kubectl get pod web -o wide has a NODE column."
+
+[hints]
+steps = [
+  "kubectl get lists things. kubectl describe tells you about one thing.",
+  "kubectl get pod web -o wide adds more columns.",
+  "kubectl get pod web -o wide, then game answer with the name in the NODE column.",
+]
+
+[[solutions]]
+why = "Ask for the extra columns."
+run = ["game answer \"$(kubectl get pod web -o jsonpath='{.spec.nodeName}')\""]
+
+[[not_solutions]]
+why = "A guess at a name that doesn't exist."
+run = ["game answer worker-9"]
+
+[explain]
+what_changed = "Nothing changed. Looking is safe, and it's what you do first."
+bites = "kubectl acts on the cluster in your current context. At work, check kubectl config current-context before changing anything."
