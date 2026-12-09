@@ -1,0 +1,511 @@
+format = 1
+id = "rust/kv-server"
+revision = 1
+title = "A small key-value server with a real protocol"
+chapter = "ch21"
+order = 20
+book = "https://doc.rust-lang.org/book/ch21-02-multithreaded.html"
+teaches = ["line protocols", "BufReader", "Arc<Mutex<_>>", "atomic updates", "putting it together"]
+goal = "Finish serve: handle SET, GET, DEL and INCR over TCP, with shared data, for many clients at once."
+brief = """
+This brings the last chapters together. It's a simplified Redis: clients connect over TCP, and send one
+command per line. Each gets one line back.
+
+  SET key some value   → OK          (a value can contain spaces)
+  GET key              → the value, or NIL if there isn't one
+  DEL key              → 1 if it was there, or 0
+  INCR key             → the new value as a number (a missing key counts as 0)
+  anything else        → ERR followed by a message
+
+INCR on a value that isn't a number gives a line starting with ERR, and doesn't change it.
+
+All clients share the data, so a value set by one is seen by another. INCR has to be correct when many
+clients do it at once: 8 clients adding 500 each must give exactly 4000. Read a line at a time with
+BufReader, since TCP doesn't keep messages separate. The parsing is yours to design.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::net::TcpListener;
+
+/// Serves the protocol, forever, to any number of clients.
+pub fn serve(listener: TcpListener) {
+    let _ = listener;
+    todo!("accept connections, give each one a thread, and share the data between them")
+}
+'''
+
+[[hidden]]
+path = "tests/athena_kv.rs"
+text = '''
+use level::serve;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::thread;
+use std::time::Duration;
+
+fn start() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || serve(listener));
+    address
+}
+
+struct Client {
+    reader: BufReader<TcpStream>,
+    writer: TcpStream,
+}
+
+impl Client {
+    fn connect(address: SocketAddr) -> Client {
+        let stream = TcpStream::connect(address).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        Client { reader: BufReader::new(stream.try_clone().unwrap()), writer: stream }
+    }
+
+    fn ask(&mut self, command: &str) -> String {
+        self.writer.write_all(format!("{command}\n").as_bytes()).unwrap();
+        let mut line = String::new();
+        self.reader.read_line(&mut line).expect("the server should answer each line");
+        line.trim_end().to_string()
+    }
+}
+
+#[test]
+fn set_then_get() {
+    let mut client = Client::connect(start());
+    assert_eq!(client.ask("SET name ada"), "OK");
+    assert_eq!(client.ask("GET name"), "ada");
+}
+
+#[test]
+fn a_value_can_contain_spaces() {
+    let mut client = Client::connect(start());
+    client.ask("SET greeting hello there world");
+    assert_eq!(client.ask("GET greeting"), "hello there world");
+}
+
+#[test]
+fn a_missing_key_is_nil() {
+    assert_eq!(Client::connect(start()).ask("GET nothing"), "NIL");
+}
+
+#[test]
+fn delete_says_whether_it_was_there() {
+    let mut client = Client::connect(start());
+    client.ask("SET a 1");
+    assert_eq!(client.ask("DEL a"), "1");
+    assert_eq!(client.ask("DEL a"), "0");
+    assert_eq!(client.ask("GET a"), "NIL");
+}
+
+#[test]
+fn incr_counts_up_from_nothing() {
+    let mut client = Client::connect(start());
+    assert_eq!(client.ask("INCR hits"), "1");
+    assert_eq!(client.ask("INCR hits"), "2");
+    assert_eq!(client.ask("GET hits"), "2");
+}
+
+#[test]
+fn incr_on_something_else_is_an_error_and_changes_nothing() {
+    let mut client = Client::connect(start());
+    client.ask("SET name ada");
+    assert!(client.ask("INCR name").starts_with("ERR"), "ada isn't a number");
+    assert_eq!(client.ask("GET name"), "ada");
+}
+
+#[test]
+fn bad_commands_get_an_error_and_the_connection_stays_open() {
+    let mut client = Client::connect(start());
+    for bad in ["NONSENSE", "GET", "SET onlykey", "DEL", ""] {
+        assert!(client.ask(bad).starts_with("ERR"), "{bad:?} should get an error");
+    }
+    assert_eq!(client.ask("SET still works"), "OK");
+}
+
+#[test]
+fn clients_share_the_data() {
+    let address = start();
+    let mut first = Client::connect(address);
+    let mut second = Client::connect(address);
+    first.ask("SET shared yes");
+    assert_eq!(second.ask("GET shared"), "yes");
+}
+
+#[test]
+fn two_servers_do_not_share_data() {
+    let mut first = Client::connect(start());
+    let mut second = Client::connect(start());
+    first.ask("SET where first");
+    assert_eq!(second.ask("GET where"), "NIL", "each server should have its own data");
+}
+
+#[test]
+fn a_silent_client_does_not_hold_up_the_others() {
+    let address = start();
+    let _silent = Client::connect(address);
+    // Long enough for the server to have started on the silent client.
+    thread::sleep(Duration::from_millis(200));
+    let mut client = Client::connect(address);
+    assert_eq!(client.ask("SET a b"), "OK");
+}
+
+#[test]
+fn increments_from_many_clients_are_never_lost() {
+    let address = start();
+    let workers: Vec<_> = (0..8)
+        .map(|_| {
+            thread::spawn(move || {
+                let mut client = Client::connect(address);
+                for _ in 0..500 {
+                    client.ask("INCR total");
+                }
+            })
+        })
+        .collect();
+    for worker in workers {
+        worker.join().unwrap();
+    }
+    assert_eq!(
+        Client::connect(address).ask("GET total"),
+        "4000",
+        "some increments were lost: the read and the write must happen under one lock"
+    );
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "increments_from_many_clients_are_never_lost"
+says = "Two clients read the same value, and both write back value + 1. Take the lock once, and hold it across the read and the write."
+
+[[feedback]]
+test = "clients_share_the_data"
+says = "Each client seems to have its own copy. Make the map once, wrap it in Arc<Mutex<...>>, and give each connection a clone of the Arc."
+
+[hints]
+steps = [
+  "Build in layers. First, a pure function: execute(data: &mut HashMap<String, String>, line: &str) -> String, with no network at all. Then wrap it in a server. That makes the logic testable by itself.",
+  "split_once(' ') gives you the command and the rest. For SET, split the rest once more, so the value keeps its spaces. For each connection: BufReader::new(stream.try_clone()?), then loop over lines(). Share the data with Arc<Mutex<HashMap<String, String>>>.",
+  "let data = Arc::new(Mutex::new(HashMap::new())); for stream in listener.incoming().flatten() { let data = Arc::clone(&data); thread::spawn(move || handle(stream, data)); } In handle: for line in reader.lines() { let reply = execute(&mut data.lock().unwrap(), &line?); writeln!(writer, \"{reply}\")?; }",
+]
+
+[[solutions]]
+why = "A pure function for the commands, and a thin layer for the network. The lock is held for exactly one command, so INCR is atomic."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+type Data = HashMap<String, String>;
+
+/// Runs one command, and returns the line to send back. There's no network in here.
+fn execute(data: &mut Data, line: &str) -> String {
+    let (command, rest) = line.split_once(' ').unwrap_or((line, ""));
+    match (command, rest) {
+        ("SET", rest) => match rest.split_once(' ') {
+            Some((key, value)) if !key.is_empty() => {
+                data.insert(key.to_string(), value.to_string());
+                String::from("OK")
+            }
+            _ => String::from("ERR SET needs a key and a value"),
+        },
+        ("GET", key) if !key.is_empty() => {
+            data.get(key).cloned().unwrap_or_else(|| String::from("NIL"))
+        }
+        ("DEL", key) if !key.is_empty() => {
+            if data.remove(key).is_some() { "1" } else { "0" }.to_string()
+        }
+        ("INCR", key) if !key.is_empty() => {
+            let now: i64 = match data.get(key) {
+                None => 0,
+                Some(value) => match value.parse() {
+                    Ok(number) => number,
+                    Err(_) => return String::from("ERR that value isn't a number"),
+                },
+            };
+            let next = (now + 1).to_string();
+            data.insert(key.to_string(), next.clone());
+            next
+        }
+        _ => format!("ERR I don't understand: {line}"),
+    }
+}
+
+fn handle(stream: TcpStream, data: Arc<Mutex<Data>>) -> io::Result<()> {
+    let mut writer = stream.try_clone()?;
+    for line in BufReader::new(stream).lines() {
+        // The lock lasts for this one statement, and is released before the network write.
+        let reply = execute(&mut data.lock().unwrap(), &line?);
+        writeln!(writer, "{reply}")?;
+    }
+    Ok(())
+}
+
+/// Serves the protocol, forever, to any number of clients.
+pub fn serve(listener: TcpListener) {
+    let data = Arc::new(Mutex::new(Data::new()));
+    for stream in listener.incoming().flatten() {
+        let data = Arc::clone(&data);
+        thread::spawn(move || {
+            let _ = handle(stream, data);
+        });
+    }
+}
+'''
+
+[[solutions]]
+why = "An enum for commands, so that parsing is separate from running. It's longer, and adding a command then gives you a compile error until it's handled."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+enum Command<'a> {
+    Set(&'a str, &'a str),
+    Get(&'a str),
+    Del(&'a str),
+    Incr(&'a str),
+}
+
+fn parse(line: &str) -> Result<Command<'_>, String> {
+    let mut parts = line.splitn(2, ' ');
+    let name = parts.next().unwrap_or("");
+    let rest = parts.next().unwrap_or("");
+    match name {
+        "SET" => match rest.split_once(' ') {
+            Some((key, value)) => Ok(Command::Set(key, value)),
+            None => Err("ERR usage: SET key value".to_string()),
+        },
+        "GET" | "DEL" | "INCR" if rest.is_empty() => Err(format!("ERR usage: {name} key")),
+        "GET" => Ok(Command::Get(rest)),
+        "DEL" => Ok(Command::Del(rest)),
+        "INCR" => Ok(Command::Incr(rest)),
+        _ => Err("ERR unknown command".to_string()),
+    }
+}
+
+#[derive(Clone, Default)]
+struct Store(Arc<Mutex<BTreeMap<String, String>>>);
+
+impl Store {
+    fn run(&self, command: Command<'_>) -> String {
+        let mut data = self.0.lock().unwrap();
+        match command {
+            Command::Set(key, value) => {
+                data.insert(key.to_owned(), value.to_owned());
+                "OK".to_owned()
+            }
+            Command::Get(key) => data.get(key).map_or("NIL".to_owned(), Clone::clone),
+            Command::Del(key) => u8::from(data.remove(key).is_some()).to_string(),
+            Command::Incr(key) => {
+                let entry = data.entry(key.to_owned()).or_insert_with(|| "0".to_owned());
+                match entry.parse::<i64>() {
+                    Ok(number) => {
+                        *entry = (number + 1).to_string();
+                        entry.clone()
+                    }
+                    Err(_) => "ERR not a number".to_owned(),
+                }
+            }
+        }
+    }
+}
+
+fn client(stream: TcpStream, store: Store) {
+    let Ok(mut out) = stream.try_clone() else {
+        return;
+    };
+    for line in BufReader::new(stream).lines().map_while(Result::ok) {
+        let reply = match parse(&line) {
+            Ok(command) => store.run(command),
+            Err(message) => message,
+        };
+        if writeln!(out, "{reply}").is_err() {
+            return;
+        }
+    }
+}
+
+/// Serves the protocol, forever, to any number of clients.
+pub fn serve(listener: TcpListener) {
+    let store = Store::default();
+    for stream in listener.incoming().flatten() {
+        let store = store.clone();
+        thread::spawn(move || client(stream, store));
+    }
+}
+'''
+
+[[not_solutions]]
+why = "Taking the lock twice for one INCR lets another client slip in between, so counts get lost. It's memory safe, and it's still wrong. No compiler can catch this."
+expect_says = "some increments were lost"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+type Shared = Arc<Mutex<HashMap<String, String>>>;
+
+fn execute(data: &Shared, line: &str) -> String {
+    let (command, rest) = line.split_once(' ').unwrap_or((line, ""));
+    match command {
+        "SET" => match rest.split_once(' ') {
+            Some((key, value)) => {
+                data.lock().unwrap().insert(key.to_string(), value.to_string());
+                "OK".to_string()
+            }
+            None => "ERR usage".to_string(),
+        },
+        "GET" if !rest.is_empty() => {
+            data.lock().unwrap().get(rest).cloned().unwrap_or("NIL".to_string())
+        }
+        "DEL" if !rest.is_empty() => {
+            if data.lock().unwrap().remove(rest).is_some() { "1" } else { "0" }.to_string()
+        }
+        "INCR" if !rest.is_empty() => {
+            let current = data.lock().unwrap().get(rest).cloned().unwrap_or("0".to_string());
+            let Ok(number) = current.parse::<i64>() else {
+                return "ERR not a number".to_string();
+            };
+            thread::yield_now();
+            let next = (number + 1).to_string();
+            data.lock().unwrap().insert(rest.to_string(), next.clone());
+            next
+        }
+        _ => "ERR unknown".to_string(),
+    }
+}
+
+fn handle(stream: TcpStream, data: Shared) -> io::Result<()> {
+    let mut writer = stream.try_clone()?;
+    for line in BufReader::new(stream).lines() {
+        let reply = execute(&data, &line?);
+        writeln!(writer, "{reply}")?;
+    }
+    Ok(())
+}
+
+/// Serves the protocol, forever, to any number of clients.
+pub fn serve(listener: TcpListener) {
+    let data = Shared::default();
+    for stream in listener.incoming().flatten() {
+        let data = Arc::clone(&data);
+        thread::spawn(move || {
+            let _ = handle(stream, data);
+        });
+    }
+}
+'''
+
+[[not_solutions]]
+why = "Holding one lock for each whole connection means a quiet client stops every other client."
+expect_says = "a silent client does not hold up the others"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::HashMap;
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+type Data = HashMap<String, String>;
+
+fn execute(data: &mut Data, line: &str) -> String {
+    let (command, rest) = line.split_once(' ').unwrap_or((line, ""));
+    match command {
+        "SET" => match rest.split_once(' ') {
+            Some((key, value)) => {
+                data.insert(key.to_string(), value.to_string());
+                "OK".to_string()
+            }
+            None => "ERR usage".to_string(),
+        },
+        "GET" if !rest.is_empty() => data.get(rest).cloned().unwrap_or("NIL".to_string()),
+        "DEL" if !rest.is_empty() => {
+            if data.remove(rest).is_some() { "1" } else { "0" }.to_string()
+        }
+        "INCR" if !rest.is_empty() => {
+            let current = data.get(rest).cloned().unwrap_or("0".to_string());
+            let Ok(number) = current.parse::<i64>() else {
+                return "ERR not a number".to_string();
+            };
+            let next = (number + 1).to_string();
+            data.insert(rest.to_string(), next.clone());
+            next
+        }
+        _ => "ERR unknown".to_string(),
+    }
+}
+
+fn handle(stream: TcpStream, data: Arc<Mutex<Data>>) -> io::Result<()> {
+    let mut writer = stream.try_clone()?;
+    let mut data = data.lock().unwrap();
+    for line in BufReader::new(stream).lines() {
+        let reply = execute(&mut data, &line?);
+        writeln!(writer, "{reply}")?;
+    }
+    Ok(())
+}
+
+/// Serves the protocol, forever, to any number of clients.
+pub fn serve(listener: TcpListener) {
+    let data = Arc::new(Mutex::new(Data::new()));
+    for stream in listener.incoming().flatten() {
+        let data = Arc::clone(&data);
+        thread::spawn(move || {
+            let _ = handle(stream, data);
+        });
+    }
+}
+'''
+
+[explain]
+what_changed = "You've built a real server: a protocol, a parser, shared state and many clients at once. Keeping the commands in a function with no network in it made the logic simple to think about. The lock covers exactly one whole command, which is what makes INCR correct."
+bites = "The second wrong answer is a classic: a lock held across something that waits, such as a network read. Keep critical sections short, and never wait for the outside world with a lock held. In a real server, this is one of the most common causes of hangs under load."
+real_world = "Redis has this kind of protocol, and you could talk to this server with nc. A newline-separated text protocol is easy to debug by hand, which is why SMTP and HTTP/1 also work this way. Real Redis handles its commands on a single thread, so that it has no locks at all."
+simplified = "Everything's in memory, and is lost on restart. There's no persistence, no authentication, no limit on line length or key count, and no timeouts. Anyone who connects can use all its memory, so don't expose anything like this to a network."
+links = ["https://doc.rust-lang.org/std/io/struct.BufReader.html", "https://doc.rust-lang.org/std/sync/struct.Mutex.html", "https://redis.io/docs/latest/develop/reference/protocol-spec/"]
+
+[[visuals]]
+title = "Two clients, one INCR each"
+kind = "threads"
+lanes = ["client A's thread", "client B's thread", "total"]
+[[visuals.steps]]
+at = "1"
+cells = ["INCR: lock ██", "INCR: wants lock ░░", "5, held by A"]
+note = "Each client has its own thread, sharing one map through an Arc<Mutex<...>>. A's thread gets the lock first, and B waits."
+[[visuals.steps]]
+at = "2"
+cells = ["read 5, write 6", "wants lock ░░", "6, held by A"]
+note = "A does its whole command under the lock: read, add and write. Nobody can see anything in between."
+[[visuals.steps]]
+at = "3"
+cells = ["unlock, sends '6'", "lock ██", "6, held by B"]
+note = "A releases the lock before it talks to the network. So a slow client can't hold up anyone else."
+[[visuals.steps]]
+at = "4"
+cells = ["", "read 6, write 7", "7, held by B"]
+note = "B goes next, and sees 6. Neither update was lost."
+[[visuals.steps]]
+at = "5"
+cells = ["waits for next line", "unlock, sends '7'", "7, free"]
+note = "Waiting for the next line holds no lock. That's the rule: keep the lock only while touching the data."

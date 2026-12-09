@@ -253,7 +253,7 @@ def build_folders(place: Place | None = None) -> list[Path]:
 
 
 def clean_builds(place: Place | None = None) -> tuple[int, list[str]]:
-    """Delete every build folder. Your own code stays. Returns how many, and any that wouldn't go."""
+    """Delete every build folder, but not your code. Returns how many, and any that wouldn't go."""
     removed, stuck = 0, []
     for folder in build_folders(place):
         try:

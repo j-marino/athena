@@ -71,13 +71,20 @@ fn balance(account: &Account) -> i64 {
 /// Runs some work on another thread. If it doesn't finish in time, the threads are stuck.
 fn watched(work: impl FnOnce() + Send + 'static) {
     let (done, finished) = mpsc::channel();
-    thread::spawn(move || {
+    let handle = thread::spawn(move || {
         work();
         let _ = done.send(());
     });
-    finished
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the threads got stuck waiting for each other: a deadlock");
+    match finished.recv_timeout(Duration::from_secs(10)) {
+        Ok(()) => {}
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!("the threads got stuck waiting for each other: a deadlock")
+        }
+        // The work itself failed, and its message has already been printed.
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            std::panic::resume_unwind(handle.join().unwrap_err())
+        }
+    }
 }
 
 #[test]

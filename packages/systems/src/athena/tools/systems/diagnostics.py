@@ -118,7 +118,7 @@ def _diagnostic(message: dict) -> Diagnostic | None:
 
 
 def parse_cargo_json(output: str) -> Compiled:
-    """Lines cargo prints with --message-format=json. Others are its own errors, kept as they are."""
+    """Lines from --message-format=json. Others are cargo's own errors, and are kept as they are."""
     found = Compiled()
     seen: set[tuple] = set()
     for line in output.splitlines():
@@ -159,9 +159,11 @@ def parse_libtest(output: str) -> TestRun:
     for index, header in enumerate(headers):
         end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
         body = text[header.end() : end].split("\nfailures:\n", 1)[0]
-        panic = _PANIC.search(body)
-        message = panic.group(2).strip() if panic else body.strip()
-        where = panic.group(1) if panic else ""
+        # A test can panic on another thread first, so every message counts, not only the first.
+        panics = _PANIC.findall(body)
+        said = dict.fromkeys(text.strip() for _, text in panics)
+        message = "\n".join(said) if said else body.strip()
+        where = panics[-1][0] if panics else ""
         failures[header.group(1)] = TestFailure(header.group(1), message[:1500], where)
     # An overflow also ends with SIGABRT, and the overflow is what's worth saying.
     crash = ""

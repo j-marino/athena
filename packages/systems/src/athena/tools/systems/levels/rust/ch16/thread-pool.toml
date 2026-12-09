@@ -64,13 +64,20 @@ use std::time::Duration;
 /// Fails rather than hangs, if something never finishes.
 fn watched(work: impl FnOnce() + Send + 'static) {
     let (done, finished) = mpsc::channel();
-    thread::spawn(move || {
+    let handle = thread::spawn(move || {
         work();
         let _ = done.send(());
     });
-    finished
-        .recv_timeout(Duration::from_secs(20))
-        .expect("this got stuck: is something still waiting for a job, or for a thread to end?");
+    match finished.recv_timeout(Duration::from_secs(10)) {
+        Ok(()) => {}
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!("this got stuck: is something still waiting for a job, or for a thread to end?")
+        }
+        // The work itself failed, and its message has already been printed.
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            std::panic::resume_unwind(handle.join().unwrap_err())
+        }
+    }
 }
 
 #[test]

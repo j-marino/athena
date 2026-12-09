@@ -1,4 +1,4 @@
-"""Sitting at a level in the terminal: what's shown, stepping through pictures, and a sandboxed shell.
+"""Sitting at a level in the terminal: what's shown, stepping through pictures, and a shell.
 
 The menu here is keys only. It never runs anything a level says except in the sandbox. The shell is
 for people who'd rather edit and run cargo inside the sandbox than in their own editor.

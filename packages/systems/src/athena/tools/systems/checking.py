@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from athena.core import sandbox
-from athena.tools.systems import diagnostics, toolchain, workspace
+from athena.tools.systems import diagnostics, levels, toolchain, workspace
 from athena.tools.systems.diagnostics import Compiled, TestRun
 from athena.tools.systems.levels import FileText, Level, Step, Subject, parse_files
 from athena.tools.systems.visuals import Visual, parse_trace
@@ -69,6 +69,13 @@ class Result:
         if self.solved:
             lines += ["", "Solved. Press e, or run 'athena systems explain', for what it taught."]
         return "\n".join(lines).rstrip()
+
+
+def can_build() -> bool:
+    """Whether there's a sandbox and a compiler for each language."""
+    return sandbox.available() and all(
+        toolchain.find(subject).found for subject in levels.subjects()
+    )
 
 
 def why_not(level: Level, subject: Subject) -> str:
@@ -347,7 +354,7 @@ def trace_steps(
             [
                 "bash",
                 "-euc",
-                f'rm -rf /lab/trace; mkdir -p /lab/trace; cp -r "$1"/. /lab/trace/; cd /lab/trace; '
+                'rm -rf /lab/trace; mkdir -p /lab/trace; cp -r "$1"/. /lab/trace/; cd /lab/trace; '
                 'exec "${@:2}"',
                 "athena-trace",
                 layer,
