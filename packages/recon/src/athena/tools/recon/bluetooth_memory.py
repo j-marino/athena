@@ -3,7 +3,7 @@
 Off by default. `athena recon radio remember on` turns it on (a setting, `recon.bluetooth.remember`)
 and `off` turns it off again. The owner asked for "Bluetooth devices that have been nearby for
 more than one scan", which needs a list kept between searches, so decision 58's "never kept"
-has this one opt-in exception (decision 64 in docs/recon-plan.md).
+has this one opt-in exception (decision 80 in docs/recon-plan.md).
 
 The file is `~/.local/share/athena/recon/bluetooth.json`, mode 0600 in a 0700 folder, written
 whole to a temporary file and renamed, so a crash never leaves half of it. It holds, per device:

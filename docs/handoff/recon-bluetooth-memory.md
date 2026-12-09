@@ -52,7 +52,7 @@ Tried on the owner's adapter (`hci0`, BlueZ 5.88, service active), counts only:
 - A fixed paragraph says why a phone may not show, and to "open Bluetooth settings on the phone and keep it open while Athena searches", hold it near, and try `--seconds 30`. The CLI's "Searching..." line says the same.
 - Evidence has `kind_<code>` counts.
 
-### The memory (decision 64, opt-in)
+### The memory (decision 80, opt-in)
 
 - `athena recon radio remember on|off` is the setting `recon.bluetooth.remember` in `settings.json`. It's off by default. `off` stops adding, and says that what's kept stays until `forget --all`.
 - **File:** `~/.local/share/athena/recon/bluetooth.json`.
@@ -106,7 +106,7 @@ No hardware address is ever in it.
 
 ## Docs
 
-- `docs/recon-plan.md`: decision 64 quotes the owner, and the 6.2 bullets were changed.
+- `docs/recon-plan.md`: decision 80 quotes the owner, and the 6.2 bullets were changed.
 - README: the Bluetooth search paragraph, "If your phone doesn't show", "Remembering Bluetooth devices, if you turn it on", the "only listens" paragraph, and the Privacy section. The Network bullet used to say "Recon transmits nothing on a radio", which was already wrong after the search was added. It now says it transmits only for a search you asked for.
 - CLAUDE.md: one sentence under "Never claim what wasn't checked" names the opt-in exception.
 - `recon` epilog: two example lines, and the "never kept" sentence.
