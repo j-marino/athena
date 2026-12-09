@@ -96,9 +96,12 @@ def build(level: Level, root: Path | None = None) -> Path:
     lab.mkdir(mode=0o700, exist_ok=True)
     if any(lab.iterdir()):
         raise LabError("This level's folder isn't empty. Reset it first.")
-    _write_new(lab, ".gitconfig", _GITCONFIG)
-    for relative, text in level.files:
-        _write_new(lab, relative, text)
+    try:
+        _write_new(lab, ".gitconfig", _GITCONFIG)
+        for relative, text in level.files:
+            _write_new(lab, relative, text)
+    except OSError as exc:
+        raise LabError(f"This level's files couldn't be made: {exc}") from exc
     if level.script:
         done = sandbox.run_in_lab(
             lab,
@@ -128,8 +131,11 @@ def _stamp(level: Level, root: Path | None = None) -> None:
 
 def touch(level: Level, root: Path | None = None) -> None:
     """Remember that this run is still wanted, so it isn't cleared as stale."""
-    if run_dir(level, root).is_dir():
-        _stamp(level, root)
+    # Only the time changes: the revision stays the one this run began with.
+    try:
+        os.utime(_stamp_file(run_dir(level, root)))
+    except OSError:
+        pass
 
 
 def changed_since_start(level: Level, root: Path | None = None) -> bool:
@@ -235,7 +241,7 @@ def remove_stale(root: Path | None = None, days: int = STALE_DAYS, now: float | 
             continue
         try:
             _remove_run(run)
-        except LabError:
+        except (LabError, OSError):
             continue
         removed += not run.exists()
     return removed

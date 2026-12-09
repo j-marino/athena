@@ -299,30 +299,40 @@ def _scope_properties() -> list[str]:
     return [word for item in properties for word in ("-p", item)]
 
 
+_SCOPE_BASE = ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
+# Since version 254, systemd-run fills in ${VAR} in a command from your own environment before the
+# sandbox starts. A level's script could then read your environment, so this must be off. Older
+# versions don't have the option because they don't do this.
+_NO_EXPANDING = "--expand-environment=no"
+
+
 @functools.cache
-def _scope_works(_runtime_dir: str | None) -> bool:
-    """Whether systemd really applies the limits. Not every system delegates these controllers."""
+def _scope_works(_runtime_dir: str | None) -> tuple[str, ...]:
+    """The words that start a limited scope, or nothing if systemd can't really apply the limits.
+
+    Not every system delegates these controllers, so this reads back what was applied.
+    """
     if shutil.which("systemd-run") is None:
-        return False
+        return ()
     script = (
         'c=$(sed -n "s/^0:://p" /proc/self/cgroup); '
         'cat "/sys/fs/cgroup$c/pids.max" "/sys/fs/cgroup$c/memory.max"'
     )
-    base = ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
-    try:
-        done = subprocess.run(
-            [*base, *_scope_properties(), "--", "sh", "-c", script],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            stdin=subprocess.DEVNULL,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return done.returncode == 0 and done.stdout.split() == [
-        str(LAB_TASKS),
-        str(LAB_MEMORY_KB * 1024),
-    ]
+    wanted = [str(LAB_TASKS), str(LAB_MEMORY_KB * 1024)]
+    for base in ([*_SCOPE_BASE, _NO_EXPANDING], _SCOPE_BASE):
+        try:
+            done = subprocess.run(
+                [*base, *_scope_properties(), "--", "sh", "-c", script],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                stdin=subprocess.DEVNULL,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return ()
+        if done.returncode == 0 and done.stdout.split() == wanted:
+            return tuple(base)
+    return ()
 
 
 def lab_scope() -> list[str]:
@@ -332,10 +342,8 @@ def lab_scope() -> list[str]:
     in the lab's in-memory folders. It costs about 40 ms, so it's used for a lab's shell, setup and
     solutions, and not for the small read-only checks that run after every command.
     """
-    if not _scope_works(os.environ.get("XDG_RUNTIME_DIR")):
-        return []
-    base = ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
-    return [*base, *_scope_properties(), "--"]
+    base = _scope_works(os.environ.get("XDG_RUNTIME_DIR"))
+    return [*base, *_scope_properties(), "--"] if base else []
 
 
 def lab_limits(memory: bool = True) -> list[str]:
@@ -430,6 +438,8 @@ def lab_arguments(
     size = ["--size", str(LAB_TMP_BYTES)] if _bwrap_can_size_tmpfs() else []
     arguments += ["--proc", "/proc", "--dev", "/dev"]
     arguments += [*size, "--tmpfs", "/dev/shm", "--remount-ro", "/dev", *size, "--tmpfs", "/tmp"]
+    # Empty: your session's sockets stay out, and systemd-analyze has a place to work in.
+    arguments += [*size, "--tmpfs", "/run"]
     # ssh refuses files owned by a user the sandbox can't see, and root isn't mapped in here. Labs
     # also have no need of your machine's ssh settings.
     if os.path.isdir("/etc/ssh"):

@@ -4,7 +4,7 @@ import pytest
 
 from athena.core import sandbox
 from athena.core.sanitize import sanitize
-from athena.tools.games import levels, verify
+from athena.tools.games import levels, netlab, verify
 
 LEVELS = levels.all_levels()
 needs_sandbox = pytest.mark.skipif(not sandbox.available(), reason="needs bubblewrap")
@@ -32,6 +32,11 @@ def test_text_is_clean_and_helps(level):
 @needs_sandbox
 @pytest.mark.parametrize("level", LEVELS, ids=IDS)
 def test_the_level_really_works(level, tmp_path):
+    missing = levels.missing_programs(level)
+    if missing:
+        pytest.skip(f"needs {', '.join(missing)}")
+    if level.backend == "netlab" and not netlab.available():
+        pytest.skip("needs a user namespace inside the sandbox")
     assert verify.problems(level, tmp_path) == []
 
 
