@@ -146,3 +146,26 @@ def test_real_titles_are_unique_and_differ_from_their_group():
     # A page named like its own group, such as OSINT under OSINT, says nothing about the page.
     group_titles = {owner.title for owner in installed_owners()}
     assert not group_titles & set(titles)
+
+
+def test_parts_that_share_a_heading_are_listed_under_it():
+    from athena.tui.sidebar import merged
+
+    systems = Owner("systems", "Systems", tools=("systems",))
+    owners = merged([CTF, GAMES, systems], {"dev-games": ("Dev games", ("games", "systems"))})
+    assert [owner.name for owner in owners] == ["ctf", "dev-games"]
+    assert owners[1].title == "Dev games"
+    assert owners[1].tools == ("games", "systems")
+    pages = [Page("ctf", "Ctf"), Page("games", "Practice games"), Page("systems", "Rust practice")]
+    groups = arrange(pages, owners)
+    assert [(group.title, [page.name for page in group.pages]) for group in groups][-1] == (
+        "Dev games",
+        ["games", "systems"],
+    )
+
+
+def test_the_installed_games_and_rust_practice_share_the_dev_games_heading():
+    owners = {owner.name: owner for owner in installed_owners()}
+    assert "games" not in owners and "systems" not in owners
+    assert owners["dev-games"].title == "Dev games"
+    assert owners["dev-games"].tools == ("games", "systems")

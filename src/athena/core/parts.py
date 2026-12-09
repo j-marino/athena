@@ -122,6 +122,26 @@ def catalogue() -> dict[str, dict]:
     return data.get("parts", {}) if isinstance(data, dict) else {}
 
 
+def sidebar_groups() -> dict[str, tuple[str, tuple[str, ...]]]:
+    """Sidebar headings that hold several parts, like Dev games for games and Rust practice.
+
+    Each maps a heading's name to its title and the parts under it, in order. It's only ever read.
+    """
+    try:
+        data = json.loads(CATALOGUE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    raw = data.get("sidebar_groups", {}) if isinstance(data, dict) else {}
+    found = {}
+    for name, entry in raw.items() if isinstance(raw, dict) else ():
+        if not isinstance(entry, dict):
+            continue
+        title, members = entry.get("title"), entry.get("parts")
+        if isinstance(title, str) and isinstance(members, list):
+            found[name] = (title, tuple(member for member in members if isinstance(member, str)))
+    return found
+
+
 def missing_part_for(command: str) -> str | None:
     """Which part to install for this command, or None if that's not what's wrong."""
     available = {word for part in installed().parts for word in (*part.tools, *part.commands)}
