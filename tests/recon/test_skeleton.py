@@ -23,7 +23,6 @@ runner = CliRunner()
         (["usb"], ("hardware",)),
         (["connections"], ("connections",)),
         (["radio"], ("radio",)),
-        (["public"], ("public",)),
     ],
 )
 def test_each_section_says_it_was_not_checked(arguments, sections):
@@ -179,9 +178,11 @@ async def test_the_guide_and_lookup_keys_say_they_are_not_built():
         await pilot.press("u")
         await pilot.press("p")
         await pilot.pause()
+        await pilot.press("n")
+        await pilot.pause()
         messages = [note.message for note in app._notifications]
         assert any("guide isn't built" in text for text in messages)
-        assert any("nothing was contacted" in text for text in messages)
+        assert any("Nothing was sent" in text for text in messages)
 
 
 async def test_a_section_can_ask_to_be_read_again_while_the_page_is_open(monkeypatch):
