@@ -21,7 +21,7 @@ UV_PROJECT_ENVIRONMENT=/tmp/venv313 uv run --python 3.13 --extra snip pytest -q
 
 ## Layout
 
-- `src/athena/` is the core, and `packages/<part>/src/athena/` is one installable part: `ctf`, `osint`, `screen`, `linux` or `games`. They share the `athena.tools`, `athena.domains` and `athena.parts` folders, so import paths don't show which is which. A part must never ship those folders' `__init__.py` files, and must declare what it imports.
+- `src/athena/` is the core, and `packages/<part>/src/athena/` is one installable part: `ctf`, `osint`, `screen`, `linux`, `games` or `systems`. They share the `athena.tools`, `athena.domains` and `athena.parts` folders, so import paths don't show which is which. A part must never ship those folders' `__init__.py` files, and must declare what it imports.
 - `.../tools/<name>/` holds one tool per folder, each defining `TOOL = Tool(...)` in `__init__.py` (see `core/tool.py`). They're found automatically by `core/registry.py`. `decode/` in the `ctf` part is the simplest example. A new part needs a folder in `packages/`, an extra in the root `pyproject.toml`, and an entry in `data/parts.json`.
 - `src/athena/contract/` is the JSON output format, standard library only. `src/athena/safety/probe.py` runs the fixed list of read-only commands that system checks use. `.../domains/<name>/` holds knowledge for one area, like `system`: collect a snapshot, then judge it with pure functions.
 - `packages/games/src/athena/tools/games/levels/<subject>/*.toml` holds game levels. Adding a level means adding a file, and `athena games verify FILE` proves it works.
