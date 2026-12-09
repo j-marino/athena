@@ -8,8 +8,10 @@ code and folder. It never sends what you type before pressing Enter, or any outp
   and cleared when you log out. Athena deletes them once no assistant is watching. Without
   $XDG_RUNTIME_DIR the hook does nothing, rather than use a shared folder like /tmp.
 - Commands starting with a space are never sent, the same as for shell history.
-- If you turn on tips, the hook also writes commands to a separate private file there. Athena
-  reduces them to shapes when the terminal closes, then deletes it. See domains/shell/tips.py.
+- If you turn on tips, the hook also writes commands to a separate private file there. When the
+  terminal closes it adds its aliases and function names, so a tip is never about a name that
+  means something else in your shell. Athena reduces it all to shapes and deletes the files. See
+  domains/shell/tips.py.
 - Passwords, tokens and keys in commands are hidden before Athena looks at them.
 
 Install it with `athena assist install`, and remove it with `athena assist uninstall`.

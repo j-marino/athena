@@ -1,8 +1,9 @@
 # Athena terminal assistant. While an Athena assistant is running, this sends each command you
 # run (never its output) to Athena, on this machine only. If you've turned on tips, it also writes
-# commands to a private file in memory, and Athena reduces them to shapes when this terminal closes,
-# then deletes the file. A command starting with a space, or that looks like it holds a secret, isn't
-# written. If you've turned on athena background, its warnings appear above your first prompt.
+# commands to a private file in memory. When this terminal closes, it adds your aliases and the names
+# of your functions, so a tip is never about a name that means something else here. Athena reduces
+# it all to shapes and deletes the files. A command starting with a space, or that looks like it
+# holds a secret, isn't written. If you've turned on athena background, its warnings appear above your first prompt.
 # Remove it with: athena assist uninstall
 function _athena_postexec --on-event fish_postexec
     set -l code $status
@@ -51,6 +52,7 @@ function _athena_tips_exit --on-event fish_exit
     set -l tips $XDG_RUNTIME_DIR/athena-tips
     test -e $tips/session-$fish_pid; or return
     alias > $tips/aliases-$fish_pid 2>/dev/null
+    functions -n > $tips/functions-$fish_pid 2>/dev/null
     setsid -f athena tips session-end $fish_pid </dev/null >/dev/null 2>&1
 end
 function _athena_warn --on-event fish_prompt

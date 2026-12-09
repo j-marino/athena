@@ -88,6 +88,45 @@ SYNONYMS = {
     ("git commit", "--message"): "-m",
     ("git status", "--short"): "-s",
 }
+# Names a shell runs itself, even though a program of that name is often on PATH too. What you typed
+# never reached that program, so nothing learned from it can be a tip about the program.
+BUILTINS = frozenset(
+    "alias bg builtin cd command echo false fc fg getopts hash jobs kill printf pwd read test "
+    "time true type ulimit umask unalias wait [".split()
+)
+# An alias that only adds colour still runs the same program, with the same meaning for every other
+# flag. Fedora's own `alias grep='grep --color=auto'` is the common case. Anything else is unsure.
+_COLOUR = re.compile(r"--colou?r(?:=(?:auto|always|never|tty|if-tty))?")
+MAX_IDENTIFY_BYTES = 64 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Identity:
+    """How to know a program is the one a tip describes, by reading its file, never by running it.
+
+    The real file must be an executable with one of these names once links are followed, and
+    contain every marker and none of the refusals. That tells GNU grep from ugrep or BusyBox
+    installed as grep, which share the name but not every flag.
+    """
+
+    names: frozenset[str]
+    markers: tuple[bytes, ...]
+    refuse: tuple[bytes, ...] = ()
+
+
+_COREUTILS = (b"GNU coreutils",)
+_NOT_COREUTILS = (b"BusyBox", b"uutils")
+IDENTITIES = {
+    "grep": Identity(frozenset({"grep"}), (b"GNU grep",), (b"ugrep", b"BusyBox")),
+    "ls": Identity(frozenset({"ls"}), _COREUTILS, _NOT_COREUTILS),
+    "cp": Identity(frozenset({"cp"}), _COREUTILS, _NOT_COREUTILS),
+    "rm": Identity(frozenset({"rm"}), _COREUTILS, _NOT_COREUTILS),
+    "tar": Identity(frozenset({"tar"}), (b"GNU tar",), (b"bsdtar", b"libarchive", b"BusyBox")),
+    "curl": Identity(frozenset({"curl"}), (b"libcurl",), (b"BusyBox",)),
+    "journalctl": Identity(frozenset({"journalctl"}), (b"systemd",)),
+    "git": Identity(frozenset({"git"}), (b"git version",)),
+}
+_ELF = b"\x7fELF"
 
 
 def learn_dir() -> Path:
@@ -127,6 +166,38 @@ def is_on_path(program: str) -> bool:
     return shutil.which(program) is not None
 
 
+def program_is(program: str, which=shutil.which) -> bool:
+    """Whether the program on PATH is the one a tip about it describes. Unsure means no.
+
+    It reads the file and never runs it: running it would start an unknown program, and the
+    `--version` text a program prints is whatever it wants to say. A copy, a wrapper script, or
+    another tool linked to the name all fail.
+    """
+    identity = IDENTITIES.get(program)
+    found = which(program) if identity else None
+    if not identity or not found:
+        return False
+    real = os.path.realpath(found)
+    if os.path.basename(real) not in identity.names:
+        return False
+    try:
+        descriptor = os.open(real, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    with os.fdopen(descriptor, "rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat_is_regular(info) or info.st_size > MAX_IDENTIFY_BYTES:
+            return False
+        if not info.st_mode & 0o111:
+            return False
+        content = source.read(MAX_IDENTIFY_BYTES)
+    return (
+        content.startswith(_ELF)
+        and all(marker in content for marker in identity.markers)
+        and not any(refused in content for refused in identity.refuse)
+    )
+
+
 @dataclass(frozen=True)
 class Command:
     code: int
@@ -143,20 +214,96 @@ def parse_spool(text: str) -> list[Command]:
     return commands
 
 
+def _alias_lines(text: str) -> list[tuple[str, str | None, bool]]:
+    """Each alias as (name, what it does, or None if unreadable, whether it's fish's form).
+
+    bash and zsh print `alias name='value'`, and zsh adds `alias -g` and `alias -s` for global and
+    suffix aliases. fish prints `alias name 'value'`. Every name is returned, even odd ones, so a
+    name that might not mean the program is never mistaken for it.
+    """
+    found = []
+    for line in text.splitlines():
+        line = line.strip()
+        match = _ALIAS_LINE.match(line)
+        if match and not match[1].startswith("-"):
+            try:
+                value = shlex.split(match[2])
+            except ValueError:
+                value = []
+            found.append((match[1], value[0] if len(value) == 1 else None, False))
+            continue
+        try:
+            words = shlex.split(line)
+        except ValueError:
+            words = line.split()
+        if len(words) >= 2 and words[0] == "alias":
+            flags = [word for word in words[1:] if word.startswith("-")]
+            rest = [word for word in words[1:] if not word.startswith("-")]
+            if not rest:
+                continue
+            name, equals, _value = rest[0].partition("=")
+            fish = not flags and len(rest) == 2 and not equals
+            found.append((name, rest[1] if fish else None, fish))
+    return found
+
+
 def parse_aliases(text: str) -> dict[str, str]:
     """A shell's aliases, as `alias` prints them. Global and odd ones are left out, to be safe."""
     found = {}
-    for line in text.splitlines():
-        match = _ALIAS_LINE.match(line.strip())
-        if not match or not _ALIAS_NAME.fullmatch(match[1]):
-            continue
-        try:
-            value = shlex.split(match[2])
-        except ValueError:
-            continue
-        if len(value) == 1 and value[0] and not _COMPLEX.search(value[0]):
-            found[match[1]] = value[0]
+    for name, value, _fish in _alias_lines(text):
+        if value and _ALIAS_NAME.fullmatch(name) and not _COMPLEX.search(value):
+            found[name] = value
     return found
+
+
+def parse_functions(text: str) -> frozenset[str]:
+    """The names of a shell's functions: bash's `declare -F`, zsh's names, or fish's `functions -n`.
+
+    A name with odd characters can only split into extra words here, and an extra word can only
+    make a tip less likely, never more.
+    """
+    names = set()
+    for line in text.splitlines():
+        words = re.split(r"[\s,]+", line.strip())
+        if words[:1] == ["declare"]:
+            words = words[-1:]
+        names.update(word for word in words if word)
+    return frozenset(names)
+
+
+def _transparent(name: str, value: str | None) -> bool:
+    """An alias that runs the program of the same name, only adding colour."""
+    if not value or _COMPLEX.search(value):
+        return False
+    words = value.split()
+    return words[0] == name and all(_COLOUR.fullmatch(word) for word in words[1:])
+
+
+@dataclass(frozen=True)
+class Shell:
+    """What a terminal's names meant when it closed. Read in memory, and never kept.
+
+    `shadowed` holds names that, typed in that terminal, didn't simply run the program of that
+    name: aliases (other than colour ones), functions, and fish's own wrappers. `replaced` holds
+    aliases that a function of the same name makes unsure, in bash and zsh.
+    """
+
+    aliases: dict[str, str]
+    shadowed: frozenset[str]
+    replaced: frozenset[str]
+
+
+def parse_shell(alias_text: str, function_text: str) -> Shell:
+    lines = _alias_lines(alias_text)
+    functions = parse_functions(function_text)
+    transparent = {name for name, value, _fish in lines if _transparent(name, value)}
+    fish = {name for name, _value, is_fish in lines if is_fish}
+    alias_names = {name for name, _value, _fish in lines}
+    # fish makes every alias a function, so only its other functions say anything about an alias.
+    # bash and zsh look up functions after expanding an alias, so a function always wins there.
+    shadowed = (alias_names - transparent) | (functions - (transparent & fish))
+    replaced = (alias_names - fish) & functions
+    return Shell(parse_aliases(alias_text), frozenset(shadowed), frozenset(replaced))
 
 
 def _words(text: str) -> list[str] | None:
@@ -247,6 +394,8 @@ COUNTED = (
     "used_alias",
     "synonym",
     "used_short",
+    "shadowed",
+    "unsure_alias",
 )
 
 
@@ -262,6 +411,8 @@ def new_store() -> dict:
         "used_alias": {},
         "synonym": {},
         "used_short": {},
+        "shadowed": {},
+        "unsure_alias": {},
         "tips": {},
         "ignored_in_a_row": 0,
         "last_shown": "",
@@ -280,14 +431,21 @@ def _total(weeks: dict, since: str = "") -> int:
 def ingest(
     store: dict,
     commands: list[Command],
-    aliases: dict[str, str],
+    shell: Shell | None,
     day: date,
     ignored: frozenset[str] = frozenset(),
     installed=is_on_path,
 ) -> dict:
-    """Learn from one closed terminal. The commands themselves go no further than this function."""
+    """Learn from one closed terminal. The commands themselves go no further than this function.
+
+    `shell` says what that terminal's names meant. Without it, as when a terminal was killed, only
+    shapes are counted: nothing that could become a tip is learned from commands whose meaning
+    isn't known.
+    """
     week = week_of(day)
     store["first_day"] = store.get("first_day") or day.isoformat()
+    if shell is not None:
+        _note_unsure(store, shell, week, installed)
     previous: list[str] | None = None
     previous_failed = False
     for command in commands:
@@ -301,15 +459,34 @@ def ingest(
         shape = shape_of(command.text, installed)
         if shape not in ("<complex>", "<unknown>"):
             _count(store["shapes"], shape, week)
+        if shell is None:
+            continue
+        # A word that wasn't the program, in that terminal, says nothing about the program.
+        plain = bool(program) and program not in shell.shadowed and program not in BUILTINS
         if words and command.code == 0:
-            _note_alias(store, command.text, words, aliases, week)
-            _note_synonyms(store, real, week, installed)
-        if real and previous and previous_failed and command.code == 0:
+            _note_alias(store, words, shell, week)
+            if plain:
+                _note_synonyms(store, real, week, installed)
+        if plain and previous and previous_failed and command.code == 0:
             added = _added_flag(previous, real)
             if added and _name_of(program, installed):
                 _count(store["missed_flag"], f"{program} {added}", week)
         previous, previous_failed = (real or None), command.code != 0
     return prune(store, day)
+
+
+def _note_unsure(store: dict, shell: Shell, week: str, installed) -> None:
+    """Remember which names didn't mean what a tip would say, so those tips are refused for a while.
+
+    Only names Athena would already keep are recorded: installed programs, and aliases it has
+    already counted. Your other function and alias names never reach the store.
+    """
+    for name in shell.shadowed:
+        if _name_of(name, installed):
+            _count(store["shadowed"], name, week)
+    for name in store.get("missed_alias", {}):
+        if name in shell.replaced or name not in shell.aliases:
+            _count(store["unsure_alias"], name, week)
 
 
 def _added_flag(before: list[str], after: list[str]) -> str:
@@ -325,12 +502,15 @@ def _added_flag(before: list[str], after: list[str]) -> str:
     return ""
 
 
-def _note_alias(store: dict, text: str, words: list[str], aliases: dict, week: str) -> None:
+def _note_alias(store: dict, words: list[str], shell: Shell, week: str) -> None:
     """Compared in memory with what you typed. Only the alias's name and a count are kept."""
+    aliases = shell.aliases
     if words[0] in aliases:
         _count(store["used_alias"], words[0], week)
         return
     for name, expansion in aliases.items():
+        if name in shell.replaced:
+            continue
         target = shlex.split(expansion)
         if len(target) >= 1 and words[: len(target)] == target and len(expansion) > len(name):
             _count(store["missed_alias"], name, week)
@@ -358,15 +538,7 @@ def _note_synonyms(store: dict, real: list[str], week: str, installed) -> None:
 def prune(store: dict, day: date) -> dict:
     """Forget anything older than the retention period, and the least used beyond the limit."""
     cutoff = day - timedelta(weeks=RETAIN_WEEKS)
-    for name in (
-        "shapes",
-        "missed_flag",
-        "missed_alias",
-        "saved_alias",
-        "used_alias",
-        "synonym",
-        "used_short",
-    ):
+    for name in COUNTED:
         table = store[name]
         for key in list(table):
             table[key] = {
@@ -391,6 +563,7 @@ class Tip:
     why: str
     level: int  # How much the saving is worth, so the best comes first.
     source: tuple[str, str] = ("", "")  # Which count it came from, to see if it keeps happening.
+    name: str = ""  # The program or alias the tip is about, checked again before it's shown.
 
 
 def _tip_id(text: str) -> str:
@@ -399,8 +572,12 @@ def _tip_id(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:4]
 
 
-def find_tips(store: dict) -> list[Tip]:
-    """What's worth saying, best first. Usually nothing. It reads only the store."""
+def find_tips(store: dict, identify=program_is) -> list[Tip]:
+    """What's worth saying, best first. Usually nothing.
+
+    It reads the store, and `identify` reads a program's file for a tip that depends on which
+    program it is. Any doubt about what a name means drops the tip (see `refused`).
+    """
     found = []
     for key, weeks in store.get("missed_flag", {}).items():
         count = _total(weeks)
@@ -416,6 +593,7 @@ def find_tips(store: dict) -> list[Tip]:
                     f"Each time, the same {program} command failed, and adding {flag} fixed it.",
                     count * 20,
                     ("missed_flag", key),
+                    program,
                 )
             )
     for name, weeks in store.get("missed_alias", {}).items():
@@ -430,6 +608,7 @@ def find_tips(store: dict) -> list[Tip]:
                     "It would have saved you typing, since it's exactly what you typed.",
                     saved,
                     ("missed_alias", name),
+                    name,
                 )
             )
     for key, weeks in store.get("synonym", {}).items():
@@ -450,9 +629,26 @@ def find_tips(store: dict) -> list[Tip]:
                     "Both spellings are in that program's own documentation.",
                     per_week,
                     ("synonym", key),
+                    name.split()[0],
                 )
             )
-    return sorted(found, key=lambda tip: (-tip.level, tip.id))
+    kept = [tip for tip in found if not refused(store, tip, identify)]
+    return sorted(kept, key=lambda tip: (-tip.level, tip.id))
+
+
+def refused(store: dict, tip: Tip, identify=program_is) -> bool:
+    """Whether a tip could be wrong for you, so it mustn't be shown.
+
+    A name that recently was an alias, a function or a builtin in one of your terminals may not run
+    the program the tip is about. An alias that went missing, or that a function of the same name
+    hides, may not do what you typed. A shorter spelling is only the same option in the program
+    whose manual says so, so that program must be the one on your PATH.
+    """
+    if tip.kind == "missed_command":
+        return not tip.name or bool(store.get("unsure_alias", {}).get(tip.name))
+    if not tip.name or tip.name in BUILTINS or store.get("shadowed", {}).get(tip.name):
+        return True
+    return tip.kind == "serious_time_save" and not identify(tip.name)
 
 
 def _state(store: dict, tip: Tip) -> dict:
@@ -553,7 +749,7 @@ def _read_private_file(file: Path, limit: int = MAX_SPOOL_BYTES) -> str:
     with os.fdopen(descriptor, "rb") as source:
         info = os.fstat(source.fileno())
         if info.st_uid != os.getuid() or not stat_is_regular(info):
-            return ""
+            raise OSError(f"{file.name} isn't a private file")
         return source.read(limit).decode("utf-8", "replace")
 
 
@@ -575,6 +771,20 @@ def _shell_gone(pid_text: str) -> bool:
     return False
 
 
+def _read_shell(alias_file: Path, function_file: Path) -> Shell | None:
+    """What that terminal's names meant, or None if it can't be known.
+
+    Both files are written as the shell exits. A shell that was killed, or a hook from before this
+    check, leaves no function list, and then nothing it ran can count towards a tip.
+    """
+    try:
+        functions = _read_private_file(function_file)
+        aliases = _read_private_file(alias_file) if alias_file.exists() else ""
+    except OSError:
+        return None
+    return parse_shell(aliases, functions)
+
+
 def session_end(pid: str, day: date | None = None) -> int:
     """A terminal has closed: learn from it, and from any that died without saying so.
 
@@ -590,27 +800,25 @@ def session_end(pid: str, day: date | None = None) -> int:
         if owner == pid or _shell_gone(owner):
             spools.append(file)
     if not enabled():
-        for file in [*spools, *folder.glob("aliases-*")]:
+        for file in [*spools, *folder.glob("aliases-*"), *folder.glob("functions-*")]:
             file.unlink(missing_ok=True)
         return 0
     day = day or date.today()
     store = load_store()
     mutes = load_mutes()
     ignored = frozenset(mutes.get("programs", []))
-    aliases: dict[str, str] = {}
     handled = 0
     for file in spools:
         owner = file.name.removeprefix("session-")
         alias_file = folder / f"aliases-{owner}"
+        function_file = folder / f"functions-{owner}"
         try:
             text = _read_private_file(file)
-            if alias_file.exists():
-                aliases = {**aliases, **parse_aliases(_read_private_file(alias_file))}
         except OSError:
             text = ""
-        ingest(store, parse_spool(text), aliases, day, ignored)
-        file.unlink(missing_ok=True)
-        alias_file.unlink(missing_ok=True)
+        ingest(store, parse_spool(text), _read_shell(alias_file, function_file), day, ignored)
+        for used in (file, alias_file, function_file):
+            used.unlink(missing_ok=True)
         handled += 1
     tips = find_tips(store)
     settle_outcomes(store, tips)
@@ -636,7 +844,7 @@ def forget_all() -> None:
 def forget_program(program: str) -> int:
     store = load_store()
     removed = 0
-    for name in ("shapes", "missed_flag", "synonym", "used_short"):
+    for name in ("shapes", "missed_flag", "synonym", "used_short", "shadowed"):
         for key in list(store[name]):
             if key == program or key.startswith(f"{program} "):
                 del store[name][key]

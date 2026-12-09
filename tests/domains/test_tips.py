@@ -20,12 +20,22 @@ def everything_installed(_name):
     return True
 
 
+def trusting(_program):
+    """Stands in for reading a program's file, for tests about something else."""
+    return True
+
+
+def plain_shell(aliases=None):
+    return tips.Shell(aliases or {}, frozenset(), frozenset())
+
+
 def commands(*rows):
     return [tips.Command(code, text) for code, text in rows]
 
 
-def ingest(store, rows, aliases=None, day=DAY, ignored=frozenset()):
-    return tips.ingest(store, commands(*rows), aliases or {}, day, ignored, everything_installed)
+def ingest(store, rows, aliases=None, day=DAY, ignored=frozenset(), shell=None):
+    shell = shell or plain_shell(aliases)
+    return tips.ingest(store, commands(*rows), shell, day, ignored, everything_installed)
 
 
 def ready(store):
@@ -69,7 +79,8 @@ def test_no_private_text_reaches_the_store_or_its_tips():
     store = tips.new_store()
     rows = [(0, text) for text in PLANTED] * 30
     ingest(store, rows, {"gg": "git"})
-    text = json.dumps(store) + json.dumps([tip.__dict__ for tip in tips.find_tips(store)])
+    found = tips.find_tips(store, trusting)
+    text = json.dumps(store) + json.dumps([tip.__dict__ for tip in found])
     for secret in SECRETS:
         assert secret not in text, secret
 
@@ -184,7 +195,7 @@ def test_small_savings_stay_silent():
 
 def test_a_serious_saving_is_mentioned():
     store = ingest(tips.new_store(), [(0, "grep --ignore-case a b")] * 20)
-    [tip] = tips.find_tips(store)
+    [tip] = tips.find_tips(store, trusting)
     assert (
         tip.kind == "serious_time_save" and "grep -i is the same as grep --ignore-case" in tip.line
     )
@@ -192,7 +203,7 @@ def test_a_serious_saving_is_mentioned():
 
 def test_no_tip_for_a_short_form_you_already_use():
     rows = [(0, "grep --ignore-case a b")] * 20 + [(0, "grep -i a b")]
-    assert tips.find_tips(ingest(tips.new_store(), rows)) == []
+    assert tips.find_tips(ingest(tips.new_store(), rows), trusting) == []
 
 
 def test_an_empty_store_says_nothing():
@@ -211,6 +222,181 @@ def test_each_shortening_is_in_the_programs_own_documentation(key, short):
     rows = [line.replace("‐", "-") for line in done.stdout.splitlines()]
     together = [line for line in rows if short in line and long_form in line]
     assert together, f"{name}: {short} and {long_form} aren't on one line of its manual"
+
+
+# ---- The program check: a tip is only about a name that means the program
+
+
+BASH_ALIASES = """\
+alias grep='grep --color=auto'
+alias gl='git log --oneline'
+alias ls='ls -F --group-directories-first'
+"""
+ZSH_ALIASES = """\
+alias -g G='| grep'
+alias -g tar='bsdtar'
+alias gl='git log --oneline'
+alias run-help=man
+"""
+FISH_ALIASES = "alias gl 'git log --oneline'\nalias grep 'grep --color=auto'\n"
+
+
+def test_a_colour_alias_still_means_the_program_but_others_do_not():
+    shell = tips.parse_shell(BASH_ALIASES, "declare -f mkdir\ndeclare -fx rg\n")
+    assert "grep" not in shell.shadowed
+    assert {"ls", "gl", "mkdir", "rg"} <= shell.shadowed
+    assert shell.aliases["gl"] == "git log --oneline" and shell.replaced == frozenset()
+
+
+def test_a_global_alias_means_the_name_is_not_the_program():
+    shell = tips.parse_shell(ZSH_ALIASES, "")
+    assert {"G", "tar", "gl", "run-help"} <= shell.shadowed
+    assert "tar" not in shell.aliases and "G" not in shell.aliases
+
+
+def test_fish_aliases_are_read_and_its_own_wrappers_count_as_functions():
+    shell = tips.parse_shell(FISH_ALIASES, "gl\ngrep\nls\nll\n")
+    assert shell.aliases == {"gl": "git log --oneline", "grep": "grep --color=auto"}
+    # fish makes every alias a function, which isn't an alias being replaced.
+    assert shell.replaced == frozenset()
+    assert "grep" not in shell.shadowed and {"gl", "ls", "ll"} <= shell.shadowed
+
+
+def test_an_alias_hidden_by_a_function_of_the_same_name_is_unsure():
+    shell = tips.parse_shell("alias gl='git log --oneline'\n", "gl\n")
+    assert shell.replaced == {"gl"}
+    store = ingest(tips.new_store(), [(0, "git log --oneline")] * 20, shell=shell)
+    assert store["missed_alias"] == {}
+
+
+def test_a_shortening_is_not_learned_when_the_name_is_a_function():
+    """The owner's case: grep was a function running ugrep, which rejects some GNU flags."""
+    shell = tips.parse_shell("", "grep\n")
+    store = ingest(tips.new_store(), [(0, "grep --ignore-case a b")] * 40, shell=shell)
+    assert store["synonym"] == {} and tips.find_tips(store, trusting) == []
+    assert store["shadowed"]["grep"] and store["shapes"]
+
+
+def test_a_missed_flag_is_not_learned_for_an_alias_function_or_builtin():
+    for shell, program in [
+        (tips.parse_shell("alias mkdir='mkdir -v'\n", ""), "mkdir"),
+        (tips.parse_shell("", "declare -f mkdir\n"), "mkdir"),
+        (plain_shell(), "kill"),
+    ]:
+        store = ingest(tips.new_store(), retry(program=program) * 3, shell=shell)
+        assert store["missed_flag"] == {}, program
+
+
+def test_a_terminal_whose_names_are_unknown_teaches_nothing_but_shapes():
+    rows = retry() * 3 + [(0, "grep --ignore-case a b")] * 40
+    store = tips.ingest(
+        tips.new_store(), commands(*rows), None, DAY, installed=everything_installed
+    )
+    assert store["shapes"] and not store["missed_flag"] and not store["synonym"]
+
+
+def test_a_tip_is_refused_while_its_program_was_recently_shadowed():
+    store = ingest(tips.new_store(), [(0, "grep --ignore-case a b")] * 40)
+    assert tips.find_tips(store, trusting)
+    ingest(store, [], shell=tips.parse_shell("", "grep\n"))
+    assert tips.find_tips(store, trusting) == []
+    tips.prune(store, DAY + timedelta(weeks=tips.RETAIN_WEEKS + 1))
+    assert store["shadowed"] == {}
+
+
+def test_a_shortening_needs_the_program_the_manual_describes():
+    store = ingest(tips.new_store(), [(0, "grep --ignore-case a b")] * 40)
+    assert tips.find_tips(store, lambda _program: False) == []
+    assert tips.find_tips(store, lambda program: program == "grep")
+
+
+def test_an_alias_tip_is_refused_once_the_alias_is_gone_or_hidden():
+    aliases = {"gl": "git log --oneline"}
+    for later in [plain_shell(), tips.parse_shell("alias gl='git log --oneline'\n", "gl\n")]:
+        store = ingest(tips.new_store(), [(0, "git log --oneline")] * 20, aliases)
+        assert tips.find_tips(store, trusting)
+        ingest(store, [], shell=later)
+        assert tips.find_tips(store, trusting) == []
+
+
+def test_an_alias_named_like_a_program_keeps_its_own_tip():
+    """`gs` is ghostscript, but an alias tip about `gs` is about the alias."""
+    shell = tips.parse_shell("alias gs='git status'\n", "")
+    store = ingest(tips.new_store(), [(0, "git status")] * 20, shell=shell)
+    [tip] = tips.find_tips(store, trusting)
+    assert tip.kind == "missed_command" and store["shadowed"]["gs"]
+
+
+def test_your_other_function_and_alias_names_are_never_kept():
+    shell = tips.parse_shell(
+        "alias acmevpn='ssh secret-host.example.invalid'\n",
+        "deploy_acme_prod\nopen_payroll\n",
+    )
+    store = tips.ingest(
+        tips.new_store(), commands((0, "ls -a")), shell, DAY, installed=lambda name: name == "ls"
+    )
+    text = json.dumps(store)
+    for secret in ("acme", "payroll", "secret-host"):
+        assert secret not in text
+
+
+def fake_program(folder, name, content, mode=0o755):
+    file = folder / name
+    file.write_bytes(content)
+    file.chmod(mode)
+    return file
+
+
+def test_a_program_is_known_by_reading_its_file(tmp_path):
+    def which(name):
+        file = tmp_path / name
+        return str(file) if file.exists() else None
+
+    gnu = b"\x7fELF" + b"\0" * 64 + b"GNU grep" + b"\0" * 64
+    fake_program(tmp_path, "grep", gnu)
+    assert tips.program_is("grep", which)
+    fake_program(tmp_path, "grep", gnu + b"ugrep 7.0, compatible with GNU grep")
+    assert not tips.program_is("grep", which)
+    fake_program(tmp_path, "grep", b'#!/bin/sh\n# GNU grep\nexec ugrep "$@"\n')
+    assert not tips.program_is("grep", which)
+    fake_program(tmp_path, "grep", gnu, mode=0o644)
+    assert not tips.program_is("grep", which)
+    assert not tips.program_is("ugrep", which) and not tips.program_is("awk", which)
+
+
+def test_another_tool_linked_to_the_name_is_not_the_program(tmp_path):
+    other = fake_program(tmp_path, "ugrep", b"\x7fELF" + b"GNU grep")
+    (tmp_path / "grep").symlink_to(other)
+    assert not tips.program_is("grep", lambda name: str(tmp_path / name))
+
+
+def test_a_program_is_never_run_to_identify_it(tmp_path, monkeypatch):
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("program_is started a process")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    monkeypatch.setattr(os, "execv", refuse)
+    marker = tmp_path / "ran"
+    fake_program(tmp_path, "grep", f"#!/bin/sh\ntouch {marker}\n".encode())
+    assert not tips.program_is("grep", lambda name: str(tmp_path / name))
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("program", sorted(tips.IDENTITIES))
+def test_each_identity_matches_the_real_program_here(program):
+    """On this machine the real programs are the GNU and upstream ones, so each must be known."""
+    found = shutil.which(program, path="/usr/bin:/bin")
+    if found is None:
+        pytest.skip(f"{program} isn't installed")
+    content = Path(os.path.realpath(found)).read_bytes()
+    if any(refused in content for refused in tips.IDENTITIES[program].refuse):
+        pytest.skip(f"{program} here is another implementation, so no tip is right")
+    assert tips.program_is(program, lambda name: shutil.which(name, path="/usr/bin:/bin"))
+
+
+def test_every_shortening_has_an_identity():
+    for name, _long in tips.SYNONYMS:
+        assert name.split()[0] in tips.IDENTITIES, name
 
 
 # ---- Not annoying
@@ -310,13 +496,16 @@ def test_the_passive_line_is_one_line_with_a_way_to_mute_it():
 # ---- Closing a terminal
 
 
-def spool(pid, text, aliases=""):
+def spool(pid, text, aliases="", functions=""):
+    """A closed terminal's files. `functions=None` is a terminal that died without its exit hook."""
     folder = tips.spool_dir()
     folder.mkdir(mode=0o700, exist_ok=True)
     file = folder / f"session-{pid}"
     file.write_text(text)
     if aliases:
         (folder / f"aliases-{pid}").write_text(aliases)
+    if functions is not None:
+        (folder / f"functions-{pid}").write_text(functions)
     return file
 
 
@@ -332,6 +521,38 @@ def test_closing_a_terminal_learns_then_deletes_the_commands():
     assert not file.exists()
     assert "mkdir -p" in tips.load_store()["missed_flag"]
     assert (tips.store_file().stat().st_mode & 0o777) == 0o600
+
+
+def test_a_terminal_that_died_without_its_names_teaches_no_tips():
+    turn_on()
+    spool(999999999, "1\tmkdir a/b\n0\tmkdir -p a/b\n" * 3, functions=None)
+    tips.session_end(str(os.getpid()), DAY)
+    store = tips.load_store()
+    assert store["commands"] == 6 and store["missed_flag"] == {}
+
+
+def test_each_terminal_is_judged_by_its_own_names():
+    turn_on()
+    spool(999999998, "0\tgit log --oneline\n" * 20, aliases="alias gl='git log --oneline'\n")
+    spool(999999999, "0\tgit log --oneline\n" * 20)
+    tips.session_end(str(os.getpid()), DAY)
+    store = tips.load_store()
+    assert _sum(store["missed_alias"]["gl"]) == 20
+    assert not list(tips.spool_dir().iterdir())
+
+
+def _sum(weeks):
+    return sum(weeks.values())
+
+
+def test_a_function_list_that_is_a_link_makes_the_terminal_unknown(tmp_path):
+    turn_on()
+    spool(4242, "1\tmkdir a/b\n0\tmkdir -p a/b\n" * 3, functions=None)
+    target = tmp_path / "elsewhere"
+    target.write_text("")
+    (tips.spool_dir() / "functions-4242").symlink_to(target)
+    tips.session_end("4242", DAY)
+    assert tips.load_store()["missed_flag"] == {}
 
 
 def test_with_tips_off_nothing_is_learned_and_commands_are_still_deleted():
@@ -496,6 +717,25 @@ def test_secrets_and_commands_with_a_leading_space_are_not_written(shell, tmp_pa
 def test_typing_exit_tells_athena(shell, tmp_path):
     _folder, ended, _output = play_shell(shell, tmp_path, ["true one"], close="exit")
     assert ended.exists() and ended.read_text().startswith("tips session-end ")
+
+
+DEFINE = {
+    "zsh": ["alias gl='git log --oneline'", 'grep() { command grep "$@"; }'],
+    "bash": ["alias gl='git log --oneline'", 'grep() { command grep "$@"; }'],
+    "fish": ["alias gl 'git log --oneline'", "function grep; command grep $argv; end"],
+}
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("close", ["exit", "hangup"])
+def test_a_closing_terminal_says_which_names_are_its_own(shell, close, tmp_path):
+    folder, _ended, _output = play_shell(shell, tmp_path, DEFINE[shell], close=close)
+    [functions] = list(folder.glob("functions-*"))
+    [aliases] = list(folder.glob("aliases-*"))
+    names = tips.parse_shell(aliases.read_text(), functions.read_text())
+    assert names.aliases.get("gl") == "git log --oneline"
+    assert {"grep", "gl"} <= names.shadowed
+    assert names.replaced == frozenset()
 
 
 @pytest.mark.parametrize("shell", SHELLS)
