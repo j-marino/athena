@@ -1,0 +1,9 @@
+title = "Kubernetes"
+order = 85
+about = "The real Kubernetes API and kubectl. Pods show Running, but no container truly runs."
+note = "Then run: athena games get kubernetes. That downloads about 403 MB of programs, which only run in the sandbox. A lab uses about 450 MB of memory."
+
+[install]
+Fedora = "sudo dnf install openssl"
+Debian-or-Ubuntu = "sudo apt install openssl"
+Arch = "sudo pacman -S openssl"

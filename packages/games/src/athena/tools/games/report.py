@@ -19,12 +19,13 @@ from athena.contract import (
 )
 from athena.core import sandbox
 from athena.core.sanitize import sanitize
-from athena.tools.games import levels, netlab, progress
+from athena.tools.games import downloads, levels, netlab, progress
 from athena.tools.games.levels import Level
 
 NEEDS_PROGRAM = "missing_program"
 NEEDS_NAMESPACES = "missing_namespaces"
 NEEDS_SANDBOX = "missing_sandbox"
+NEEDS_DOWNLOAD = "missing_download"
 
 
 def build(
@@ -84,12 +85,17 @@ def level_finding(level: Level, detail: str, *, solved: bool | None = None) -> F
 def needs_check(level: Level) -> Check | None:
     """Why a level can't be played on this system, if it can't."""
     check_id = f"games.{level.id}.can_play"
+    if level.backend == "read":
+        return None
     if not sandbox.available():
         return Check(check_id, "skipped", NEEDS_SANDBOX)
     if levels.missing_programs(level):
         return Check(check_id, "skipped", NEEDS_PROGRAM)
     if level.backend == "netlab" and not netlab.available():
         return Check(check_id, "skipped", NEEDS_NAMESPACES)
+    wanted = downloads.FOR_BACKEND.get(level.backend)
+    if wanted and not downloads.present(wanted):
+        return Check(check_id, "skipped", NEEDS_DOWNLOAD)
     return None
 
 
