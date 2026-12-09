@@ -1,0 +1,201 @@
+# What Rust's compiler errors mean, in plain English. Shown beside the compiler's real words, never
+# instead of them. Written for Athena. Checked against the error index at
+# https://doc.rust-lang.org/error_codes/error-index.html
+
+[[errors]]
+code = "E0004"
+title = "a match doesn't cover every case"
+plain = "A match has to say what happens for every possible value. There's at least one value here that no arm handles, and the compiler lists it."
+try = "Add an arm for what's missing. Use _ only when you truly want every future case to do the same thing, because then a new enum variant won't remind you here."
+
+[[errors]]
+code = "E0023"
+title = "a pattern has the wrong number of parts"
+plain = "A pattern names a different number of fields than that enum variant holds."
+try = "Look at how the variant is defined, and name one thing for each field. Use _ for ones you don't need."
+
+[[errors]]
+code = "E0038"
+title = "this trait can't be used with dyn"
+plain = "dyn Trait hides the real type behind a pointer, so every method has to be callable without knowing the type. Methods that return Self or are generic don't allow that."
+try = "Change the method so it doesn't return Self or take type parameters, or add 'where Self: Sized' to keep it off trait objects."
+
+[[errors]]
+code = "E0046"
+title = "a trait method isn't written yet"
+plain = "An impl says this type has a trait, but it's missing methods the trait requires."
+try = "Add each method the compiler lists, with the same signature as the trait."
+
+[[errors]]
+code = "E0061"
+title = "wrong number of arguments"
+plain = "This call passes a different number of arguments than the function takes."
+try = "Compare the call with the function's signature."
+
+[[errors]]
+code = "E0072"
+title = "a type contains itself"
+plain = "To put a value on the stack, the compiler must know its exact size. A type that directly contains itself would be infinitely large."
+try = "Put the inner value behind a pointer, usually Box<T>. A pointer has a fixed size, whatever it points at."
+
+[[errors]]
+code = "E0106"
+title = "a reference needs a lifetime"
+plain = "This returns or stores a reference, and the compiler can't tell what it borrows from. A reference is only valid while the thing it points at is alive, so the compiler has to know which thing that is."
+try = "If it borrows from an argument, name the lifetime, like fn f<'a>(x: &'a str) -> &'a str. If it would borrow from something made inside the function, return an owned value instead, like String."
+
+[[errors]]
+code = "E0133"
+title = "this needs an unsafe block"
+plain = "This operation can break memory safety if used wrongly, and the compiler can't check it. You have to mark it unsafe to say that you've checked it yourself."
+try = "First ask if you can avoid it. If not, wrap only that operation in unsafe { }, and write a // SAFETY: comment saying why it's correct."
+
+[[errors]]
+code = "E0277"
+title = "a type doesn't have the trait this needs"
+plain = "Some code needs a type that has a certain ability, called a trait, and the type here doesn't have it. With threads, this is how Rust refuses data that isn't safe to share: Send means it can move to another thread, and Sync means threads can share a reference to it."
+try = "Read which trait is named. Add it as a bound like T: Display, implement or derive it, or use a type that has it, like Arc instead of Rc across threads."
+
+[[errors]]
+code = "E0282"
+title = "the compiler can't work out a type"
+plain = "There isn't enough information here to tell which type this should be. collect and parse often need this, because they can produce many types."
+try = "Name the type, like let x: Vec<_> = ... or parse::<u32>()."
+
+[[errors]]
+code = "E0308"
+title = "the types don't match"
+plain = "A value has a different type from what this place expects. Rust never converts between types on its own, not even between integer sizes."
+try = "Read 'expected' and 'found'. Convert it, change a signature, or check for a stray semicolon: it turns a function's last expression into nothing."
+
+[[errors]]
+code = "E0369"
+title = "this operator doesn't work on this type"
+plain = "An operator like + or == needs its type to have the matching trait, and the type here isn't known to have it. In generic code, the compiler only knows what your bounds promise."
+try = "Add a bound such as T: PartialOrd, or derive the trait on your own type."
+
+[[errors]]
+code = "E0373"
+title = "a closure may outlive what it borrows"
+plain = "A closure uses a local variable by reference, but the closure may run after this function ends, such as on another thread. The variable would be gone by then."
+try = "Put move in front of the closure, so it takes ownership of what it uses."
+
+[[errors]]
+code = "E0381"
+title = "a variable is used before it has a value"
+plain = "This variable might not have been given a value yet on the path that reaches this line."
+try = "Give it a value when you declare it, or make sure every branch sets it."
+
+[[errors]]
+code = "E0382"
+title = "a value was used after it moved"
+plain = "Each value has one owner. Assigning a type like String or Vec, or passing it to a function, moves it: the new place owns it, and the old name can't be used any more. This stops two owners freeing the same memory."
+try = "If the other code only needs to read it, pass a reference, &value. If both really need their own copy, use .clone(). If you need it back, the function can return it."
+
+[[errors]]
+code = "E0384"
+title = "a variable was changed without mut"
+plain = "Variables can't change unless you say so. This one is assigned a second time, and wasn't declared with mut."
+try = "Write let mut if it's meant to change. If it isn't, use a new name."
+
+[[errors]]
+code = "E0423"
+title = "this name isn't a value or function"
+plain = "This looks like it's being used as a value or a function call, but the name is something else, often a struct that needs its fields written out."
+try = "Write the struct as Name { field: value }, or call the constructor function."
+
+[[errors]]
+code = "E0425"
+title = "this name doesn't exist here"
+plain = "The compiler can't find a variable or function with this name in the current scope. It may be misspelled, declared later, or in a block that has already ended."
+try = "Check the spelling, and where it's declared. A name only lasts until the end of the { } it was declared in."
+
+[[errors]]
+code = "E0432"
+title = "a use line points at nothing"
+plain = "A use line names a path that doesn't exist. The path has to match the modules as they're really declared."
+try = "Check that the module has a mod line, and the spelling of each part. Inside your own crate, paths start with crate::."
+
+[[errors]]
+code = "E0433"
+title = "a path's first part isn't known"
+plain = "This path starts with a module or type the compiler can't find here."
+try = "Add a use line, or a mod line if it's your own file, or write the full path. Levels have no external crates."
+
+[[errors]]
+code = "E0499"
+title = "two mutable borrows at once"
+plain = "A mutable reference must be the only way to reach a value while it's in use. Two of them could change the same memory at once, or leave one pointing at something the other moved."
+try = "Finish using the first reference before making the second, often by moving code or adding a smaller block. A borrow ends at its last use."
+
+[[errors]]
+code = "E0502"
+title = "a read borrow and a write borrow overlap"
+plain = "You can have many readers, or one writer, never both at once. Here a shared reference is still going to be used after a mutable borrow of the same thing. With a Vec this is a real danger: pushing can move the items to new memory, and leave the old reference pointing at freed memory."
+try = "Make the reference's last use come before the change. Or copy or clone the value you need, or keep an index in place of a reference."
+
+[[errors]]
+code = "E0505"
+title = "a value moved while borrowed"
+plain = "Something still holds a reference to this value, and it gets moved before that reference's last use."
+try = "Use the reference before the move, or clone."
+
+[[errors]]
+code = "E0506"
+title = "a value changed while borrowed"
+plain = "A reference to this value is still in use, so it can't be assigned a new one yet."
+try = "Use the reference first, then assign."
+
+[[errors]]
+code = "E0507"
+title = "can't move out of a borrow"
+plain = "You're trying to take ownership of something you only have a reference to. The real owner still expects it to be there."
+try = "Use a reference to the inner value, clone it, or take it out properly with Option::take or std::mem::replace."
+
+[[errors]]
+code = "E0515"
+title = "returning a reference to something local"
+plain = "This returns a reference to a value made inside the function. That value is freed when the function returns, so the reference would point at nothing."
+try = "Return the owned value itself, like String rather than &str."
+
+[[errors]]
+code = "E0560"
+title = "a struct doesn't have this field"
+plain = "This struct literal names a field the struct doesn't have."
+try = "Check the struct's definition."
+
+[[errors]]
+code = "E0596"
+title = "changing something through a read-only path"
+plain = "This tries to change a value, but it isn't mutable here. Either the variable wasn't declared mut, or you only have a & reference to it."
+try = "Declare it with let mut, or take &mut self or &mut T."
+
+[[errors]]
+code = "E0597"
+title = "a value doesn't live long enough"
+plain = "A reference is still in use after the value it points at has gone out of scope. It would be pointing at freed memory."
+try = "Move the value so it lives longer, or end the reference's use sooner, or use an owned value."
+
+[[errors]]
+code = "E0599"
+title = "this method doesn't exist on this type"
+plain = "There's no method with this name for this type. It may be misspelled, belong to a trait you haven't imported, or need a trait bound in generic code."
+try = "Check the type the compiler names, and the std docs for it. A trait must be in scope with use before its methods work."
+
+[[errors]]
+code = "E0603"
+title = "this is private"
+plain = "Everything in a module is private unless marked pub. Code outside the module can't use it."
+try = "Add pub to what should be part of the module's public face, and nothing more."
+
+[[errors]]
+code = "E0616"
+title = "this field is private"
+plain = "A struct's fields are private to its own module, even when the struct is public."
+try = "Add a method that returns what's needed, or mark the field pub if anyone may change it."
+
+[[errors]]
+code = "E0716"
+title = "a temporary value is dropped too soon"
+plain = "A value with no name lives only until the end of this statement, but a reference to it is used later."
+try = "Give it a name with let, so it lives to the end of the block."

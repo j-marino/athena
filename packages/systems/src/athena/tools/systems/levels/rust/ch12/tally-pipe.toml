@@ -1,0 +1,655 @@
+format = 1
+id = "rust/tally-pipe"
+revision = 1
+title = "Project tally, step 3: big files and closed pipes"
+chapter = "ch12"
+order = 30
+book = "https://doc.rust-lang.org/book/ch12-03-improving-error-handling-and-modularity.html"
+teaches = ["BufRead and Read", "streaming", "SIGPIPE and EPIPE", "writeln! and println!"]
+goal = "Make tally survive 'tally files | head -1', and count a file bigger than memory without loading it."
+brief = """
+Here are two real problems that tools run into only after they ship.
+
+1. Run 'tally a b c | head -1'. head reads one line and exits, closing the pipe. The next println!
+   fails, and println! panics on failure, so your tool crashes with an ugly message. This happens to
+   every Rust tool that uses println!. Fix: write with writeln! and handle the error. A closed pipe
+   (io::ErrorKind::BrokenPipe) is normal, so stop quietly with exit code 0. Other write errors
+   should give exit code 1.
+
+2. fs::read loads a whole file into memory. On a 40 GB log file, that's a problem. Add a function
+   count_reader in the library, and use it. It reads from any Read, a chunk at a time, and uses a
+   fixed amount of memory. Remember that a word can be cut in half by the end of a chunk.
+
+The tests check count_reader with a reader that hands out a few bytes at a time, and check the closed
+pipe with a real pipe.
+"""
+open = "src/main.rs"
+
+[[start]]
+path = "Cargo.toml"
+text = '''
+[package]
+name = "tally"
+version = "0.1.0"
+edition = "2024"
+'''
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::io::{self, Read};
+
+/// What `wc` reports for some data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub lines: u64,
+    pub words: u64,
+    pub bytes: u64,
+}
+
+impl Counts {
+    /// Adds another set of counts to this one.
+    pub fn add(&mut self, other: Counts) {
+        self.lines += other.lines;
+        self.words += other.words;
+        self.bytes += other.bytes;
+    }
+}
+
+/// Counts lines, words and bytes, with the same rules as `wc`.
+pub fn count(data: &[u8]) -> Counts {
+    let mut found = Counts { bytes: data.len() as u64, ..Counts::default() };
+    let mut in_word = false;
+    for &byte in data {
+        if byte == b'\n' {
+            found.lines += 1;
+        }
+        let space = byte.is_ascii_whitespace() || byte == 0x0b;
+        if !space && !in_word {
+            found.words += 1;
+        }
+        in_word = !space;
+    }
+    found
+}
+
+/// The same as `count`, for data too big to hold in memory.
+pub fn count_reader<R: Read>(reader: R) -> io::Result<Counts> {
+    let mut data = Vec::new();
+    let mut reader = reader;
+    reader.read_to_end(&mut data)?;
+    Ok(count(&data))
+}
+'''
+
+[[start]]
+path = "src/main.rs"
+text = '''
+use std::env;
+use std::fs::File;
+use std::io;
+use std::process::ExitCode;
+use tally::{Counts, count_reader};
+
+fn main() -> ExitCode {
+    let names: Vec<String> = env::args().skip(1).collect();
+    if names.is_empty() {
+        let found = count_reader(io::stdin()).unwrap();
+        println!("{} {} {}", found.lines, found.words, found.bytes);
+        return ExitCode::SUCCESS;
+    }
+    let mut total = Counts::default();
+    let mut failed = false;
+    for name in &names {
+        match File::open(name).and_then(count_reader) {
+            Ok(found) => {
+                println!("{} {} {} {name}", found.lines, found.words, found.bytes);
+                total.add(found);
+            }
+            Err(error) => {
+                eprintln!("tally: {name}: {error}");
+                failed = true;
+            }
+        }
+    }
+    if names.len() > 1 {
+        println!("{} {} {} total", total.lines, total.words, total.bytes);
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_pipe.rs"
+text = '''
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::io::{self, Read};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use tally::{Counts, count, count_reader};
+
+thread_local! {
+    static LARGEST: Cell<usize> = const { Cell::new(0) };
+}
+
+struct Watching;
+
+unsafe impl GlobalAlloc for Watching {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let _ = LARGEST.try_with(|most| most.set(most.get().max(layout.size())));
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(pointer, layout) }
+    }
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        let _ = LARGEST.try_with(|most| most.set(most.get().max(size)));
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static WATCHING: Watching = Watching;
+
+/// Hands out at most `step` bytes per read, as a network or a slow disk does.
+struct Trickle<'a> {
+    data: &'a [u8],
+    step: usize,
+}
+
+impl Read for Trickle<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let size = self.step.min(self.data.len()).min(buffer.len());
+        buffer[..size].copy_from_slice(&self.data[..size]);
+        self.data = &self.data[size..];
+        Ok(size)
+    }
+}
+
+/// A file that never fits in memory: `left` bytes of a repeating line, made up as it's read.
+struct Endless {
+    left: u64,
+    at: usize,
+}
+
+impl Read for Endless {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        const LINE: &[u8] = b"two words\n";
+        let size = buffer.len().min(self.left as usize);
+        for slot in &mut buffer[..size] {
+            *slot = LINE[self.at % LINE.len()];
+            self.at += 1;
+        }
+        self.left -= size as u64;
+        Ok(size)
+    }
+}
+
+#[test]
+fn a_word_cut_by_a_chunk_is_still_one_word() {
+    let data = b"split across chunks\nand lines  here\n";
+    for step in [1, 2, 3, 7] {
+        let found = count_reader(Trickle { data, step }).unwrap();
+        assert_eq!(found, count(data), "with reads of {step} bytes at a time");
+    }
+}
+
+#[test]
+fn a_read_error_reaches_the_caller() {
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("the disk went away"))
+        }
+    }
+    assert!(count_reader(Broken).is_err());
+}
+
+#[test]
+fn it_is_interrupted_reads_are_retried() {
+    struct Interrupted(u8);
+    impl Read for Interrupted {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.0 += 1;
+            match self.0 {
+                1 => Err(io::ErrorKind::Interrupted.into()),
+                2 => {
+                    buffer[..3].copy_from_slice(b"ok\n");
+                    Ok(3)
+                }
+                _ => Ok(0),
+            }
+        }
+    }
+    let found = count_reader(Interrupted(0)).expect("EINTR means try again, not failure");
+    assert_eq!(found, Counts { lines: 1, words: 1, bytes: 3 });
+}
+
+#[test]
+fn memory_stays_small_on_a_big_input() {
+    LARGEST.with(|most| most.set(0));
+    let found = count_reader(Endless { left: 30_000_000, at: 0 }).unwrap();
+    assert_eq!(found.lines, 3_000_000);
+    let largest = LARGEST.with(Cell::get);
+    assert!(
+        largest < 8 * 1024 * 1024,
+        "it asked for one block of {largest} bytes, and it should read a chunk at a time"
+    );
+}
+
+fn tally_with_closed_stdout(names: &[&Path]) -> (Option<i32>, String) {
+    let (reader, writer) = io::pipe().unwrap();
+    drop(reader);
+    let done = Command::new(env!("CARGO_BIN_EXE_tally"))
+        .args(names)
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    (done.status.code(), String::from_utf8_lossy(&done.stderr).to_string())
+}
+
+#[test]
+fn a_closed_pipe_is_not_a_crash() {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pipe.txt");
+    std::fs::write(&path, b"some data\n").unwrap();
+    let (code, errors) = tally_with_closed_stdout(&[&path, &path]);
+    assert!(!errors.contains("panicked"), "it shouldn't panic on a closed pipe: {errors}");
+    assert_eq!(code, Some(0), "a closed pipe is normal, so the code should be 0: {errors}");
+    assert_eq!(errors, "", "and it should say nothing about it");
+}
+
+#[test]
+fn normal_output_still_works() {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("normal.txt");
+    std::fs::write(&path, b"a b\n").unwrap();
+    let done = Command::new(env!("CARGO_BIN_EXE_tally")).arg(&path).output().unwrap();
+    let text = String::from_utf8_lossy(&done.stdout).to_string();
+    assert!(text.starts_with("1 2 4 "), "got: {text}");
+    assert_eq!(done.status.code(), Some(0));
+}
+
+#[test]
+fn a_missing_file_is_still_exit_code_1() {
+    let done = Command::new(env!("CARGO_BIN_EXE_tally")).arg("/no/such/file").output().unwrap();
+    assert_eq!(done.status.code(), Some(1));
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "a_closed_pipe_is_not_a_crash"
+says = "println! panics when stdout has gone. Write with writeln!(out, ...), which returns a Result you can check for io::ErrorKind::BrokenPipe."
+
+[[feedback]]
+test = "a_word_cut_by_a_chunk_is_still_one_word"
+says = "Keep in_word outside the loop that reads chunks, so a word cut by a chunk's end isn't counted twice."
+
+[hints]
+steps = [
+  "Do the two parts separately. Run a check after each. Start with count_reader in src/lib.rs: a fixed buffer, in a loop.",
+  "let mut buffer = [0u8; 64 * 1024]; loop { match reader.read(&mut buffer) { Ok(0) => break, Ok(n) => ..., Err(e) if e.kind() == io::ErrorKind::Interrupted => continue, Err(e) => return Err(e) } }. in_word has to live outside the loop.",
+  "For main: put the work in fn run(names, out: &mut impl Write) -> io::Result<bool>, using writeln!(out, ...)? for each line. In main: match run(...) { Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS, Err(_) => ExitCode::FAILURE, Ok(true) => ExitCode::SUCCESS, Ok(false) => ExitCode::FAILURE }.",
+]
+
+[[solutions]]
+why = "A fixed buffer for reading. All writing goes through one function, so main handles the closed pipe in one place."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::io::{self, Read};
+
+/// What `wc` reports for some data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub lines: u64,
+    pub words: u64,
+    pub bytes: u64,
+}
+
+impl Counts {
+    /// Adds another set of counts to this one.
+    pub fn add(&mut self, other: Counts) {
+        self.lines += other.lines;
+        self.words += other.words;
+        self.bytes += other.bytes;
+    }
+}
+
+/// Counts lines, words and bytes, with the same rules as `wc`.
+pub fn count(data: &[u8]) -> Counts {
+    count_reader(data).expect("reading from memory can't fail")
+}
+
+/// The same as `count`, for data too big to hold in memory.
+pub fn count_reader<R: Read>(mut reader: R) -> io::Result<Counts> {
+    let mut found = Counts::default();
+    let mut in_word = false;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let size = match reader.read(&mut buffer) {
+            Ok(0) => return Ok(found),
+            Ok(size) => size,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        found.bytes += size as u64;
+        for &byte in &buffer[..size] {
+            if byte == b'\n' {
+                found.lines += 1;
+            }
+            let space = byte.is_ascii_whitespace() || byte == 0x0b;
+            if !space && !in_word {
+                found.words += 1;
+            }
+            in_word = !space;
+        }
+    }
+}
+'''
+[[solutions.files]]
+path = "src/main.rs"
+text = '''
+use std::env;
+use std::fs::File;
+use std::io::{self, Write};
+use std::process::ExitCode;
+use tally::{Counts, count_reader};
+
+/// Writes all the results. Returns whether every file could be read.
+fn run(names: &[String], out: &mut impl Write) -> io::Result<bool> {
+    if names.is_empty() {
+        let found = count_reader(io::stdin())?;
+        writeln!(out, "{} {} {}", found.lines, found.words, found.bytes)?;
+        return Ok(true);
+    }
+    let mut total = Counts::default();
+    let mut all_read = true;
+    for name in names {
+        match File::open(name).and_then(count_reader) {
+            Ok(found) => {
+                writeln!(out, "{} {} {} {name}", found.lines, found.words, found.bytes)?;
+                total.add(found);
+            }
+            Err(error) => {
+                eprintln!("tally: {name}: {error}");
+                all_read = false;
+            }
+        }
+    }
+    if names.len() > 1 {
+        writeln!(out, "{} {} {} total", total.lines, total.words, total.bytes)?;
+    }
+    out.flush()?;
+    Ok(all_read)
+}
+
+fn main() -> ExitCode {
+    let names: Vec<String> = env::args().skip(1).collect();
+    match run(&names, &mut io::stdout().lock()) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        // Whoever was reading has had enough, as with `| head`. That isn't a failure.
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("tally: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+'''
+
+[[solutions]]
+why = "BufReader's fill_buf also reads a chunk at a time, and retries interrupted reads for you."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::io::{self, BufRead, BufReader, Read};
+
+/// What `wc` reports for some data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub lines: u64,
+    pub words: u64,
+    pub bytes: u64,
+}
+
+impl Counts {
+    /// Adds another set of counts to this one.
+    pub fn add(&mut self, other: Counts) {
+        self.lines += other.lines;
+        self.words += other.words;
+        self.bytes += other.bytes;
+    }
+}
+
+/// Counts lines, words and bytes, with the same rules as `wc`.
+pub fn count(data: &[u8]) -> Counts {
+    count_reader(data).expect("reading from memory can't fail")
+}
+
+/// The same as `count`, for data too big to hold in memory.
+pub fn count_reader<R: Read>(reader: R) -> io::Result<Counts> {
+    let mut reader = BufReader::new(reader);
+    let mut found = Counts::default();
+    let mut in_word = false;
+    loop {
+        let chunk = match reader.fill_buf() {
+            Ok(chunk) => chunk,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        if chunk.is_empty() {
+            return Ok(found);
+        }
+        let size = chunk.len();
+        found.bytes += size as u64;
+        found.lines += chunk.iter().filter(|byte| **byte == b'\n').count() as u64;
+        for byte in chunk {
+            let space = byte.is_ascii_whitespace() || *byte == 0x0b;
+            found.words += u64::from(!space && !in_word);
+            in_word = !space;
+        }
+        reader.consume(size);
+    }
+}
+'''
+[[solutions.files]]
+path = "src/main.rs"
+text = '''
+use std::env;
+use std::fs::File;
+use std::io::{self, BufWriter, ErrorKind, Write};
+use std::process::ExitCode;
+use tally::{Counts, count_reader};
+
+fn line(out: &mut impl Write, counts: Counts, name: &str) -> io::Result<()> {
+    writeln!(out, "{} {} {} {name}", counts.lines, counts.words, counts.bytes)
+}
+
+fn work(out: &mut impl Write) -> io::Result<ExitCode> {
+    let names: Vec<String> = env::args().skip(1).collect();
+    if names.is_empty() {
+        line(out, count_reader(io::stdin())?, "")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut total = Counts::default();
+    let mut code = ExitCode::SUCCESS;
+    for name in &names {
+        match File::open(name).and_then(count_reader) {
+            Ok(found) => {
+                line(out, found, name)?;
+                total.add(found);
+            }
+            Err(error) => {
+                eprintln!("{name}: {error}");
+                code = ExitCode::FAILURE;
+            }
+        }
+    }
+    if names.len() > 1 {
+        line(out, total, "total")?;
+    }
+    out.flush()?;
+    Ok(code)
+}
+
+fn main() -> ExitCode {
+    let mut out = BufWriter::new(io::stdout());
+    match work(&mut out) {
+        Ok(code) => code,
+        Err(error) if error.kind() == ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+'''
+
+[[not_solutions]]
+why = "The reader is fixed here, and println! still panics when the pipe has closed."
+expect_says = "shouldn't panic on a closed pipe"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::io::{self, Read};
+
+/// What `wc` reports for some data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub lines: u64,
+    pub words: u64,
+    pub bytes: u64,
+}
+
+impl Counts {
+    /// Adds another set of counts to this one.
+    pub fn add(&mut self, other: Counts) {
+        self.lines += other.lines;
+        self.words += other.words;
+        self.bytes += other.bytes;
+    }
+}
+
+/// Counts lines, words and bytes, with the same rules as `wc`.
+pub fn count(data: &[u8]) -> Counts {
+    count_reader(data).expect("reading from memory can't fail")
+}
+
+/// The same as `count`, for data too big to hold in memory.
+pub fn count_reader<R: Read>(mut reader: R) -> io::Result<Counts> {
+    let mut found = Counts::default();
+    let mut in_word = false;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let size = match reader.read(&mut buffer) {
+            Ok(0) => return Ok(found),
+            Ok(size) => size,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        found.bytes += size as u64;
+        for &byte in &buffer[..size] {
+            if byte == b'\n' {
+                found.lines += 1;
+            }
+            let space = byte.is_ascii_whitespace() || byte == 0x0b;
+            if !space && !in_word {
+                found.words += 1;
+            }
+            in_word = !space;
+        }
+    }
+}
+'''
+
+[[not_solutions]]
+why = "A per-chunk word count looks right, and counts a word twice when a chunk ends inside it."
+expect_says = "a word cut by a chunk is still one word"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::io::{self, Read};
+
+/// What `wc` reports for some data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub lines: u64,
+    pub words: u64,
+    pub bytes: u64,
+}
+
+impl Counts {
+    /// Adds another set of counts to this one.
+    pub fn add(&mut self, other: Counts) {
+        self.lines += other.lines;
+        self.words += other.words;
+        self.bytes += other.bytes;
+    }
+}
+
+/// Counts lines, words and bytes, with the same rules as `wc`.
+pub fn count(data: &[u8]) -> Counts {
+    let mut found = Counts { bytes: data.len() as u64, ..Counts::default() };
+    let mut in_word = false;
+    for &byte in data {
+        if byte == b'\n' {
+            found.lines += 1;
+        }
+        let space = byte.is_ascii_whitespace() || byte == 0x0b;
+        if !space && !in_word {
+            found.words += 1;
+        }
+        in_word = !space;
+    }
+    found
+}
+
+/// The same as `count`, for data too big to hold in memory.
+pub fn count_reader<R: Read>(mut reader: R) -> io::Result<Counts> {
+    let mut total = Counts::default();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok(total),
+            Ok(size) => total.add(count(&buffer[..size])),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+'''
+
+[explain]
+what_changed = "tally now uses a fixed amount of memory, however big the file is. A closed pipe is a normal way for a run to end, not a crash. And Interrupted reads are retried, which real system calls can need."
+bites = "Rust ignores the SIGPIPE signal by default, unlike C. So a C program is silently killed by a closed pipe, and a Rust one gets an error from the write. println! turns that error into a panic. If output might be piped, avoid println! in anything that prints a lot."
+real_world = "This is a real, long-standing wart that shows up in almost every Rust CLI, and tools like ripgrep handle it by hand. Reading with a fixed buffer is how every serious tool handles big files, including wc itself."
+simplified = "The tests stand in for a huge file by making data up as it's read. Real tools also make the reading faster, with larger buffers, and by counting newlines with SIMD."
+links = ["https://doc.rust-lang.org/std/io/trait.Read.html#tymethod.read", "https://doc.rust-lang.org/std/io/enum.ErrorKind.html#variant.BrokenPipe", "https://doc.rust-lang.org/std/macro.println.html#panics"]
+
+[[visuals]]
+title = "What happens in 'tally a b | head -1'"
+kind = "threads"
+lanes = ["tally", "the pipe", "head"]
+[[visuals.steps]]
+at = "1"
+cells = ["writes line 1", "has 'line 1'", "reads line 1"]
+note = "Each program is its own process. The shell connected tally's stdout to head's stdin with a pipe."
+[[visuals.steps]]
+at = "2"
+cells = ["counting...", "empty", "prints it, exits"]
+note = "head has what it asked for, so it exits. Nothing reads the pipe now."
+[[visuals.steps]]
+at = "3"
+cells = ["writes line 2", "reader gone ✗", "(gone)"]
+note = "The kernel refuses the write. A C program gets the SIGPIPE signal and dies quietly. Rust ignores that signal, so the write returns an error, EPIPE, which Rust calls BrokenPipe."
+[[visuals.steps]]
+at = "4"
+cells = ["println! panics ✗", "", ""]
+note = "println! panics on any write error. That's the ugly message you see from many Rust tools."
+[[visuals.steps]]
+at = "5"
+cells = ["writeln! returns Err", "", ""]
+note = "With writeln!, you get a Result. You check for BrokenPipe, and stop with exit code 0, as head wanted. Any other write error, such as a full disk, is a real failure and gets a code of 1."

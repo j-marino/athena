@@ -1,0 +1,228 @@
+format = 1
+id = "rust/vec-reserve"
+revision = 1
+title = "Stop a Vec moving house"
+chapter = "ch08"
+order = 10
+book = "https://doc.rust-lang.org/book/ch08-01-vectors.html"
+teaches = ["Vec", "capacity", "reallocation", "with_capacity", "counting allocations"]
+goal = "Change rows so that it asks the allocator for memory only once, however many rows there are."
+brief = """
+Step through the picture first. It isn't a drawing: Athena builds and runs a small program in the
+sandbox, and shows you the real addresses and capacities from your own machine.
+
+rows makes a list of numbers. It's correct, and it's wasteful: each time the Vec runs out of room, it
+asks for a bigger block and copies everything across. For a list this big, you know the size
+in advance, so that's work you can avoid.
+
+The tests install a counting allocator, the same trick a memory profiler uses, and count how many
+times your function asks for memory. Reaching one allocation means it never moves.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// The numbers 0, 2, 4, and so on: `count` of them.
+pub fn rows(count: usize) -> Vec<u64> {
+    let mut found = Vec::new();
+    for number in 0..count {
+        found.push(number as u64 * 2);
+    }
+    found
+}
+'''
+
+[[hidden]]
+path = "tests/athena_allocs.rs"
+text = '''
+use level::rows;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+// Counts each request on the thread that makes it, so other tests don't get in the way.
+thread_local! {
+    static REQUESTS: Cell<usize> = const { Cell::new(0) };
+}
+
+struct Counting;
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let _ = REQUESTS.try_with(|count| count.set(count.get() + 1));
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(pointer, layout) }
+    }
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        let _ = REQUESTS.try_with(|count| count.set(count.get() + 1));
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+fn requests_while(work: impl FnOnce()) -> usize {
+    let before = REQUESTS.with(Cell::get);
+    work();
+    REQUESTS.with(Cell::get) - before
+}
+
+#[test]
+fn the_numbers_are_right() {
+    assert_eq!(rows(4), [0, 2, 4, 6]);
+    assert_eq!(rows(0), [0u64; 0]);
+}
+
+#[test]
+fn a_million_rows_ask_for_memory_only_once() {
+    let mut kept = Vec::new();
+    let asked = requests_while(|| kept = rows(1_000_000));
+    assert_eq!(kept[999_999], 1_999_998);
+    assert_eq!(asked, 1, "it asked the allocator {asked} times, and once is enough");
+}
+
+#[test]
+fn the_vec_is_exactly_big_enough() {
+    let found = rows(1000);
+    assert_eq!(found.capacity(), 1000, "no room should be left over");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "a_million_rows_ask_for_memory_only_once"
+says = "The Vec is still growing as it goes. You know how many items it will hold before the loop starts, so you can tell it."
+
+[hints]
+steps = [
+  "Step through the picture. What makes the buffer move, and what would stop it moving?",
+  "Vec::new() starts with no room. There's another constructor that takes how many items to make room for.",
+  "let mut found = Vec::with_capacity(count);",
+]
+
+[[solutions]]
+why = "Say how many are coming, once. The rest of the code doesn't change."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// The numbers 0, 2, 4, and so on: `count` of them.
+pub fn rows(count: usize) -> Vec<u64> {
+    let mut found = Vec::with_capacity(count);
+    for number in 0..count {
+        found.push(number as u64 * 2);
+    }
+    found
+}
+'''
+
+[[solutions]]
+why = "collect on a range already knows its length, and uses it. This is why iterators can be as fast as loops."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// The numbers 0, 2, 4, and so on: `count` of them.
+pub fn rows(count: usize) -> Vec<u64> {
+    (0..count as u64).map(|number| number * 2).collect()
+}
+'''
+
+[[not_solutions]]
+why = "Reserving half the room helps, and still moves once, for no benefit."
+expect_says = "times, and once is enough"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// The numbers 0, 2, 4, and so on: `count` of them.
+pub fn rows(count: usize) -> Vec<u64> {
+    let mut found = Vec::with_capacity(count / 2);
+    for number in 0..count {
+        found.push(number as u64 * 2);
+    }
+    found
+}
+'''
+
+[[not_solutions]]
+why = "Asking for far more than needed passes the count, and wastes the memory."
+expect_says = "no room should be left over"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// The numbers 0, 2, 4, and so on: `count` of them.
+pub fn rows(count: usize) -> Vec<u64> {
+    let mut found = Vec::with_capacity(count * 2 + 8);
+    for number in 0..count {
+        found.push(number as u64 * 2);
+    }
+    found
+}
+'''
+
+[explain]
+what_changed = "The Vec now gets its whole buffer before the first push, so it never moves or copies. A growing Vec's total copying is still fair over time, because it doubles, and for large lists it's real work you can avoid."
+bites = "Don't reach for with_capacity everywhere: when you don't know the size, a growing Vec is fine. Capacity isn't a promise of what's used, and it can leave memory reserved that's never filled."
+real_world = "Allocations are a common hot spot in real programs. Memory profilers such as heaptrack and DHAT work a lot like the counter in these tests. A counting allocator is a real technique, too: libraries use it in tests to stop a fast path slowly starting to allocate."
+simplified = "The doubling you saw is what std does today, and it isn't a promise. The docs only say it grows by some factor. Don't write code that depends on the exact capacities."
+links = ["https://doc.rust-lang.org/std/vec/struct.Vec.html#capacity-and-reallocation", "https://doc.rust-lang.org/std/alloc/trait.GlobalAlloc.html"]
+
+[[visuals]]
+title = "A real Vec growing, on this machine"
+kind = "trace"
+about = "These addresses and capacities came from really running this, in the sandbox."
+program = '''
+// Prints each step as a line of JSON, for Athena to draw.
+fn step(note: &str, v: &Vec<u32>, old: Option<usize>) {
+    let cells: Vec<String> = (0..v.capacity())
+        .map(|i| match v.get(i) {
+            Some(value) => format!("\"{value:>3}\""),
+            None => "\" · \"".to_string(),
+        })
+        .collect();
+    let at = v.as_ptr() as usize & 0xffff;
+    let mut heap = String::new();
+    if let Some(old) = old {
+        heap += &format!("{{\"id\":\"old\",\"label\":\"old block ...{old:04x}\",\"freed\":true}},");
+    }
+    if v.capacity() > 0 {
+        heap += &format!(
+            "{{\"id\":\"buf\",\"label\":\"block ...{at:04x}, room for {}\",\"cells\":[{}]}}",
+            v.capacity(),
+            cells.join(",")
+        );
+    }
+    let value = format!("len={} cap={}", v.len(), v.capacity());
+    let arrow = if v.capacity() > 0 { ",\"to\":\"buf\"" } else { "" };
+    println!(
+        "{{\"note\":\"{note}\",\"stack\":[{{\"name\":\"v\",\"value\":\"{value}\"{arrow}}}],\
+         \"heap\":[{}]}}",
+        heap.trim_end_matches(',')
+    );
+}
+
+fn main() {
+    let mut v: Vec<u32> = Vec::new();
+    step("Vec::new() asks for no memory at all. The stack holds a pointer, a length and a capacity.", &v, None);
+    for number in 1..=9u32 {
+        let before = v.as_ptr() as usize & 0xffff;
+        let room = v.capacity();
+        v.push(number * 10);
+        if v.capacity() != room && room > 0 {
+            let note = format!(
+                "No room left. The Vec asked for a block with room for {}, copied {} items across, and freed the old block.",
+                v.capacity(),
+                room
+            );
+            step(&note, &v, Some(before));
+        } else if room == 0 {
+            step("The first push asks for memory. The Vec takes room for a few items, not just one.", &v, None);
+        } else {
+            step("There was room, so nothing moved. Only len went up.", &v, None);
+        }
+    }
+}
+'''

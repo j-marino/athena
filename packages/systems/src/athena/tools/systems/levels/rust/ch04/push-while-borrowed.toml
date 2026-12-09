@@ -1,0 +1,208 @@
+format = 1
+id = "rust/push-while-borrowed"
+revision = 1
+title = "Holding a reference while a Vec moves"
+chapter = "ch04"
+order = 30
+book = "https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html"
+teaches = ["borrow rules", "shared and mutable borrows", "E0502", "reallocation"]
+start_error = "E0502"
+goal = "Make retry_first add \"retry: <first item>\" to the queue, and return the first item's length."
+brief = """
+A job queue retries its first job by adding another entry for it. The code looks reasonable, and it
+hides a real danger that C and C++ programmers know well, called iterator invalidation.
+
+Pushing to a Vec may move all its items to a bigger block of memory. Any reference into the old
+block would then point at freed memory. So the rule is: while a shared reference is still going to
+be used, you can't change the thing it borrows from.
+
+Step through both pictures. The first shows how long each borrow lasts. The second shows what would
+go wrong in memory if Rust allowed this. If the queue is empty, return 0 and add nothing.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// Adds "retry: <first>" to the end of the queue, and returns the byte length of the first job.
+pub fn retry_first(queue: &mut Vec<String>) -> usize {
+    let first = &queue[0];
+    queue.push(format!("retry: {first}"));
+    first.len()
+}
+'''
+
+[[hidden]]
+path = "tests/athena_queue.rs"
+text = '''
+use level::retry_first;
+
+#[test]
+fn it_adds_a_retry_entry() {
+    let mut queue = vec![String::from("backup"), String::from("rotate")];
+    retry_first(&mut queue);
+    assert_eq!(queue, ["backup", "rotate", "retry: backup"]);
+}
+
+#[test]
+fn it_returns_the_length_of_the_first_job() {
+    let mut queue = vec![String::from("backup")];
+    assert_eq!(retry_first(&mut queue), 6);
+}
+
+#[test]
+fn it_works_when_the_vec_has_to_grow() {
+    let mut queue = Vec::with_capacity(1);
+    queue.push(String::from("job"));
+    assert_eq!(retry_first(&mut queue), 3);
+    assert_eq!(queue[1], "retry: job");
+}
+
+#[test]
+fn an_empty_queue_is_left_alone() {
+    let mut queue: Vec<String> = Vec::new();
+    assert_eq!(retry_first(&mut queue), 0, "an empty queue has no first job");
+    assert!(queue.is_empty());
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0502"
+says = "first is still used after the push, so the shared borrow overlaps the mutable one. Work out what you need from first before you push."
+
+[[feedback]]
+test = "an_empty_queue_is_left_alone"
+says = "queue[0] panics on an empty Vec. queue.first() gives an Option, which makes you handle that case."
+
+[hints]
+steps = [
+  "A borrow lasts until its last use. Which line is the last use of first? Could that use happen earlier?",
+  "Work out the length and the new text while you're borrowing, then finish with first, and only then push. For the empty case, queue.first() returns an Option.",
+  "let Some(first) = queue.first() else { return 0 }; let length = first.len(); let retry = format!(\"retry: {first}\"); queue.push(retry); length",
+]
+
+[[solutions]]
+why = "Do all the reading first. The borrow ends at its last use, before the push."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Adds "retry: <first>" to the end of the queue, and returns the byte length of the first job.
+pub fn retry_first(queue: &mut Vec<String>) -> usize {
+    let Some(first) = queue.first() else {
+        return 0;
+    };
+    let length = first.len();
+    let retry = format!("retry: {first}");
+    queue.push(retry);
+    length
+}
+'''
+
+[[solutions]]
+why = "Clone the first job, so nothing refers into the Vec at all. This allocates once more."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Adds "retry: <first>" to the end of the queue, and returns the byte length of the first job.
+pub fn retry_first(queue: &mut Vec<String>) -> usize {
+    if queue.is_empty() {
+        return 0;
+    }
+    let first = queue[0].clone();
+    queue.push(format!("retry: {first}"));
+    first.len()
+}
+'''
+
+[[not_solutions]]
+why = "This builds, because the borrow now ends in time, but an empty queue panics."
+expect_says = "queue[0] panics on an empty Vec"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Adds "retry: <first>" to the end of the queue, and returns the byte length of the first job.
+pub fn retry_first(queue: &mut Vec<String>) -> usize {
+    let length = queue[0].len();
+    let retry = format!("retry: {}", queue[0]);
+    queue.push(retry);
+    length
+}
+'''
+
+[[not_solutions]]
+why = "Moving the first job out of the Vec is refused: the Vec still owns it."
+expect_error = "E0507"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// Adds "retry: <first>" to the end of the queue, and returns the byte length of the first job.
+pub fn retry_first(queue: &mut Vec<String>) -> usize {
+    let first = queue[0];
+    queue.push(format!("retry: {first}"));
+    first.len()
+}
+'''
+
+[explain]
+what_changed = "The read and the write no longer overlap. The shared borrow ends at its last use, which is called non-lexical lifetimes, and only then does the push take its mutable borrow."
+bites = "Adding .clone() here silences the error and works, at the cost of an allocation. Reordering is usually the better fix. Keep an index in place of a reference when you do need to hold a position across changes."
+real_world = "In C++, holding a pointer or iterator into a std::vector across push_back is a well-known source of crashes that only appear when the vector happens to reallocate. Those bugs can stay hidden for years. Here, it's a compile error."
+links = ["https://doc.rust-lang.org/error_codes/E0502.html", "https://doc.rust-lang.org/std/vec/struct.Vec.html#method.first"]
+
+[[visuals]]
+title = "How long each borrow lasts"
+kind = "lifetimes"
+source = '''
+let first = &queue[0];
+queue.push(format!("retry: {first}"));
+first.len()
+'''
+bars = [
+  { name = "first", kind = "shared", from = 1, to = 3 },
+  { name = "push", kind = "mut", from = 2, to = 2 },
+]
+[[visuals.steps]]
+line = 1
+note = "first takes a shared borrow of the queue. It lasts until the last place first is used, and that isn't here."
+[[visuals.steps]]
+line = 2
+note = "push needs a mutable borrow of the queue, and needs it now. first is still alive, because it's used on the next line. Mutable and shared borrows can't overlap, so this is the line the compiler marks."
+bad = [{ line = 2, bar = "push" }]
+[[visuals.steps]]
+line = 3
+note = "This use of first is what keeps the borrow alive. If the length is worked out before the push, the first borrow ends on line 1 or 2, and the two bars no longer overlap."
+bad = [{ line = 2, bar = "push" }]
+
+[[visuals]]
+title = "What would go wrong without the rule"
+kind = "memory"
+[[visuals.steps]]
+note = "The Vec has room for one item, and first points straight at it."
+stack = [
+  { name = "queue", value = "ptr len=1 cap=1", to = "old" },
+  { name = "first", value = "ref to slot 0", to = "old" },
+]
+heap = [{ id = "old", label = "Vec buffer, cap 1", cells = [" job "] }]
+[[visuals.steps]]
+note = "push needs room for two. The Vec asks for a bigger block and moves its items there."
+stack = [
+  { name = "queue", value = "ptr len=2 cap=4", to = "new" },
+  { name = "first", value = "ref to slot 0", to = "old" },
+]
+heap = [
+  { id = "old", label = "old buffer", cells = [" job "] },
+  { id = "new", label = "new buffer, cap 4", cells = [" job ", "retry", " · ", " · "] },
+]
+[[visuals.steps]]
+note = "The old block is freed. first still points at it, and reading it now is a use-after-free. That's the memory bug the borrow rule stops, and why this has to be an error even when the Vec had spare room this time."
+stack = [
+  { name = "queue", value = "ptr len=2 cap=4", to = "new" },
+  { name = "first", value = "dangling", to = "old", dead = true },
+]
+heap = [
+  { id = "old", label = "old buffer", freed = true },
+  { id = "new", label = "new buffer, cap 4", cells = [" job ", "retry", " · ", " · "] },
+]

@@ -1,0 +1,271 @@
+format = 1
+id = "rust/shared-config"
+revision = 1
+title = "Many owners of one config, with Rc"
+chapter = "ch15"
+order = 20
+book = "https://doc.rust-lang.org/book/ch15-04-rc.html"
+teaches = ["Rc", "reference counts", "Rc::clone", "Rc::ptr_eq"]
+start_error = "E0382"
+goal = "Change start_workers so that every worker shares one Config, rather than each having a copy."
+brief = """
+Several workers need the same read-only settings. Each should keep them for as long as it runs, and
+no single worker lasts longer than the others, so no one of them can be the owner. That's what
+Rc is for: a value with several owners, freed when the last one has gone.
+
+The start doesn't build: the first worker takes the Config, so there isn't one for the second.
+
+Step through the picture. It comes from a real program, and the counts are the real values of
+Rc::strong_count. Then change Worker and start_workers. The tests check that every worker points at
+the very same memory, and they check the count as workers go away.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+pub struct Config {
+    pub name: String,
+    pub retries: u32,
+}
+
+pub struct Worker {
+    pub id: usize,
+    pub config: Config,
+}
+
+/// Makes `count` workers that all use the same settings.
+pub fn start_workers(config: Config, count: usize) -> Vec<Worker> {
+    let mut workers = Vec::new();
+    for id in 0..count {
+        workers.push(Worker { id, config });
+    }
+    workers
+}
+'''
+
+[[hidden]]
+path = "tests/athena_rc.rs"
+text = '''
+use level::{Config, start_workers};
+use std::rc::Rc;
+
+fn config() -> Config {
+    Config { name: String::from("build-farm"), retries: 3 }
+}
+
+#[test]
+fn each_worker_has_its_id_and_can_read_the_config() {
+    let workers = start_workers(config(), 3);
+    let ids: Vec<usize> = workers.iter().map(|worker| worker.id).collect();
+    assert_eq!(ids, [0, 1, 2]);
+    assert_eq!(workers[2].config.name, "build-farm");
+    assert_eq!(workers[2].config.retries, 3);
+}
+
+#[test]
+fn all_workers_share_the_same_memory() {
+    let workers = start_workers(config(), 3);
+    assert!(
+        Rc::ptr_eq(&workers[0].config, &workers[2].config),
+        "these should be the same Config, not copies"
+    );
+}
+
+#[test]
+fn the_count_says_how_many_owners_there_are() {
+    let mut workers = start_workers(config(), 3);
+    assert_eq!(Rc::strong_count(&workers[0].config), 3, "one owner per worker");
+    workers.pop();
+    assert_eq!(Rc::strong_count(&workers[0].config), 2, "a worker that's gone gives up its share");
+}
+
+#[test]
+fn the_last_owner_frees_it() {
+    let workers = start_workers(config(), 2);
+    let watch = Rc::downgrade(&workers[0].config);
+    drop(workers);
+    assert!(watch.upgrade().is_none(), "with no owners left, the Config should be freed");
+}
+
+#[test]
+fn no_workers_is_fine() {
+    assert!(start_workers(config(), 0).is_empty());
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+error = "E0382"
+says = "The Config moves into the first worker, and the next time round the loop it's gone. You could clone it, but the goal is one shared Config, so wrap it in an Rc and clone that instead."
+
+[[feedback]]
+test = "all_workers_share_the_same_memory"
+says = "Rc::clone copies a pointer, and config.clone() on a Config would copy the data. Check which one you're doing."
+
+[hints]
+steps = [
+  "Worker's field has to change first: config: Rc<Config>. A Worker can still read through it, because Rc implements Deref.",
+  "Wrap the Config once, before the loop, with Rc::new. Each worker then gets its own Rc, by cloning the Rc. What gets cloned is the pointer, and the count goes up.",
+  "let shared = Rc::new(config); then in the loop: workers.push(Worker { id, config: Rc::clone(&shared) });",
+]
+
+[[solutions]]
+why = "One Rc per worker, all pointing at the same Config."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::rc::Rc;
+
+pub struct Config {
+    pub name: String,
+    pub retries: u32,
+}
+
+pub struct Worker {
+    pub id: usize,
+    pub config: Rc<Config>,
+}
+
+/// Makes `count` workers that all use the same settings.
+pub fn start_workers(config: Config, count: usize) -> Vec<Worker> {
+    let shared = Rc::new(config);
+    let mut workers = Vec::new();
+    for id in 0..count {
+        workers.push(Worker { id, config: Rc::clone(&shared) });
+    }
+    workers
+}
+'''
+
+[[solutions]]
+why = "The same with an iterator. The extra owner made here goes away when the function ends, so the counts come out right."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::rc::Rc;
+
+pub struct Config {
+    pub name: String,
+    pub retries: u32,
+}
+
+pub struct Worker {
+    pub id: usize,
+    pub config: Rc<Config>,
+}
+
+/// Makes `count` workers that all use the same settings.
+pub fn start_workers(config: Config, count: usize) -> Vec<Worker> {
+    let config = Rc::new(config);
+    (0..count).map(|id| Worker { id, config: config.clone() }).collect()
+}
+'''
+
+[[not_solutions]]
+why = "This has an Rc in each worker, and makes a new Config for each. So nothing is shared."
+expect_says = "these should be the same Config, not copies"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::rc::Rc;
+
+pub struct Config {
+    pub name: String,
+    pub retries: u32,
+}
+
+pub struct Worker {
+    pub id: usize,
+    pub config: Rc<Config>,
+}
+
+/// Makes `count` workers that all use the same settings.
+pub fn start_workers(config: Config, count: usize) -> Vec<Worker> {
+    let mut workers = Vec::new();
+    for id in 0..count {
+        let copy = Config { name: config.name.clone(), retries: config.retries };
+        workers.push(Worker { id, config: Rc::new(copy) });
+    }
+    workers
+}
+'''
+
+[[not_solutions]]
+why = "This leaks one share, so the count never reaches zero, and the Config is never freed."
+expect_says = "the Config should be freed"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::rc::Rc;
+
+pub struct Config {
+    pub name: String,
+    pub retries: u32,
+}
+
+pub struct Worker {
+    pub id: usize,
+    pub config: Rc<Config>,
+}
+
+/// Makes `count` workers that all use the same settings.
+pub fn start_workers(config: Config, count: usize) -> Vec<Worker> {
+    let shared = Rc::new(config);
+    let mut workers = Vec::new();
+    for id in 0..count {
+        workers.push(Worker { id, config: Rc::clone(&shared) });
+    }
+    std::mem::forget(shared);
+    workers
+}
+'''
+
+[explain]
+what_changed = "The Config now has as many owners as there are workers. Its memory holds a small count beside it. Each Rc::clone adds one, each drop takes one away, and at zero the Config is freed."
+bites = "Rc isn't for threads. Its count isn't updated atomically, and the compiler refuses to send it to another thread. Use Arc there. Rc also can't free a cycle: two values pointing at each other keep each other's count above zero forever."
+real_world = "C++'s shared_ptr does the same job, always with an atomic count. Rust makes you choose, and that's why Rc is cheap. The Linux kernel has its own counting with refcount_t, and getting those by hand wrong is a regular source of kernel bugs."
+links = ["https://doc.rust-lang.org/std/rc/struct.Rc.html", "https://doc.rust-lang.org/std/rc/index.html"]
+
+[[visuals]]
+title = "Real Rc counts, step by step"
+kind = "trace"
+about = "These counts came from running this with the real Rc, in the sandbox."
+program = '''
+use std::rc::Rc;
+
+// Prints the picture as a line of JSON, for Athena to draw.
+fn step(note: &str, shared: Option<&Rc<String>>, owners: &[&str]) {
+    let stack: Vec<String> = owners
+        .iter()
+        .map(|name| format!("{{\"name\":\"{name}\",\"value\":\"Rc\",\"to\":\"data\"}}"))
+        .collect();
+    let heap = match shared {
+        Some(rc) => format!(
+            "{{\"id\":\"data\",\"label\":\"strong count = {}\",\"text\":\"{}\"}}",
+            Rc::strong_count(rc),
+            rc
+        ),
+        None => "{\"id\":\"data\",\"label\":\"strong count = 0\",\"freed\":true}".to_string(),
+    };
+    println!("{{\"note\":\"{note}\",\"stack\":[{}],\"heap\":[{heap}]}}", stack.join(","));
+}
+
+fn main() {
+    let a = Rc::new(String::from("build-farm"));
+    step("Rc::new puts the data on the heap, with a count beside it. There's one owner.", Some(&a), &["a"]);
+    let b = Rc::clone(&a);
+    step("Rc::clone copies only the pointer, and adds one to the count. The data isn't copied.", Some(&a), &["a", "b"]);
+    {
+        let c = Rc::clone(&a);
+        step("A third owner, in an inner block.", Some(&c), &["a", "b", "c"]);
+    }
+    step("The block ended, so c was dropped. The count goes down, and the data stays.", Some(&a), &["a", "b"]);
+    drop(a);
+    step("a was dropped. b is still an owner, so the data is still alive.", Some(&b), &["b"]);
+    drop(b);
+    step("The last owner has gone, and the count reached 0. Only now is the memory freed.", None, &[]);
+}
+'''

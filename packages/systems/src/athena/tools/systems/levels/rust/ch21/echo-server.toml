@@ -1,0 +1,306 @@
+format = 1
+id = "rust/echo-server"
+revision = 1
+title = "A TCP echo server that survives real clients"
+chapter = "ch21"
+order = 10
+book = "https://doc.rust-lang.org/book/ch21-01-single-threaded.html"
+teaches = ["TcpListener", "TcpStream", "partial reads and writes", "threads per connection", "io::copy"]
+goal = "Make serve echo everything back, to many clients at once, with no panic when a client misbehaves."
+brief = """
+The classic first network server: whatever a client sends, send it back. It's the fastest way to learn
+what TCP really gives you, and there are two surprises here.
+
+1. TCP is a stream of bytes, not of messages. One write can arrive as several reads, and several writes
+   can arrive as one read. A single read call doesn't get 'the message'.
+2. A server has many clients. If it handles one at a time, one quiet client blocks everyone.
+
+The start has both problems, and it panics when a client goes away. Fix serve so that:
+- It echoes every byte, in order, however much is sent, until the client closes its side.
+- Many clients can be connected at once. A silent client doesn't hold up the others.
+- A client disconnecting at a bad moment doesn't stop the server.
+
+This all runs over loopback, on 127.0.0.1, inside the sandbox. It has its own network with nothing
+else on it, so no other machine can reach it, and nor can your own terminal. Athena's tests are the
+clients here.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::io::{Read, Write};
+use std::net::TcpListener;
+
+/// Accepts connections forever, echoing back everything each client sends.
+pub fn serve(listener: TcpListener) {
+    for stream in listener.incoming() {
+        let mut stream = stream.unwrap();
+        let mut buffer = [0u8; 1024];
+        let size = stream.read(&mut buffer).unwrap();
+        stream.write_all(&buffer[..size]).unwrap();
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_echo.rs"
+text = '''
+use level::serve;
+use std::io::{Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::thread;
+use std::time::Duration;
+
+fn start() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || serve(listener));
+    address
+}
+
+fn connect(address: SocketAddr) -> TcpStream {
+    let stream = TcpStream::connect(address).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    stream
+}
+
+#[test]
+fn it_echoes_a_short_message() {
+    let mut client = connect(start());
+    client.write_all(b"hello").unwrap();
+    let mut reply = [0u8; 5];
+    client.read_exact(&mut reply).expect("the server should send back what it got");
+    assert_eq!(&reply, b"hello");
+}
+
+#[test]
+fn it_echoes_more_than_once_on_a_connection() {
+    let mut client = connect(start());
+    for message in [&b"first"[..], &b"second"[..], &b"third"[..]] {
+        client.write_all(message).unwrap();
+        let mut reply = vec![0u8; message.len()];
+        client.read_exact(&mut reply).expect("each message should be echoed, not just the first");
+        assert_eq!(reply, message);
+    }
+}
+
+#[test]
+fn a_big_message_comes_back_whole() {
+    let mut client = connect(start());
+    let message: Vec<u8> = (0..4_000_000u32).map(|number| (number % 251) as u8).collect();
+    let sent = message.clone();
+    let mut writer = client.try_clone().unwrap();
+    // The write has its own thread, because both ends can fill up and wait for each other.
+    let sender = thread::spawn(move || {
+        writer.write_all(&sent).unwrap();
+        writer.shutdown(Shutdown::Write).unwrap();
+    });
+    let mut reply = Vec::new();
+    client.read_to_end(&mut reply).expect("reading it all back shouldn't time out");
+    sender.join().unwrap();
+    assert_eq!(reply.len(), message.len(), "bytes were lost");
+    assert!(reply == message, "the bytes came back different");
+}
+
+#[test]
+fn closing_your_side_closes_the_echo() {
+    let mut client = connect(start());
+    client.write_all(b"bye").unwrap();
+    client.shutdown(Shutdown::Write).unwrap();
+    let mut reply = Vec::new();
+    client.read_to_end(&mut reply).expect("the server should close its side as well");
+    assert_eq!(reply, b"bye");
+}
+
+#[test]
+fn a_silent_client_does_not_hold_up_the_others() {
+    let address = start();
+    let _silent = connect(address);
+    thread::sleep(Duration::from_millis(50));
+    let mut client = connect(address);
+    client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    client.write_all(b"hi").unwrap();
+    let mut reply = [0u8; 2];
+    client.read_exact(&mut reply).expect("one silent client shouldn't block the rest");
+    assert_eq!(&reply, b"hi");
+}
+
+#[test]
+fn a_client_leaving_does_not_stop_the_server() {
+    let address = start();
+    for _ in 0..5 {
+        let mut gone = connect(address);
+        gone.write_all(b"going away").unwrap();
+        drop(gone);
+    }
+    thread::sleep(Duration::from_millis(100));
+    let mut client = connect(address);
+    client.write_all(b"still there?").unwrap();
+    let mut reply = [0u8; 12];
+    client.read_exact(&mut reply).expect("the server should keep going after a client leaves");
+    assert_eq!(&reply, b"still there?");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "a_silent_client_does_not_hold_up_the_others"
+says = "The server is busy with the first client, and it isn't accepting the next. Give each connection its own thread."
+
+[[feedback]]
+test = "it_echoes_more_than_once_on_a_connection"
+says = "One read isn't one message. Keep reading in a loop until read returns 0, which means the client has closed its side."
+
+[hints]
+steps = [
+  "Make it right for one client first: read in a loop until read returns 0. Then give each client its own thread.",
+  "read returning Ok(0) is end of file. Otherwise, write back exactly what you got with write_all. Replace each unwrap: when a client goes away, that's normal, so end this connection, and not the server. thread::spawn with a move closure takes the stream with it.",
+  "for stream in listener.incoming() { let Ok(mut stream) = stream else { continue }; thread::spawn(move || { let mut reader = match stream.try_clone() { Ok(r) => r, Err(_) => return }; let _ = std::io::copy(&mut reader, &mut stream); }); }",
+]
+
+[[solutions]]
+why = "io::copy handles the read and write loop, including the short writes people forget."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::io;
+use std::net::TcpListener;
+use std::thread;
+
+/// Accepts connections forever, echoing back everything each client sends.
+pub fn serve(listener: TcpListener) {
+    for stream in listener.incoming() {
+        let Ok(mut writer) = stream else {
+            continue;
+        };
+        thread::spawn(move || {
+            let Ok(mut reader) = writer.try_clone() else {
+                return;
+            };
+            // A client leaving is normal, so there's nothing to do about an error here.
+            let _ = io::copy(&mut reader, &mut writer);
+        });
+    }
+}
+'''
+
+[[solutions]]
+why = "The loop written out. This is what io::copy does, and it shows that a read can return any amount."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::thread;
+
+fn handle(mut stream: TcpStream) -> io::Result<()> {
+    let mut buffer = [0u8; 16 * 1024];
+    loop {
+        let size = match stream.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(size) => size,
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        stream.write_all(&buffer[..size])?;
+    }
+}
+
+/// Accepts connections forever, echoing back everything each client sends.
+pub fn serve(listener: TcpListener) {
+    for stream in listener.incoming().flatten() {
+        thread::spawn(move || {
+            if let Err(error) = handle(stream) {
+                eprintln!("client went away: {error}");
+            }
+        });
+    }
+}
+'''
+
+[[not_solutions]]
+why = "This loops properly, and it handles one client at a time, so a quiet client stops everyone else."
+expect_says = "one silent client shouldn't block the rest"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
+
+fn handle(mut stream: TcpStream) -> io::Result<()> {
+    let mut buffer = [0u8; 16 * 1024];
+    loop {
+        let size = stream.read(&mut buffer)?;
+        if size == 0 {
+            return Ok(());
+        }
+        stream.write_all(&buffer[..size])?;
+    }
+}
+
+/// Accepts connections forever, echoing back everything each client sends.
+pub fn serve(listener: TcpListener) {
+    for stream in listener.incoming().flatten() {
+        let _ = handle(stream);
+    }
+}
+'''
+
+[[not_solutions]]
+why = "This has threads, and reads only once, so the server stops listening to a client after its first message."
+expect_says = "each message should be echoed"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::thread;
+
+/// Accepts connections forever, echoing back everything each client sends.
+pub fn serve(listener: TcpListener) {
+    for stream in listener.incoming().flatten() {
+        thread::spawn(move || {
+            let mut stream = stream;
+            let mut buffer = [0u8; 1024];
+            if let Ok(size) = stream.read(&mut buffer) {
+                let _ = stream.write_all(&buffer[..size]);
+            }
+        });
+    }
+}
+'''
+
+[explain]
+what_changed = "Your server handles each connection on its own thread, reads until the client is done, and treats a client going away as normal. io::copy deals with data arriving in any size of piece."
+bites = "A thread per connection is simple, and it's fine for hundreds of clients. For tens of thousands, the memory used by their stacks adds up, and that's the problem async runtimes solve, as in the block_on level. A busy server also needs limits, and this one will start a thread for anyone who connects."
+real_world = "Everything on the internet sits on top of what you've seen here. 'One read isn't one message' is the most common networking bug: code that works on loopback, where one write usually does arrive as one read, and fails on a real network."
+simplified = "A real server also has timeouts, so a silent client can't hold a thread forever, and a limit on connections, and it stops cleanly. The next level adds a real protocol."
+links = ["https://doc.rust-lang.org/std/net/struct.TcpListener.html", "https://doc.rust-lang.org/std/io/fn.copy.html", "https://doc.rust-lang.org/std/io/trait.Read.html#tymethod.read"]
+
+[[visuals]]
+title = "One write isn't one read"
+kind = "threads"
+lanes = ["client writes", "the network", "server reads"]
+[[visuals.steps]]
+at = "1"
+cells = ["write 'hello wo'", "h e l l o _ w o", ""]
+note = "TCP gives you a stream of bytes in order. It doesn't keep track of where each of your writes ended."
+[[visuals.steps]]
+at = "2"
+cells = ["write 'rld!'", "h e l l o _ w o r l d !", ""]
+note = "A second write joins the same stream. There's no gap or marker between them."
+[[visuals.steps]]
+at = "3"
+cells = ["", "o _ w o r l d !", "read gets 'hell'"]
+note = "The server's read gets whatever has arrived, so far. Here, four bytes. It's not an error, and it's not the whole message."
+[[visuals.steps]]
+at = "4"
+cells = ["", "", "read gets rest"]
+note = "The next read gets what's left: pieces of two different writes, in one read. So you loop, and you need your own way to tell where a message ends, such as a newline or a length."
+[[visuals.steps]]
+at = "5"
+cells = ["closes its side", "(end of stream)", "read returns 0"]
+note = "Only a read returning 0 means the other side has finished. It's the only reliable end."

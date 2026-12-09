@@ -1,0 +1,243 @@
+format = 1
+id = "rust/tally-counts"
+revision = 1
+title = "Project tally, step 1: count like wc"
+chapter = "ch12"
+order = 10
+book = "https://doc.rust-lang.org/book/ch12-04-testing-the-librarys-functionality.html"
+teaches = ["a library and a binary", "bytes and chars", "matching a real tool"]
+goal = "Make count return the same lines, words and bytes as the real wc program does."
+brief = """
+Over three levels you'll build tally, a small version of the Unix tool wc. It's small enough to finish,
+and real enough to need the things real tools need.
+
+This step is the counting, in a library, so tests don't need any files. count takes raw bytes, because files
+aren't always valid text, and returns how many lines, words and bytes they have.
+
+Careful: wc's rules are specific, and Athena's tests compare your answers with the real wc program:
+- A line is a newline character. "a\\nb" has 1 line, not 2.
+- A word is a run of bytes that aren't whitespace. Spaces, tabs and newlines all separate words.
+- Bytes means bytes: "ë" is 2.
+
+Try wc yourself: printf 'a\\nb' | wc
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+/// What `wc` reports for some data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub lines: u64,
+    pub words: u64,
+    pub bytes: u64,
+}
+
+/// Counts lines, words and bytes, with the same rules as `wc`.
+pub fn count(data: &[u8]) -> Counts {
+    let text = String::from_utf8(data.to_vec()).unwrap();
+    Counts {
+        lines: text.lines().count() as u64,
+        words: text.split(' ').count() as u64,
+        bytes: text.chars().count() as u64,
+    }
+}
+'''
+
+[[hidden]]
+path = "tests/athena_counts.rs"
+text = '''
+use level::{Counts, count};
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+/// What the real wc says, in the C locale so that bytes are bytes.
+fn real_wc(data: &[u8]) -> Counts {
+    let mut child = Command::new("wc")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("wc should be installed");
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(data).unwrap();
+    drop(input);
+    let output = child.wait_with_output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    let numbers: Vec<u64> = text.split_whitespace().map(|word| word.parse().unwrap()).collect();
+    Counts { lines: numbers[0], words: numbers[1], bytes: numbers[2] }
+}
+
+fn same_as_wc(data: &[u8]) {
+    assert_eq!(count(data), real_wc(data), "for the input {:?}", String::from_utf8_lossy(data));
+}
+
+#[test]
+fn nothing_at_all() {
+    same_as_wc(b"");
+}
+
+#[test]
+fn a_last_line_with_no_newline_is_not_counted_as_a_line() {
+    same_as_wc(b"a\nb");
+}
+
+#[test]
+fn words_are_split_by_any_whitespace() {
+    same_as_wc(b"one  two\tthree\nfour\n");
+    same_as_wc(b"   \n\t  ");
+}
+
+#[test]
+fn bytes_are_bytes_not_characters() {
+    same_as_wc("Zoë\n".as_bytes());
+}
+
+#[test]
+fn it_copes_with_data_that_is_not_text() {
+    same_as_wc(&[0xff, 0xfe, b' ', 0x00, b'\n', 0x80]);
+}
+
+#[test]
+fn other_ascii_whitespace_counts_too() {
+    same_as_wc(b"a\rb\x0bc\x0cd");
+}
+
+#[test]
+fn something_bigger() {
+    let mut data = Vec::new();
+    for number in 0..5000 {
+        data.extend_from_slice(format!("line {number} of  words\n").as_bytes());
+    }
+    same_as_wc(&data);
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "it_copes_with_data_that_is_not_text"
+says = "String::from_utf8 fails on bytes that aren't UTF-8. wc works on any file, so work with the bytes themselves."
+
+[hints]
+steps = [
+  "Don't convert to a String at all: a file doesn't have to be valid text. Work with the bytes.",
+  "bytes is data.len(). lines is how many b'\\n' there are. For words, count where a non-space byte follows a space, or starts the data. u8 has is_ascii_whitespace, and it leaves out one byte that wc counts as whitespace (0x0b).",
+  "Walk the bytes with a bool in_word. let space = byte.is_ascii_whitespace() || byte == 0x0b; if !space && !in_word { words += 1; } in_word = !space;",
+]
+
+[[solutions]]
+why = "One pass over the bytes. It needs no extra memory, and works on any data."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// What `wc` reports for some data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub lines: u64,
+    pub words: u64,
+    pub bytes: u64,
+}
+
+/// Counts lines, words and bytes, with the same rules as `wc`.
+pub fn count(data: &[u8]) -> Counts {
+    let mut found = Counts { bytes: data.len() as u64, ..Counts::default() };
+    let mut in_word = false;
+    for &byte in data {
+        if byte == b'\n' {
+            found.lines += 1;
+        }
+        let space = byte.is_ascii_whitespace() || byte == 0x0b;
+        if !space && !in_word {
+            found.words += 1;
+        }
+        in_word = !space;
+    }
+    found
+}
+'''
+
+[[solutions]]
+why = "Iterators, with split on a closure. It reads closer to the rules, and is about as fast."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// What `wc` reports for some data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub lines: u64,
+    pub words: u64,
+    pub bytes: u64,
+}
+
+fn is_space(byte: &u8) -> bool {
+    matches!(*byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+}
+
+/// Counts lines, words and bytes, with the same rules as `wc`.
+pub fn count(data: &[u8]) -> Counts {
+    Counts {
+        lines: data.iter().filter(|byte| **byte == b'\n').count() as u64,
+        words: data.split(is_space).filter(|word| !word.is_empty()).count() as u64,
+        bytes: data.len() as u64,
+    }
+}
+'''
+
+[[not_solutions]]
+why = "str::lines counts a last line with no newline. wc counts newline characters."
+expect_says = "a last line with no newline is not counted as a line"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// What `wc` reports for some data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub lines: u64,
+    pub words: u64,
+    pub bytes: u64,
+}
+
+/// Counts lines, words and bytes, with the same rules as `wc`.
+pub fn count(data: &[u8]) -> Counts {
+    let text = String::from_utf8_lossy(data);
+    Counts {
+        lines: text.lines().count() as u64,
+        words: text.split_whitespace().count() as u64,
+        bytes: data.len() as u64,
+    }
+}
+'''
+
+[[not_solutions]]
+why = "Rust's is_ascii_whitespace leaves out vertical tab, and C's isspace, which wc follows, includes it."
+expect_says = "other ascii whitespace counts too"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+/// What `wc` reports for some data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub lines: u64,
+    pub words: u64,
+    pub bytes: u64,
+}
+
+/// Counts lines, words and bytes, with the same rules as `wc`.
+pub fn count(data: &[u8]) -> Counts {
+    Counts {
+        lines: data.iter().filter(|byte| **byte == b'\n').count() as u64,
+        words: data.split(u8::is_ascii_whitespace).filter(|w| !w.is_empty()).count() as u64,
+        bytes: data.len() as u64,
+    }
+}
+'''
+
+[explain]
+what_changed = "You stopped assuming a file is text. Working on bytes made it correct for any data, and removed a place it could panic. A library crate also lets you test this logic with no files involved."
+bites = "'Same as the real tool' turned out to have details. The vertical tab difference exists because Rust's is_ascii_whitespace follows the WHATWG web standard, and C's isspace, which wc uses, doesn't. When you replace a tool, test against that tool."
+real_world = "Comparing with an existing implementation is called differential testing. It's how projects like uutils, a Rust rewrite of GNU coreutils, find differences from the originals. Your test ran the real wc."
+simplified = "Real wc has more options, and with a UTF-8 locale it can treat multibyte spaces specially. These tests use the C locale, which is a byte at a time."
+links = ["https://doc.rust-lang.org/std/primitive.u8.html#method.is_ascii_whitespace", "https://www.gnu.org/software/coreutils/manual/html_node/wc-invocation.html", "https://github.com/uutils/coreutils"]

@@ -399,6 +399,65 @@
   "--stable",
   "--window"
  ],
+ "systems": [],
+ "systems check": [
+  "--json",
+  "--watch",
+  "-w",
+  "level_id"
+ ],
+ "systems clean": [],
+ "systems error": [
+  "code"
+ ],
+ "systems explain": [
+  "level_id"
+ ],
+ "systems forget": [
+  "--yes",
+  "-y"
+ ],
+ "systems hint": [
+  "level_id",
+  "number"
+ ],
+ "systems list": [
+  "--json",
+  "subject"
+ ],
+ "systems needs": [
+  "--json"
+ ],
+ "systems path": [
+  "level_id"
+ ],
+ "systems picture": [
+  "--all",
+  "level_id"
+ ],
+ "systems play": [
+  "target"
+ ],
+ "systems reset": [
+  "--yes",
+  "-y",
+  "level_id"
+ ],
+ "systems shell": [
+  "level_id"
+ ],
+ "systems show": [
+  "level_id"
+ ],
+ "systems solution": [
+  "level_id"
+ ],
+ "systems start": [
+  "level_id"
+ ],
+ "systems verify": [
+  "target"
+ ],
  "tips": [
   "--all"
  ],

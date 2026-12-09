@@ -1,0 +1,507 @@
+format = 1
+id = "rust/thread-pool"
+revision = 1
+title = "Write a small thread pool"
+chapter = "ch16"
+order = 30
+book = "https://doc.rust-lang.org/book/ch16-02-message-passing.html"
+teaches = ["channels", "Condvar or mpsc", "Box<dyn FnOnce>", "Drop for shutdown", "panics in threads"]
+goal = "Finish ThreadPool: run jobs on a fixed number of threads, wait for them on drop, and survive a panicking job."
+brief = """
+Starting a thread is too slow to do once per request, and a server with no limit can be knocked over
+by making it start too many. So real servers keep a fixed set of threads, and hand each one work from
+a shared queue. This is a thread pool, and it's a small amount of code once you see the shape.
+
+Finish ThreadPool:
+- ThreadPool::new(size) starts exactly size threads. Don't start more for each job.
+- pool.execute(job) queues a closure, and returns at once.
+- When the pool is dropped, it finishes everything already queued, then waits for its threads to end.
+- A job that panics must not lose a worker. The other jobs carry on, and the pool stays the same size.
+
+A job's type is Box<dyn FnOnce() + Send + 'static>. Use a channel or a Mutex and Condvar for the queue.
+Press v to see one worker's life.
+"""
+open = "src/lib.rs"
+
+[[start]]
+path = "src/lib.rs"
+text = '''
+use std::thread::JoinHandle;
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+/// A fixed set of threads that run jobs from a shared queue.
+pub struct ThreadPool {
+    workers: Vec<JoinHandle<()>>,
+}
+
+impl ThreadPool {
+    pub fn new(size: usize) -> ThreadPool {
+        todo!("start {size} threads that wait for jobs")
+    }
+
+    pub fn execute(&self, job: impl FnOnce() + Send + 'static) {
+        let job: Job = Box::new(job);
+        todo!("put the job in the queue: {}", self.workers.len() + job_size(&job))
+    }
+}
+
+fn job_size(_job: &Job) -> usize {
+    0
+}
+'''
+
+[[hidden]]
+path = "tests/athena_pool.rs"
+text = '''
+use level::ThreadPool;
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, Mutex, mpsc};
+use std::thread;
+use std::time::Duration;
+
+/// Fails rather than hangs, if something never finishes.
+fn watched(work: impl FnOnce() + Send + 'static) {
+    let (done, finished) = mpsc::channel();
+    let handle = thread::spawn(move || {
+        work();
+        let _ = done.send(());
+    });
+    match finished.recv_timeout(Duration::from_secs(10)) {
+        Ok(()) => {}
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!("this got stuck: is something still waiting for a job, or for a thread to end?")
+        }
+        // The work itself failed, and its message has already been printed.
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            std::panic::resume_unwind(handle.join().unwrap_err())
+        }
+    }
+}
+
+#[test]
+fn every_job_runs_exactly_once() {
+    watched(|| {
+        let count = Arc::new(AtomicUsize::new(0));
+        let pool = ThreadPool::new(4);
+        for _ in 0..1000 {
+            let count = Arc::clone(&count);
+            pool.execute(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+            });
+        }
+        drop(pool);
+        assert_eq!(count.load(Ordering::SeqCst), 1000, "dropping should wait for every job");
+    });
+}
+
+#[test]
+fn execute_returns_without_waiting_for_the_job() {
+    watched(|| {
+        let pool = ThreadPool::new(1);
+        let (release, wait) = mpsc::channel::<()>();
+        pool.execute(move || {
+            let _ = wait.recv();
+        });
+        // If execute ran the job itself, it would never get here to send this.
+        release.send(()).unwrap();
+    });
+}
+
+#[test]
+fn jobs_run_at_the_same_time() {
+    watched(|| {
+        // Each job waits until all four are running. Without four threads, this can never finish.
+        let barrier = Arc::new(Barrier::new(4));
+        let pool = ThreadPool::new(4);
+        for _ in 0..4 {
+            let barrier = Arc::clone(&barrier);
+            pool.execute(move || {
+                barrier.wait();
+            });
+        }
+    });
+}
+
+#[test]
+fn it_uses_only_as_many_threads_as_it_was_asked_for() {
+    watched(|| {
+        let seen = Arc::new(Mutex::new(HashSet::new()));
+        let pool = ThreadPool::new(3);
+        for _ in 0..500 {
+            let seen = Arc::clone(&seen);
+            pool.execute(move || {
+                seen.lock().unwrap().insert(thread::current().id());
+                thread::sleep(Duration::from_micros(50));
+            });
+        }
+        drop(pool);
+        let used = seen.lock().unwrap().len();
+        assert!(used <= 3, "three workers should do all the jobs, and {used} threads did");
+    });
+}
+
+#[test]
+fn a_job_that_panics_does_not_lose_a_worker() {
+    watched(|| {
+        let pool = ThreadPool::new(1);
+        pool.execute(|| panic!("this job fails on purpose"));
+        let (done, result) = mpsc::channel();
+        pool.execute(move || done.send(42).unwrap());
+        let answer = result.recv_timeout(Duration::from_secs(5));
+        assert_eq!(answer, Ok(42), "the only worker should still be alive after a panic");
+    });
+}
+
+#[test]
+fn an_idle_pool_shuts_down() {
+    watched(|| drop(ThreadPool::new(4)));
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[[feedback]]
+test = "a_job_that_panics_does_not_lose_a_worker"
+says = "A panic ends the thread it's on, unless something catches it. std::panic::catch_unwind can do that around each job, and AssertUnwindSafe lets you wrap the closure."
+
+[[feedback]]
+test = "an_idle_pool_shuts_down"
+says = "Workers are still waiting for jobs that will never come. Tell them it's over: drop the channel's sender, or set a flag and notify a Condvar. Then join them in your Drop."
+
+[hints]
+steps = [
+  "Sketch the shape first: a queue the workers all share, and a loop in each worker that takes a job and runs it. Then there's one question: how does a worker find out it's time to stop?",
+  "mpsc::channel has one receiver and many senders, so the workers need Arc<Mutex<Receiver<Job>>>. Hold the lock only while taking a job, never while running it. recv returns Err once the Sender has been dropped, and that's the signal to stop. Keep the Sender in an Option, so Drop can take it.",
+  "In a worker: loop { let job = queue.lock().unwrap().recv(); match job { Ok(job) => { let _ = catch_unwind(AssertUnwindSafe(job)); } Err(_) => break } }. In Drop: self.sender.take(); then join each worker from self.workers.drain(..).",
+]
+
+[[solutions]]
+why = "A channel as the queue. Dropping the sender tells every worker to finish up and stop."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+/// A fixed set of threads that run jobs from a shared queue.
+pub struct ThreadPool {
+    workers: Vec<JoinHandle<()>>,
+    sender: Option<Sender<Job>>,
+}
+
+impl ThreadPool {
+    pub fn new(size: usize) -> ThreadPool {
+        let (sender, receiver) = mpsc::channel::<Job>();
+        let receiver = Arc::new(Mutex::new(receiver));
+        let workers = (0..size)
+            .map(|_| {
+                let receiver = Arc::clone(&receiver);
+                thread::spawn(move || {
+                    loop {
+                        // The lock is released at the end of this line, before the job runs.
+                        let job = receiver.lock().unwrap().recv();
+                        match job {
+                            Ok(job) => {
+                                let _ = catch_unwind(AssertUnwindSafe(job));
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                })
+            })
+            .collect();
+        ThreadPool { workers, sender: Some(sender) }
+    }
+
+    pub fn execute(&self, job: impl FnOnce() + Send + 'static) {
+        let job: Job = Box::new(job);
+        if let Some(sender) = &self.sender {
+            sender.send(job).expect("workers stop only after the pool is dropped");
+        }
+    }
+}
+
+impl Drop for ThreadPool {
+    fn drop(&mut self) {
+        self.sender.take();
+        for worker in self.workers.drain(..) {
+            let _ = worker.join();
+        }
+    }
+}
+'''
+
+[[solutions]]
+why = "A queue with a Mutex and a Condvar, which is how pools in C are written. It takes more code, and shows what a channel does for you."
+[[solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::collections::VecDeque;
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+#[derive(Default)]
+struct Queue {
+    jobs: VecDeque<Job>,
+    closing: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    queue: Mutex<Queue>,
+    wake: Condvar,
+}
+
+/// A fixed set of threads that run jobs from a shared queue.
+pub struct ThreadPool {
+    workers: Vec<JoinHandle<()>>,
+    shared: Arc<Shared>,
+}
+
+fn worker(shared: &Shared) {
+    loop {
+        let job = {
+            let mut queue = shared.queue.lock().unwrap();
+            loop {
+                if let Some(job) = queue.jobs.pop_front() {
+                    break job;
+                }
+                if queue.closing {
+                    return;
+                }
+                queue = shared.wake.wait(queue).unwrap();
+            }
+        };
+        let _ = panic::catch_unwind(AssertUnwindSafe(job));
+    }
+}
+
+impl ThreadPool {
+    pub fn new(size: usize) -> ThreadPool {
+        let shared = Arc::new(Shared::default());
+        let workers = (0..size)
+            .map(|_| {
+                let shared = Arc::clone(&shared);
+                thread::spawn(move || worker(&shared))
+            })
+            .collect();
+        ThreadPool { workers, shared }
+    }
+
+    pub fn execute(&self, job: impl FnOnce() + Send + 'static) {
+        self.shared.queue.lock().unwrap().jobs.push_back(Box::new(job));
+        self.shared.wake.notify_one();
+    }
+}
+
+impl Drop for ThreadPool {
+    fn drop(&mut self) {
+        self.shared.queue.lock().unwrap().closing = true;
+        self.shared.wake.notify_all();
+        for handle in self.workers.drain(..) {
+            let _ = handle.join();
+        }
+    }
+}
+'''
+
+[[not_solutions]]
+why = "A thread per job gets the work done, and it's what a pool exists to avoid. There's no limit on threads."
+expect_says = "three workers should do all the jobs"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::sync::Mutex;
+use std::thread::{self, JoinHandle};
+
+/// A fixed set of threads that run jobs from a shared queue.
+pub struct ThreadPool {
+    workers: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl ThreadPool {
+    pub fn new(_size: usize) -> ThreadPool {
+        ThreadPool { workers: Mutex::new(Vec::new()) }
+    }
+
+    pub fn execute(&self, job: impl FnOnce() + Send + 'static) {
+        self.workers.lock().unwrap().push(thread::spawn(job));
+    }
+}
+
+impl Drop for ThreadPool {
+    fn drop(&mut self) {
+        for worker in self.workers.lock().unwrap().drain(..) {
+            let _ = worker.join();
+        }
+    }
+}
+'''
+
+[[not_solutions]]
+why = "This has no catch_unwind, so one bad job takes its worker with it. With one worker, nothing else ever runs."
+expect_says = "the only worker should still be alive"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+/// A fixed set of threads that run jobs from a shared queue.
+pub struct ThreadPool {
+    workers: Vec<JoinHandle<()>>,
+    sender: Option<Sender<Job>>,
+}
+
+impl ThreadPool {
+    pub fn new(size: usize) -> ThreadPool {
+        let (sender, receiver) = mpsc::channel::<Job>();
+        let receiver = Arc::new(Mutex::new(receiver));
+        let workers = (0..size)
+            .map(|_| {
+                let receiver = Arc::clone(&receiver);
+                thread::spawn(move || {
+                    loop {
+                        let job = match receiver.lock() {
+                            Ok(queue) => queue.recv(),
+                            Err(_) => break,
+                        };
+                        match job {
+                            Ok(job) => job(),
+                            Err(_) => break,
+                        }
+                    }
+                })
+            })
+            .collect();
+        ThreadPool { workers, sender: Some(sender) }
+    }
+
+    pub fn execute(&self, job: impl FnOnce() + Send + 'static) {
+        if let Some(sender) = &self.sender {
+            let _ = sender.send(Box::new(job));
+        }
+    }
+}
+
+impl Drop for ThreadPool {
+    fn drop(&mut self) {
+        self.sender.take();
+        for worker in self.workers.drain(..) {
+            let _ = worker.join();
+        }
+    }
+}
+'''
+
+[[not_solutions]]
+why = "Holding the lock while the job runs means only one job can run at a time, however many threads there are."
+expect_says = "this got stuck"
+[[not_solutions.files]]
+path = "src/lib.rs"
+text = '''
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::thread::{self, JoinHandle};
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+/// A fixed set of threads that run jobs from a shared queue.
+pub struct ThreadPool {
+    workers: Vec<JoinHandle<()>>,
+    sender: Option<Sender<Job>>,
+}
+
+impl ThreadPool {
+    pub fn new(size: usize) -> ThreadPool {
+        let (sender, receiver) = mpsc::channel::<Job>();
+        let receiver = Arc::new(Mutex::new(receiver));
+        let workers = (0..size)
+            .map(|_| {
+                let receiver = Arc::clone(&receiver);
+                thread::spawn(move || {
+                    loop {
+                        let queue = receiver.lock().unwrap();
+                        match queue.recv() {
+                            Ok(job) => {
+                                let _ = catch_unwind(AssertUnwindSafe(job));
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                })
+            })
+            .collect();
+        ThreadPool { workers, sender: Some(sender) }
+    }
+
+    pub fn execute(&self, job: impl FnOnce() + Send + 'static) {
+        if let Some(sender) = &self.sender {
+            let _ = sender.send(Box::new(job));
+        }
+    }
+}
+
+impl Drop for ThreadPool {
+    fn drop(&mut self) {
+        self.sender.take();
+        for worker in self.workers.drain(..) {
+            let _ = worker.join();
+        }
+    }
+}
+'''
+
+[explain]
+what_changed = "You built what's at the heart of a web server: a limited number of workers, a queue between them and the outside world, and an orderly way to stop. Drop made shutdown automatic, and catch_unwind stopped one bad job from taking a worker with it."
+bites = "The classic mistake is one you saw in a wrong answer: holding the lock while running a job, which makes your pool run one job at a time. 'while let Ok(job) = queue.lock().unwrap().recv()' has this bug, because a temporary lock guard lives for the whole loop body. Using 'let job = ...' on its own line avoids it."
+real_world = "Rayon, Tokio's blocking pool, and nginx's workers all have this shape. Real ones add work stealing, so that a thread with nothing to do can take from another's queue, and a limit on the queue's size, so that a flood of jobs slows the sender rather than using up memory."
+simplified = "This queue has no size limit, and it doesn't report panics to anyone. A real pool should do both."
+links = ["https://doc.rust-lang.org/std/sync/mpsc/index.html", "https://doc.rust-lang.org/std/sync/struct.Condvar.html", "https://doc.rust-lang.org/std/panic/fn.catch_unwind.html", "https://doc.rust-lang.org/book/ch21-02-multithreaded.html"]
+
+[[visuals]]
+title = "Two workers, one queue"
+kind = "threads"
+lanes = ["main", "queue", "worker 1", "worker 2"]
+[[visuals.steps]]
+at = "1"
+cells = ["new(2)", "(empty)", "waits for a job", "waits for a job"]
+note = "Both workers start right away. They use no CPU while waiting: the OS puts them to sleep."
+[[visuals.steps]]
+at = "2"
+cells = ["execute(a)", "a", "waits for a job", "waits for a job"]
+note = "execute puts a job in the queue, and returns at once. main isn't held up."
+[[visuals.steps]]
+at = "3"
+cells = ["execute(b, c)", "b c", "runs a", "waits for a job"]
+note = "Worker 1 woke up, took a job, and released the lock before running it. So worker 2 can take a job as well."
+[[visuals.steps]]
+at = "4"
+cells = ["", "c", "runs a", "runs b"]
+note = "Two jobs at once. c has to wait in the queue. This is how the pool limits what's going on."
+[[visuals.steps]]
+at = "5"
+cells = ["drop(pool)", "c, then closed", "runs a", "runs b"]
+note = "Drop takes away the sender. The queue is now closed to new jobs, but c is still in it, and will run."
+[[visuals.steps]]
+at = "6"
+cells = ["join ░░", "closed", "runs c", "sees closed: ends"]
+note = "recv returns an error only when the queue is empty and closed. So worker 2 ends, while worker 1 finishes the last job. main is waiting in join."
+[[visuals.steps]]
+at = "7"
+cells = ["all done", "", "sees closed: ends", "(ended)"]
+note = "All jobs ran, and all threads ended. Nothing was lost, and nothing is left running."

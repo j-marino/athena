@@ -1,0 +1,210 @@
+format = 1
+id = "rust/sum-stdin"
+revision = 1
+title = "A small tool that survives bad input"
+chapter = "ch02"
+order = 10
+book = "https://doc.rust-lang.org/book/ch02-00-guessing-game-tutorial.html"
+teaches = ["stdin", "parse", "match on Result", "stderr"]
+goal = "Make the program add the whole numbers it reads, warn about bad lines on stderr, and keep going."
+brief = """
+This program reads numbers from standard input, one per line, and prints their total. People pipe
+files into tools like this, and real files have mistakes in them. At the moment, one bad line
+crashes the whole program with a panic.
+
+What it should do:
+- Print only the total on stdout, so another program can read it.
+- For a line that isn't a whole number, print a warning on stderr that includes that line, and
+  carry on.
+- Skip blank lines without a warning.
+- Allow spaces around a number.
+
+To try it yourself: printf '1\\nx\\n2\\n' | cargo run
+"""
+open = "src/main.rs"
+
+[[start]]
+path = "src/main.rs"
+text = '''
+use std::io;
+
+fn main() {
+    let mut total: i64 = 0;
+    for line in io::stdin().lines() {
+        let line = line.expect("couldn't read a line");
+        let number: i64 = line.parse().unwrap();
+        total += number;
+    }
+    println!("{total}");
+}
+'''
+
+[[hidden]]
+path = "tests/athena_sum.rs"
+text = '''
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+fn run(input: &str) -> (String, String, bool) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_level"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let done = child.wait_with_output().unwrap();
+    (
+        String::from_utf8_lossy(&done.stdout).trim().to_string(),
+        String::from_utf8_lossy(&done.stderr).to_string(),
+        done.status.success(),
+    )
+}
+
+#[test]
+fn good_numbers_are_added() {
+    let (out, _, ok) = run("1\n2\n39\n");
+    assert_eq!(out, "42");
+    assert!(ok);
+}
+
+#[test]
+fn a_bad_line_does_not_stop_it() {
+    let (out, _, ok) = run("1\nnot a number\n2\n");
+    assert_eq!(out, "3", "the total should only count the good lines");
+    assert!(ok, "the program should still exit normally, not panic");
+}
+
+#[test]
+fn a_bad_line_gets_a_warning_on_stderr_naming_it() {
+    let (out, err, _) = run("1\nnot a number\n");
+    assert!(err.contains("not a number"), "stderr should name the bad line, and it said: {err}");
+    assert!(!out.contains("not a number"), "stdout should only hold the total");
+}
+
+#[test]
+fn blank_lines_are_skipped_quietly() {
+    let (out, err, _) = run("\n5\n   \n");
+    assert_eq!(out, "5");
+    assert_eq!(err, "", "a blank line isn't a mistake, so it shouldn't get a warning");
+}
+
+#[test]
+fn spaces_around_a_number_are_fine() {
+    let (out, err, _) = run("  7  \n-2\n");
+    assert_eq!(out, "5");
+    assert_eq!(err, "");
+}
+
+#[test]
+fn no_input_gives_zero() {
+    assert_eq!(run("").0, "0");
+}
+'''
+
+[[checks]]
+type = "tests"
+
+[hints]
+steps = [
+  "parse returns a Result: either the number, or an error. unwrap crashes on the error. What could you do in each case?",
+  "A match on line.trim().parse::<i64>() gives you an Ok(number) arm and an Err(_) arm. Check for a blank line first. eprintln! prints to stderr.",
+  "let text = line.trim(); if text.is_empty() { continue; } then match text.parse::<i64>() { Ok(n) => total += n, Err(_) => eprintln!(\"skipping: {text}\") }",
+]
+
+[[solutions]]
+why = "Match on the Result, and deal with both outcomes."
+[[solutions.files]]
+path = "src/main.rs"
+text = '''
+use std::io;
+
+fn main() {
+    let mut total: i64 = 0;
+    for line in io::stdin().lines() {
+        let line = line.expect("couldn't read a line");
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        match text.parse::<i64>() {
+            Ok(number) => total += number,
+            Err(_) => eprintln!("skipping, not a whole number: {text}"),
+        }
+    }
+    println!("{total}");
+}
+'''
+
+[[solutions]]
+why = "The same logic with let else, which keeps the normal path unindented."
+[[solutions.files]]
+path = "src/main.rs"
+text = '''
+use std::io;
+
+fn main() {
+    let mut total: i64 = 0;
+    for line in io::stdin().lines().map_while(Result::ok) {
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let Ok(number) = text.parse::<i64>() else {
+            eprintln!("bad line: {text}");
+            continue;
+        };
+        total += number;
+    }
+    println!("{total}");
+}
+'''
+
+[[not_solutions]]
+why = "Treating a bad line as zero hides the mistake from whoever made the file."
+expect_says = "stderr should name the bad line"
+[[not_solutions.files]]
+path = "src/main.rs"
+text = '''
+use std::io;
+
+fn main() {
+    let mut total: i64 = 0;
+    for line in io::stdin().lines() {
+        let line = line.expect("couldn't read a line");
+        total += line.trim().parse::<i64>().unwrap_or(0);
+    }
+    println!("{total}");
+}
+'''
+
+[[not_solutions]]
+why = "A warning on stdout gets mixed in with the answer, and breaks whatever reads the output."
+expect_says = "the total should only count the good lines"
+[[not_solutions.files]]
+path = "src/main.rs"
+text = '''
+use std::io;
+
+fn main() {
+    let mut total: i64 = 0;
+    for line in io::stdin().lines() {
+        let line = line.expect("couldn't read a line");
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        match text.parse::<i64>() {
+            Ok(number) => total += number,
+            Err(_) => println!("skipping: {text}"),
+        }
+    }
+    println!("{total}");
+}
+'''
+
+[explain]
+what_changed = "A failure that was a crash became a value you handle. parse returns a Result, so the type itself tells you it can fail, and match makes you decide what happens."
+bites = "unwrap is fine in a quick experiment, and it's a crash waiting to happen on input you don't control. Files, network data and anything a person typed can always be wrong."
+real_world = "Unix tools keep stdout for results and stderr for complaints. That's why 'tool | sort' still shows you errors on the screen, and doesn't sort them in with the data."
+links = ["https://doc.rust-lang.org/std/primitive.str.html#method.parse", "https://doc.rust-lang.org/std/macro.eprintln.html"]
