@@ -6,9 +6,13 @@ out. Warnings come from fixed patterns on the text. They can miss things, so no 
 a command is safe.
 """
 
+import json
+import os
 import re
 import shlex
+import shutil
 from dataclasses import dataclass
+from pathlib import Path
 
 from athena.contract import Action, Finding, Report
 from athena.core import flag_notes
@@ -16,6 +20,8 @@ from athena.safety import probe
 
 DOMAIN = "shell"
 MAX_MEANING = 90
+# Raise this when parse_manual changes, so cached results from the old parser aren't used.
+PARSER_VERSION = 2
 _FLAG_LINE = re.compile(r"^\s+(-[^\s].*)$")
 _OPTION = re.compile(
     r"(--?[A-Za-z0-9][A-Za-z0-9-]*)"  # The flag, then at most one value, like =DIR, <n> or [=WHEN].
@@ -123,7 +129,58 @@ def _manual(program: str, subcommand: str, read=probe.read_manual) -> str:
     return read(program)
 
 
-def explain(command: str, read=probe.read_manual) -> list[Stage]:
+def _cache_dir() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "athena" / "flag-notes"
+
+
+def _stamp(program: str) -> str:
+    """Changes when the program is updated, and so, usually, its manual. Nothing is run."""
+    found = shutil.which(program)
+    if not found:
+        return ""
+    try:
+        info = os.stat(found)
+    except OSError:
+        return ""
+    return f"{PARSER_VERSION}:{info.st_mtime_ns}:{info.st_size}"
+
+
+def _looked_up(program: str, subcommand: str, read) -> tuple[dict[str, str], str]:
+    """A manual's flags and summary, kept in ~/.cache/athena/flag-notes until the program changes.
+
+    Reading a manual takes 10 to 200 ms, so each is only parsed once. A cache file that's damaged
+    or doesn't match is simply read again from the manual.
+    """
+    if read is not None:
+        text = _manual(program, subcommand, read)
+        return (parse_manual(text) if text else {}), _summary(text)
+    stamp = _stamp(program)
+    file = _cache_dir() / f"{program}-{subcommand or '_'}.json"
+    if stamp:
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+            flags, summary = data["flags"], data["summary"]
+            valid = isinstance(flags, dict) and isinstance(summary, str)
+            if valid and data.get("stamp") == stamp:
+                if all(isinstance(k, str) and isinstance(v, str) for k, v in flags.items()):
+                    return flags, summary
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    text = _manual(program, subcommand, probe.read_manual)
+    flags, summary = (parse_manual(text) if text else {}), _summary(text)
+    if stamp and text:
+        try:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            temp = file.with_name(f".{file.name}.tmp")
+            temp.write_text(json.dumps({"stamp": stamp, "flags": flags, "summary": summary}))
+            os.replace(temp, file)
+        except OSError:
+            pass  # Without a cache it's only slower.
+    return flags, summary
+
+
+def explain(command: str, read=None) -> list[Stage]:
     """Each part of a command, and what its flags mean, as far as Athena can honestly say."""
     stages = []
     for part in flag_notes._stages(command):
@@ -138,8 +195,8 @@ def explain(command: str, read=probe.read_manual) -> list[Stage]:
             note.flag: note.meaning
             for note in flag_notes.notes_for(" ".join(shlex.quote(w) for w in words))
         }
-        text = _manual(program, subcommand if probe.valid_program(subcommand) else "", read)
-        manual = parse_manual(text) if text else {}
+        subcommand = subcommand if probe.valid_program(subcommand) else ""
+        manual, summary = _looked_up(program, subcommand, read)
         flags, unknown = [], []
         seen: set[str] = set()
         for word in words[1:]:
@@ -161,7 +218,7 @@ def explain(command: str, read=probe.read_manual) -> list[Stage]:
                     flags.append(Explained(name, manual[name], "manual"))
             else:
                 unknown.append(name)
-        stages.append(Stage(program, _summary(text), tuple(flags), tuple(unknown)))
+        stages.append(Stage(program, summary, tuple(flags), tuple(unknown)))
     return stages
 
 
