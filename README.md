@@ -1,6 +1,5 @@
 # Athena
-
-Understand and improve your Linux machine, and learn as you go. Athena shows who can get into your machine and what's holding it back, explains commands, teaches through real hands-on levels, and helps with CTFs. There's no AI in it, and it never changes anything by itself.
+![alt text](image.png)
 
 > **Early development.** Expect bugs. Results can include false positives or errors, so check anything important yourself. Commands and file formats may still change.
 
