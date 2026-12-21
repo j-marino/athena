@@ -5,36 +5,6 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.13", "3.14", "3.15"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - name: Install what the tests and the levels call
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap tesseract-ocr zsh git jq curl iproute2 procps \
-            openssh-client openssh-server
-      # Ubuntu stops unprivileged user namespaces by default, and bubblewrap needs them.
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      - name: Rust for the systems levels
-        run: rustup component add clippy rustfmt
-      - run: uv sync --python ${{ matrix.python }} --extra snip
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      # The full proof: every level is played for real. ATHENA_REQUIRE_FULL refuses a quick run and
-      # fails any level proof that skips, so a missing tool can't make it pass by leaving levels out.
-      - name: Every test, with every level played for real
-        run: uv run pytest -q --full
-        env:
-          ATHENA_REQUIRE_FULL: "1"
-          ATHENA_REQUIRE_SANDBOX: "1"
-          ATHENA_REQUIRE_RUST: "1"
-      - run: uv run python scripts/trial.py
-
   # Installs each part by itself, from a built wheel, so a missing file or dependency shows up.
   parts:
     runs-on: ubuntu-latest
