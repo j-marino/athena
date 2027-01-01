@@ -108,7 +108,7 @@ def index() -> str:
         if not command.part:
             first, _space, rest = command.name.partition(" ")
             groups.setdefault(first, []).append(rest.split(" ")[0])
-    lines = ["athena: check this Linux machine, and CTF and recon tools. No AI in it.", ""]
+    lines = ["athena: check this Linux machine, and share tasks and notes. No AI in it.", ""]
     alone = []
     for name, below in groups.items():
         inside = [word for word in dict.fromkeys(below) if word]

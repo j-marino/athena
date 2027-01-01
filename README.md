@@ -2,7 +2,7 @@
 
 ![The agent task board](docs/images/agents.svg)
 
-A Linux toolkit for you and your AI agents: check a machine's health and security, see what's on your network, and work through CTF and OSINT challenges. It has a terminal interface and a command line, and there's no AI inside. Answers come from written rules, so anyone can check them.
+A Linux toolkit for you and your AI agents: check a machine's health and security, share tasks and notes between agents, and look things up. It has a terminal interface and a command line, and there's no AI inside. Answers come from written rules, so anyone can check them.
 
 > **Early development.** Expect bugs and false positives, and check anything important yourself.
 
@@ -18,15 +18,13 @@ git clone https://github.com/j-marino/athena.git && cd athena
 uv tool install '.[all]'
 ```
 
-Or pick the parts you want, like `'.[linux,recon]'`:
+Or pick the parts you want, like `'.[linux,library]'`:
 
 | Part | What it does | Start with |
 |---|---|---|
 | `linux` | Health, security, packages, logs and boot time | `athena overview` |
-| `recon` | USB devices, connections, nearby radios and your own network | `athena recon` |
 | `fleet` | Your own machines on Tailscale | `athena fleet status` |
 | `library` | Notes your AI agents keep, which you check | `athena lib status` |
-| `ctf` | Flags, hidden data, decoding, web challenges and wordlists | `athena ctf analyze PATH` |
 | `osint` | Usernames, links, IPs and CVEs | `athena osint username NAME` |
 | `screen` | Screen capture, QR codes and text. Needs KDE Plasma on Wayland | `athena screen snip` |
 
@@ -98,7 +96,6 @@ What's stored and sent, in full, is in the [reference](docs/reference.md#privacy
 ```sh
 uv sync
 uv run pytest -q                       # includes lint and formatting
-uv run python scripts/trial.py         # solves the sample CTF challenges
 uv run python scripts/screenshots.py   # redraws the pictures here, from made-up data
 ```
 

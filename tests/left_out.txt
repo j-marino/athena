@@ -1,0 +1,71 @@
+# Tests this branch leaves out, as each uses the CTF or recon part, which aren't here.
+# main has both parts and runs them all. tests/conftest.py reads this.
+tests/core/test_ask.py::test_a_part_that_is_not_installed_is_named_not_answered
+tests/core/test_ask.py::test_it_answers_most_realistic_questions_correctly
+tests/core/test_ask.py::test_the_page_answers_without_freezing
+tests/core/test_catalogue.py::test_a_question_finds_its_command[decode this base64 string-decode auto]
+tests/core/test_catalogue.py::test_a_question_finds_its_command[draw a map of the network-recon map]
+tests/core/test_catalogue.py::test_a_question_finds_its_command[find hidden pages on a website-web discover]
+tests/core/test_catalogue.py::test_a_question_finds_its_command[find the flag in this challenge file-ctf analyze]
+tests/core/test_catalogue.py::test_a_question_finds_its_command[get the rockyou wordlist-wordlists get]
+tests/core/test_catalogue.py::test_a_question_finds_its_command[is there something hidden in this image-steg analyze]
+tests/core/test_catalogue.py::test_a_question_finds_its_command[is this usb stick dangerous-recon usb]
+tests/core/test_catalogue.py::test_a_question_finds_its_command[look at a site's headers and cookies-web inspect]
+tests/core/test_catalogue.py::test_a_question_finds_its_command[what devices are on my home network-recon network devices]
+tests/core/test_catalogue.py::test_a_question_finds_its_command[what is my public ip address-recon public]
+tests/core/test_catalogue.py::test_a_question_finds_its_command[what wifi networks are nearby-recon radio]
+tests/core/test_catalogue.py::test_a_question_finds_its_command[which programs are talking to the internet-recon connections]
+tests/core/test_catalogue.py::test_help_in_a_pipe_is_an_index_and_the_manual_is_whole
+tests/core/test_cli_assist.py::test_a_failed_steghide_offers_words_from_the_challenge
+tests/core/test_cli_assist.py::test_a_failed_steghide_suggests_stegseek
+tests/core/test_cli_assist.py::test_a_failed_unzip_suggests_cracking_it
+tests/core/test_cli_assist.py::test_a_file_name_cannot_add_commands_to_a_run
+tests/core/test_cli_assist.py::test_after_extracting_it_suggests_analysing_what_came_out
+tests/core/test_cli_assist.py::test_a_missing_tool_gets_an_install_command
+tests/core/test_cli_assist.py::test_an_idea_is_not_repeated_in_the_same_terminal
+tests/core/test_cli_assist.py::test_a_package_that_does_not_exist_is_never_named
+tests/core/test_cli_assist.py::test_a_run_refuses_a_file_that_has_gone
+tests/core/test_cli_assist.py::test_files_get_a_script_from_your_recipes
+tests/core/test_cli_assist.py::test_globs_and_mismatched_names_are_noticed
+tests/core/test_cli_assist.py::test_install_commands_follow_the_distro
+tests/core/test_cli_assist.py::test_only_looking_inside_is_not_extracting
+tests/core/test_cli_assist.py::test_running_a_suggestion_finds_flags_in_the_sandbox
+tests/core/test_cli_assist.py::test_strings_can_be_run_on_a_real_file
+tests/core/test_cli_assist.py::test_sudo_and_variables_are_looked_past
+tests/core/test_cli_assist.py::test_web_and_service_commands
+tests/core/test_cli_assist.py::test_without_bubblewrap_nothing_runs
+tests/core/test_cli_assist.py::test_without_the_linux_ideas_ctf_still_finds_the_package
+tests/core/test_fast_cli.py::test_report_commands_take_the_agent_format
+tests/core/test_flags_equivalence.py
+tests/core/test_helpfulness.py
+tests/core/test_isolated.py
+tests/core/test_layers.py
+tests/core/test_parts.py::test_a_missing_part_is_named
+tests/core/test_progress.py
+tests/core/test_recipe_scan.py::test_quiet_recipes_only_add_flags_and_clues
+tests/core/test_recipe_scan.py::test_recipes_run_and_their_output_becomes_findings
+tests/core/test_report.py
+tests/core/test_scan_speed.py
+tests/core/test_wordlists.py
+tests/domains/test_ctf_hint.py
+tests/domains/test_shell_assist.py::test_a_part_can_be_turned_off
+tests/test_architecture.py::test_core_works_with_no_parts_installed
+tests/test_architecture.py::test_recon_works_with_no_other_part_installed
+tests/test_assistant.py::test_real_tools_work_together
+tests/test_assist_cli.py::test_a_parts_ideas_can_be_turned_off_from_the_command_line
+tests/test_assist_ui.py
+tests/test_cli_compat.py::test_no_command_or_option_was_removed
+tests/test_json_output.py::test_listing_commands_use_the_same_outer_shape[arguments3]
+tests/test_json_output.py::test_listing_commands_use_the_same_outer_shape[arguments4]
+tests/test_json_output.py::test_listing_commands_use_the_same_outer_shape[arguments5]
+tests/test_json_output.py::test_real_reports_match_the_schema
+tests/test_json_output.py::test_the_reasons_list_has_no_leftovers
+tests/test_manual.py::test_each_command_keeps_its_own_short_help
+tests/test_manual.py::test_the_manual_has_every_command_and_option
+tests/test_no_empty_findings.py
+tests/test_recipes_cli.py::test_ctf_analyze_only_goes_into_subfolders_with_recursive
+tests/test_recipes_ui.py
+tests/test_root_guard.py::test_the_override_reaches_the_command
+tests/test_themes.py
+tests/tui/test_report_copy.py::test_the_recon_page_copies_and_keeps_quit_in_the_footer
+tests/tui/test_sidebar.py::test_installed_parts_follow_the_catalogue_order

@@ -5,12 +5,10 @@ requires-python = ">=3.13"
 [manifest]
 members = [
     "athena",
-    "athena-ctf",
     "athena-fleet",
     "athena-library",
     "athena-linux",
     "athena-osint",
-    "athena-recon",
     "athena-screen",
 ]
 
@@ -48,16 +46,11 @@ dependencies = [
 
 [package.optional-dependencies]
 all = [
-    { name = "athena-ctf" },
     { name = "athena-fleet" },
     { name = "athena-library" },
     { name = "athena-linux" },
     { name = "athena-osint" },
-    { name = "athena-recon" },
     { name = "athena-screen" },
-]
-ctf = [
-    { name = "athena-ctf" },
 ]
 fleet = [
     { name = "athena-fleet" },
@@ -71,30 +64,23 @@ linux = [
 osint = [
     { name = "athena-osint" },
 ]
-recon = [
-    { name = "athena-recon" },
-]
 screen = [
     { name = "athena-screen" },
 ]
 snip = [
-    { name = "athena-ctf" },
     { name = "athena-fleet" },
     { name = "athena-library" },
     { name = "athena-linux" },
     { name = "athena-osint" },
-    { name = "athena-recon" },
     { name = "athena-screen", extra = ["snip"] },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "athena-ctf" },
     { name = "athena-fleet" },
     { name = "athena-library" },
     { name = "athena-linux" },
     { name = "athena-osint" },
-    { name = "athena-recon" },
     { name = "athena-screen" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -105,9 +91,6 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "athena-ctf", marker = "extra == 'all'", editable = "packages/ctf" },
-    { name = "athena-ctf", marker = "extra == 'ctf'", editable = "packages/ctf" },
-    { name = "athena-ctf", marker = "extra == 'snip'", editable = "packages/ctf" },
     { name = "athena-fleet", marker = "extra == 'all'", editable = "packages/fleet" },
     { name = "athena-fleet", marker = "extra == 'fleet'", editable = "packages/fleet" },
     { name = "athena-fleet", marker = "extra == 'snip'", editable = "packages/fleet" },
@@ -120,9 +103,6 @@ requires-dist = [
     { name = "athena-osint", marker = "extra == 'all'", editable = "packages/osint" },
     { name = "athena-osint", marker = "extra == 'osint'", editable = "packages/osint" },
     { name = "athena-osint", marker = "extra == 'snip'", editable = "packages/osint" },
-    { name = "athena-recon", marker = "extra == 'all'", editable = "packages/recon" },
-    { name = "athena-recon", marker = "extra == 'recon'", editable = "packages/recon" },
-    { name = "athena-recon", marker = "extra == 'snip'", editable = "packages/recon" },
     { name = "athena-screen", marker = "extra == 'all'", editable = "packages/screen" },
     { name = "athena-screen", marker = "extra == 'screen'", editable = "packages/screen" },
     { name = "athena-screen", extras = ["snip"], marker = "extra == 'snip'", editable = "packages/screen" },
@@ -130,41 +110,20 @@ requires-dist = [
     { name = "textual", specifier = ">=1.0" },
     { name = "typer", specifier = ">=0.28,<0.29" },
 ]
-provides-extras = ["ctf", "osint", "screen", "linux", "recon", "library", "fleet", "all", "snip"]
+provides-extras = ["osint", "screen", "linux", "library", "fleet", "all", "snip"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "athena-ctf", editable = "packages/ctf" },
     { name = "athena-fleet", editable = "packages/fleet" },
     { name = "athena-library", editable = "packages/library" },
     { name = "athena-linux", editable = "packages/linux" },
     { name = "athena-osint", editable = "packages/osint" },
-    { name = "athena-recon", editable = "packages/recon" },
     { name = "athena-screen", editable = "packages/screen" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-asyncio", specifier = ">=0.25" },
     { name = "pytest-xdist", specifier = ">=3.6" },
     { name = "qrcode", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.9" },
-]
-
-[[package]]
-name = "athena-ctf"
-version = "0.1.0"
-source = { editable = "packages/ctf" }
-dependencies = [
-    { name = "athena" },
-    { name = "httpx" },
-    { name = "pillow" },
-    { name = "pyyaml" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "athena", editable = "." },
-    { name = "httpx", specifier = ">=0.28" },
-    { name = "pillow", specifier = ">=11" },
-    { name = "pyyaml", specifier = ">=6" },
 ]
 
 [[package]]
@@ -215,23 +174,6 @@ requires-dist = [
     { name = "athena", editable = "." },
     { name = "httpx", specifier = ">=0.28" },
     { name = "pyyaml", specifier = ">=6" },
-]
-
-[[package]]
-name = "athena-recon"
-version = "0.1.0"
-source = { editable = "packages/recon" }
-dependencies = [
-    { name = "athena" },
-    { name = "httpx" },
-    { name = "jeepney" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "athena", editable = "." },
-    { name = "httpx", specifier = ">=0.28" },
-    { name = "jeepney", specifier = ">=0.9" },
 ]
 
 [[package]]

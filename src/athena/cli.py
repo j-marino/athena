@@ -28,7 +28,7 @@ athena parts                  the parts of Athena, and what's installed"""
 ROOT_EPILOG = """\
 In the TUI: p sets the path, R scans subfolders, y copies, c copies a file's path,
 o shows a lesson, w writes a write-up, h shows what recipes ran, T changes colours,
-A opens the assistant. Every command has its own --help, like: athena ctf analyze --help"""
+A opens the assistant. Every command has its own --help, like: athena overview --help"""
 
 
 # Commands that live here rather than in a tool's folder.
@@ -264,7 +264,9 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
 
     @root.command("install")
     def install_parts(
-        names: Annotated[list[str], typer.Argument(metavar="PART...", help="Like games or ctf.")],
+        names: Annotated[
+            list[str], typer.Argument(metavar="PART...", help="Like osint or screen.")
+        ],
         yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask first.")] = False,
     ) -> None:
         """Add parts of Athena. What you have stays. It shows the command, and asks first."""
@@ -272,7 +274,9 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
 
     @root.command("remove")
     def remove_parts(
-        names: Annotated[list[str], typer.Argument(metavar="PART...", help="Like games or ctf.")],
+        names: Annotated[
+            list[str], typer.Argument(metavar="PART...", help="Like osint or screen.")
+        ],
         yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask first.")] = False,
     ) -> None:
         """Remove parts of Athena. Your own files stay. It shows the command, and asks first."""

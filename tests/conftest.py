@@ -1,6 +1,7 @@
 """Shared test setup: private folders for every test, and how many workers to use."""
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -44,3 +45,18 @@ def isolated_athena_folders(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(probe, "_SUDO", ())
     monkeypatch.setattr(recipes, "BUILTIN_DIR", root / "builtin-recipes")
     monkeypatch.setattr(recipes, "part_recipe_dirs", list)
+
+
+_LEFT_OUT = [
+    line
+    for line in (Path(__file__).parent / "left_out.txt").read_text(encoding="utf-8").splitlines()
+    if line and not line.startswith("#")
+]
+collect_ignore = [line.removeprefix("tests/") for line in _LEFT_OUT if "::" not in line]
+
+
+def pytest_collection_modifyitems(config, items):
+    """Leave out the tests of parts this branch doesn't have."""
+    gone = [item for item in items if item.nodeid in _LEFT_OUT]
+    config.hook.pytest_deselected(items=gone)
+    items[:] = [item for item in items if item.nodeid not in _LEFT_OUT]

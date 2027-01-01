@@ -1,33 +1,6 @@
 {
  "_about": "Athena's own parts, so a command can say what to install when one is missing.",
  "parts": {
-  "ctf": {
-   "title": "CTF",
-   "summary": "Find flags and clues in challenge files, decode text, and test sites you may test.",
-   "tools": [
-    "ctf",
-    "steg",
-    "decode",
-    "web",
-    "wordlists"
-   ],
-   "commands": [
-    "writeup"
-   ],
-   "topics": [
-    "flag",
-    "ctf",
-    "steganography",
-    "stego",
-    "buffer overflow",
-    "exploit",
-    "reverse engineering",
-    "rsa",
-    "base64",
-    "ret2win",
-    "wordlist"
-   ]
-  },
   "osint": {
    "title": "OSINT",
    "summary": "Check where a username exists, keep profiles, and clean up links and addresses.",
@@ -88,24 +61,6 @@
     "updates"
    ]
   },
-  "recon": {
-   "title": "Recon",
-   "summary": "What's plugged in, what this machine talks to, and what's around you.",
-   "tools": [
-    "recon"
-   ],
-   "topics": [
-    "usb",
-    "badusb",
-    "found usb",
-    "usb stick",
-    "connections",
-    "what is my computer talking to",
-    "public ip",
-    "vpn leak",
-    "recon"
-   ]
-  },
   "library": {
    "title": "Library",
    "summary": "Dual personal and project agent memory, conflict-free and verified locally.",
@@ -138,6 +93,13 @@
   }
  },
  "sidebar_groups": {
-  "agents": {"title": "Agents", "parts": ["athena", "library", "fleet"]}
+  "agents": {
+   "title": "Agents",
+   "parts": [
+    "athena",
+    "library",
+    "fleet"
+   ]
+  }
  }
 }
