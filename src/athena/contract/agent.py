@@ -148,15 +148,19 @@ def _finding_block(
 ) -> tuple[list[str], list[str]]:
     data = _Data(shown)
     external = finding.contains_external_text
-    lines = [
-        f"[{finding.severity}] {_line(finding.id, 120)} {_hide(finding.title, finding, data, 200)}"
-    ]
+    external_items = _external(finding.evidence)
+    # It holds outside text but doesn't say which part, so all of it is data.
+    unmarked = external and not external_items
+
+    def said_by_athena(text: str, limit: int) -> str:
+        return data.ref(text, limit) if unmarked else _hide(text, finding, data, limit)
+
+    lines = [f"[{finding.severity}] {_line(finding.id, 120)} {said_by_athena(finding.title, 200)}"]
     chars = _DETAIL_CHARS["full" if drill else detail]
     if chars and finding.detail:
-        lines.append(f"  {_hide(finding.detail, finding, data, chars)}")
+        lines.append(f"  {said_by_athena(finding.detail, chars)}")
     if drill:
         lines.append(f"  confidence: {finding.confidence}. {_line(finding.confidence_basis, 300)}")
-    external_items = _external(finding.evidence)
     if not drill and detail != "full":
         external_items = external_items[:2]
     refs = []
@@ -181,7 +185,7 @@ def _finding_block(
     for action in actions:
         tag = _authority(action, safe_commands)
         command = _command(action.argv, external, safe_commands, data)
-        title = f"  # {_hide(action.title, finding, data, 120)}" if drill else ""
+        title = f"  # {said_by_athena(action.title, 120)}" if drill else ""
         lines.append(f"  try {tag}: {command}{title}")
         if action.undo and (drill or detail == "full"):
             undo = _command(action.undo, external, safe_commands, data)

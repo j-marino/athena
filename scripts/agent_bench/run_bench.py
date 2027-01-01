@@ -4,6 +4,10 @@ Each task is a synthetic machine report with an answer key. The raw form (journa
 JSON) is compared with `athena.agent/1`. Nothing is read from this machine, and no model is called:
 "answerable" means the key's words are in what would be sent.
 
+It also decides whether an MCP server would be worth building. Both would return the same text, so
+only the fixed cost in every request and the size of each call can differ. This counts bytes, and
+says nothing about how well a model picks a tool.
+
     uv run python scripts/agent_bench/run_bench.py [--json]
 """
 
@@ -12,6 +16,7 @@ import sys
 import unicodedata
 
 from athena.contract import agent
+from athena.core import agent_cli
 from athena.domains.system import boot, journal
 from athena.safety import probe
 
@@ -96,6 +101,34 @@ def _leaks(text: str) -> list[str]:
     return found
 
 
+def mcp_gate() -> dict:
+    """The smallest MCP server that could stand in for the fast CLI, against the CLI itself."""
+    note = agent_cli.INSTRUCTIONS["agents"]
+    # One tool for every command. An agent needs the same guidance, so it's the description.
+    tool = {
+        "name": "athena",
+        "description": note,
+        "inputSchema": {
+            "type": "object",
+            "properties": {"args": {"type": "array", "items": {"type": "string"}}},
+            "required": ["args"],
+        },
+    }
+    call = ["lib", "preflight", "fix", "wifi"]
+    cli = json.dumps({"command": f"athena {' '.join(call)} --format agent"})
+    mcp = json.dumps({"args": call})
+    row = {
+        "fixed_cli": len(note.encode()),
+        "fixed_mcp": len(json.dumps(tool).encode()),
+        "call_cli": len(cli),
+        "call_mcp": len(mcp),
+    }
+    extra, saved = row["fixed_mcp"] - row["fixed_cli"], row["call_cli"] - row["call_mcp"]
+    # Calls in one conversation before MCP sends less. None if it never does.
+    row["break_even_calls"] = None if saved <= 0 else max(0, -(-extra // saved))
+    return row
+
+
 def run() -> dict:
     results, failures = [], []
     for name, task in (("journal", journal_task), ("boot", boot_task)):
@@ -128,7 +161,7 @@ def run() -> dict:
             failures.append(f"{name} full: the planted text never arrived, so nothing was tested")
         failures += [f"{name} full: {leak}" for leak in _leaks(full)]
         results.append(row)
-    return {"ok": not failures, "tasks": results, "failures": failures}
+    return {"ok": not failures, "tasks": results, "mcp": mcp_gate(), "failures": failures}
 
 
 def main() -> int:
@@ -147,6 +180,12 @@ def main() -> int:
                     f"  {detail}: {out['bytes']} B (~{out['tokens']} tok), "
                     f"answers {out['answered']}"
                 )
+        gate = data["mcp"]
+        print(
+            f"mcp: {gate['fixed_mcp']} B in every request (CLI note {gate['fixed_cli']} B), "
+            f"{gate['call_mcp']} B a call (CLI {gate['call_cli']} B), "
+            f"sends less after {gate['break_even_calls']} calls"
+        )
         print("PASS" if data["ok"] else "FAIL: " + "; ".join(data["failures"]))
     return 0 if data["ok"] else 1
 
