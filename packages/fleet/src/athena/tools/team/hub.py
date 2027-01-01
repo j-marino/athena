@@ -24,7 +24,7 @@ from athena.core import board, settings, ssh_sign
 from athena.domains.fleet import team
 from athena.domains.fleet.team import TeamError
 
-MAX_REQUEST = 16 * 1024
+MAX_REQUEST = 128 * 1024  # A whole plan fits.
 MAX_WHOLE = 256 * 1024
 READ_SECONDS = 10
 NO_SHELL = "This key only reaches the task board."
@@ -211,6 +211,7 @@ def answer(project_id: str, member: str, text: str) -> dict:
         action, agent = str(asked["action"]), str(asked.get("agent", ""))
         words = {key: str(asked.get(key, "")) for key in ("request", "task", "title", "text")}
         after = tuple(str(item) for item in asked.get("after", []))[:20]
+        files = tuple(str(item) for item in asked.get("files", []))
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
         raise TeamError("That isn't a request this hub understands.") from exc
     if agent and not _AGENT.fullmatch(agent):
@@ -219,14 +220,19 @@ def answer(project_id: str, member: str, text: str) -> dict:
     # The owner may change any task, as a person at the hub may. Their agents may not.
     acting = board.PERSON if entry["role"] == team.OWNER and not agent else who
     here, changed = hub_board(project_id), ""
-    if action in (*CHANGES, "add") and not _REQUEST.fullmatch(words["request"]):
+    if action in (*CHANGES, "add", "plan") and not _REQUEST.fullmatch(words["request"]):
         raise TeamError("A change needs a request id.")
     if action == "add":
-        done = here.add(words["title"], words["text"], after, who, words["request"])
+        area = str(asked.get("area", ""))
+        done = here.add(words["title"], words["text"], after, who, words["request"], files, area)
         changed = done.id
+    elif action == "plan":
+        changed = here.plan(asked.get("rows"), who, words["request"])[0].id
     elif action in CHANGES:
         acting = who if action in ("next", "claim", "note") else acting
-        changed = here.change(action, words["task"], words["text"], acting, words["request"]).id
+        changed = here.change(
+            action, words["task"], words["text"], acting, words["request"], files
+        ).id
     elif action not in ("list", "show"):
         raise TeamError("That isn't something the board does.")
     tasks = here.tasks()

@@ -90,6 +90,8 @@ def _task(data: dict) -> Task:
             for kind, who, text in notes
             if kind in ("claim", "note", "done", "block", "release")
         ],
+        board.clean_files(data.get("files", [])),
+        str(data.get("area", ""))[:40] if _WHO.fullmatch(str(data.get("area", ""))[:40]) else "",
     )
 
 
@@ -120,6 +122,13 @@ class TeamBoard(board.Board):
             self.changed = str(said["changed"])
             if self.changed and self.changed not in tasks:
                 raise ValueError("not a task")
+            # An older hub leaves these out without a word, and then nobody is warned of a clash.
+            kept = all("files" in task for task in said["tasks"])
+            if (asked.get("files") or asked.get("area")) and not kept:
+                raise BoardError(
+                    "That's done, but the hub's Athena is older and dropped the files and area. "
+                    "Ask the owner to run: athena update"
+                )
         except (ValueError, KeyError, TypeError, RecursionError) as exc:
             raise BoardError("The hub answered with something that isn't a board.") from exc
         hub.write(self.file, json.dumps(said["tasks"]))
@@ -184,20 +193,39 @@ class TeamBoard(board.Board):
     def show(self, name: str) -> dict[str, Task]:
         return self._send("show", task=name)
 
-    def add(self, title, detail="", after=(), who="", request="") -> Task:
+    def _agent(self, who: str) -> str:
+        """Which of a member's agents is asking, so two of them can be told apart. The hub adds
+        the member's own name, and an agent never passes for the person."""
+        known = board.known_agent()
+        name = re.sub(r"[^a-z0-9-]+", "-", who.lower())[:20].strip("-")
+        return name if name not in ("", board.PERSON, self.entry.get("name")) else known
+
+    def add(self, title, detail="", after=(), who="", request="", files=(), area="") -> Task:
         request = request or secrets.token_hex(16)
         words = {"title": title, "text": detail, "after": list(after), "request": request}
+        words |= {"agent": self._agent(who)}
+        words |= {"files": list(files)} if files else {}
+        words |= {"area": area} if area else {}
         return self._send("add", **words)[self.changed]
 
-    def change(self, kind, name="", text="", who="", request="") -> Task:
+    def plan(self, rows, who="", request="") -> list[Task]:
+        rows = [{key: value for key, value in row.items() if value}
+                for row in board.checked_plan(rows)]  # fmt: skip
+        words = {"agent": self._agent(who), "request": request or secrets.token_hex(16)}
+        tasks = self._send("plan", rows=rows, **words)
+        start = int(self.changed[1:])
+        return [tasks[f"t{start + number}"] for number in range(len(rows))]
+
+    def change(self, kind, name="", text="", who="", request="", files=()) -> Task:
         request = request or secrets.token_hex(16)
-        words = {"task": name, "text": text, "request": request}
+        words = {"task": name, "text": text, "request": request, "agent": self._agent(who)}
+        words |= {"files": list(files)} if files else {}
         try:
             return self._send(kind, **words)[self.changed]
         except Unreachable as exc:
             if kind != "note" or not text.strip():
                 raise
-            self._keep({"action": kind, "agent": board.known_agent(), **words})
+            self._keep({"action": kind, **words})
             raise board.Queued(
                 "The hub didn't answer. Your note is kept here, and goes with your next request."
             ) from exc
