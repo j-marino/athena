@@ -57,14 +57,49 @@ def test_all_shipped_tools_load():
     assert discover().failures == {}
 
 
-AI_LIBRARIES = ("openai", "anthropic", "ollama", "llama_cpp", "transformers", "langchain", "torch")
+AI_LIBRARIES = (
+    "openai",
+    "anthropic",
+    "ollama",
+    "llama_cpp",
+    "transformers",
+    "langchain",
+    "torch",
+    "mcp",
+    "chromadb",
+    "lancedb",
+    "faiss",
+    "sentence_transformers",
+    "onnxruntime",
+)
 
 
 def test_no_ai_libraries_anywhere():
     """Athena's answers come from written rules, so anyone can check how it got them."""
-    for path in SRC.rglob("*.py"):
+    for path in source_files():
         for module in imported_modules(path):
             assert module.split(".")[0] not in AI_LIBRARIES, f"{path}: {module}"
+
+
+def test_no_shipped_python_file_is_gitignored():
+    """Stock .gitignore rules like `parts/` and `lib/` must never hide a real Athena module."""
+    repo = SRC.parent.parent
+    if not (repo / ".git").exists():
+        pytest.skip("Not a git checkout")
+    files = [
+        str(path.relative_to(repo))
+        for base in (repo / "src", repo / "packages")
+        if base.is_dir()
+        for path in base.rglob("*.py")
+    ]
+    done = subprocess.run(
+        ["git", "-C", str(repo), "check-ignore", "--stdin"],
+        input="\n".join(files),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert done.stdout.strip() == "", f"Gitignored source files:\n{done.stdout}"
 
 
 def test_the_contract_only_uses_the_standard_library():
@@ -184,6 +219,8 @@ BLOCKED = (
     "athena.tools.background",
     "athena.domains.system", "athena.domains.shell", "athena.parts.systems",
     "athena.tools.systems", "athena.parts.recon", "athena.tools.recon", "athena.domains.recon",
+    "athena.parts.library", "athena.tools.lib", "athena.domains.library",
+    "athena.parts.fleet", "athena.tools.fleet", "athena.domains.fleet",
 )
 
 class Block:

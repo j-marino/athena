@@ -1,3 +1,8 @@
+# Agent Skills
+.agents
+.claude
+.gemini
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -15,6 +20,7 @@ downloads/
 eggs/
 .eggs/
 lib/
+!packages/*/src/athena/tools/lib/
 lib64/
 parts/
 !src/athena/parts/
@@ -223,3 +229,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local findings & planning (uncommitted)
+/.athena/
+/docs/findings.md
+/docs/roadmap.md

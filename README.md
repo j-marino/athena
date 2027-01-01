@@ -1,20 +1,17 @@
 # Athena
-
-Understand and improve your Linux machine, and learn as you go. Athena shows who can get into your machine and what's holding it back, explains commands, teaches through real hands-on levels, and helps with CTFs. There's no AI in it, and it never changes anything by itself.
+![Athena](image.png)
 
 > **Early development.** Expect bugs. Results can include false positives or errors, so check anything important yourself. Commands and file formats may still change.
 
 ## What it does
-
-**Understand your machine**
 - **One-screen overview.** `athena overview` covers who can log in, open ports, security basics, updates, recovery and health. It also lists what it couldn't check, so a short list isn't mistaken for an all-clear.
 - **What's slowing it down.** `athena system bottlenecks` shows what programs are really waiting on, and `athena system boot` shows where your boot time goes.
-- **Package health.** `athena packages` finds security updates, leftovers from old system versions and broken dependencies. It only understands `dnf` so far.
+- **Package health.** `athena packages` finds security updates, leftovers from old system versions and broken dependencies (`dnf` today, expanding to `apt`/`dpkg`).
 
 **Your network and security**
 - **Network checks.** Athena warns about open or badly encrypted Wi-Fi, and says nothing about protected networks. It shows what's listening and what your firewall lets in. It scans your own network only when you ask, in a range you added yourself (`athena recon network`), and never anyone else's.
 - **Who's trying to get in.** `athena overview activity` shows failed SSH and sudo attempts, and flags a login that worked after failed tries.
-- **Root only when you ask.** `sudo "$(which athena)" collect` reads what only root can see, saves it for you alone, and changes nothing. Everything else refuses to run as root.
+- **Root off by default, to change:** `sudo "$(which athena)" collect` reads what only root can see, saves it for you alone, and changes nothing. Everything else refuses to run as root.
 
 **Running in the background, if you want it**
 - **Warnings and history.** `athena background on` adds a small check about once an hour. It warns about things like a new SSH key, a new account or a new open port, and tracks your boot times. No Athena process stays running between checks, and warnings can be up to about an hour late.
@@ -22,7 +19,7 @@ Understand and improve your Linux machine, and learn as you go. Athena shows who
 
 Both are off until you turn them on.
 
-**Learn by doing**
+**Some development 'games'**
 - **Hands-on games.** Fix real problems with real programs in a sandbox: git, Linux, regex, bash, SSH, networking, SQL, security and systemd. The overview suggests levels for what it finds on your machine.
 - **Containers, a first taste.** Docker levels use real containers through rootless podman, and Kubernetes levels use a real API server with the real `kubectl`. There's only one level for each so far.
 - **Systems programming.** `athena systems` teaches Rust by writing real code in your own editor. It follows the chapters of the free Rust book, and shows pictures of what memory is doing.
@@ -42,9 +39,9 @@ Both are off until you turn them on.
 
 ## Who it's for
 
-Athena is for people who want to get better at Linux and security, and understand their own machine as they go: from someone learning the command line to someone working through CTFs. It explains what it finds, and suggests what to try, but you still do the work. It doesn't replace tools like Ghidra, Wireshark or CyberChef.
+Athena is for people and local coding agents who want to understand, secure and troubleshoot a Linux machine without black-box magic: from someone learning the command line or working through CTFs to power users checking services, packages and hardware. It explains what it finds and suggests what to try, while leaving changes in your hands. It doesn't replace dedicated tools like Ghidra, Wireshark or CyberChef.
 
-It's only tested on Fedora with KDE Plasma on Wayland. Screen capture and the clipboard features need that setup, and other tools may work elsewhere.
+Screen capture and Wayland clipboard watching require KDE Plasma on Wayland; the rest of the CLI and TUI run on standard Linux systems.
 
 ## Install
 
@@ -273,7 +270,7 @@ athena collect --forget          # deletes it
 
 **`athena recon public`** shows what the internet sees of your connection: your public IPv4 and IPv6 addresses, who owns them (the network and its AS number), the address's reverse DNS name, and whether it looks like a VPN or hosting network. If a VPN interface is up but the address belongs to your normal provider, it warns that the VPN may not be carrying your traffic. That's a guess from the owner's name, so it says "possible". It contacts `stat.ripe.net` (RIPEstat, run by the RIPE NCC), so it asks first every time, naming the host. `--yes` skips the question for that one run, and nothing turns it on for good. On the Recon page, press `p` and answer `y`. `athena recon` with no section never runs it, and neither does the background job. RIPEstat is free and needs no account, but the RIPE NCC asks anyone using it for a business to get in touch with them first.
 
-**`athena recon network`: the devices on your own network.** This is the one part of recon that sends packets to other devices, so it only works on a range you added yourself: `athena recon network scope add 192.168.1.0/24`. Athena refuses a range that isn't private (home and office ranges, link-local and IPv6 ULA only), one bigger than a /22 for IPv4, and one this machine isn't directly connected to. Container bridges like `docker0` count only with `--interface`. It never adds a range by itself: `athena recon network` shows the one you're on as a command to copy. `scope list` and `scope remove` manage it.
+**`athena recon network`: the devices on your own network.** Sends packets to other devices, so it only works on a range you added yourself: `athena recon network scope add 192.168.1.0/24`. Athena refuses a range that isn't private (home and office ranges, link-local and IPv6 ULA only), one bigger than a /22 for IPv4, and one this machine isn't directly connected to. Container bridges like `docker0` count only with `--interface`. It never adds a range by itself: `athena recon network` shows the one you're on as a command to copy. `scope list` and `scope remove` manage it.
 
 `athena recon network scan` then asks first, every time, naming the range, what it sends and roughly how long it takes. `--yes` agrees for that one run. It pings every address (no root: Fedora lets normal users ping), reads your machine's neighbour table for hardware addresses, asks devices to describe themselves over mDNS, SSDP (UPnP) and NetBIOS, tries 16 common ports on each device found (like 22, 23, 80, 443, 554 and 1883), and reads web page titles and UPnP descriptions from devices in the range only. Every request and redirect is checked against your range. It never tries a password and changes nothing. It sends at most 50 probes a second (`--rate`, up to 200) and stops after 2 minutes (`--time-limit`); a home /24 takes about 20 seconds. Ctrl+C stops it at once. It guesses each device's kind (router, phone, computer, TV, speaker, camera, printer, smart plug or bulb, NAS, game console) from its maker, the services it offers and its open ports, always as "possible" or "likely". It points out cameras with telnet or video streams open, web settings pages over plain HTTP, a router that lets devices open ports with UPnP, MQTT without encryption, makers it can't name, and devices new since your last scan, each with commands to check for yourself. `--json` gives the report, and `--graph` the devices as nodes and edges. `athena recon` with no option never scans, and neither does `athena recon map` without `--scan`, the Recon page unless you press `s` and say yes, or the background job. **The range can't tell your home from a café that uses the same numbers**, so only scan a network you're allowed to.
 
@@ -533,7 +530,7 @@ uv run ruff check .
 
 `uv run python scripts/trial.py` runs Athena on the challenges in `tests/challenges/` and reports how many it solves while showing the way. A test fails if that drops.
 
-Each tool is a folder in `src/athena/tools/` that defines a `TOOL`, and Athena finds it automatically. Tools can't import each other, so anything shared goes in `src/athena/core/`. `src/athena/tools/decode/` is a small example to copy. Athena's built-in recipes are in `src/athena/recipes/<section>/`.
+Each tool lives in `packages/<part>/src/athena/tools/<name>/` (or `src/athena/tools/<name>/` for core tools) and defines `TOOL = Tool(...)`, which `core/registry.py` discovers automatically. Tools never import each other: part-shared logic lives in `packages/<part>/src/athena/domains/<domain>/`, and cross-part infrastructure lives in `src/athena/core/`. Built-in CTF recipes live in `packages/ctf/src/athena/parts/ctf/recipes/<section>/`. See `docs/architecture.md` for layer boundaries and invariants.
 
 ## Credits
 
