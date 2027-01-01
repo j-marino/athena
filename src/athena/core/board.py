@@ -194,12 +194,17 @@ class Board:
         return [task for task in tasks.values() if task.state == "open" and not waits(task, tasks)]
 
     def choose(self, tasks: dict[str, Task], who: str) -> Task | None:
-        """The best ready task for `next`. One nobody else's files are in comes first, then what
-        the most other tasks wait for, then the oldest. A stuck one isn't handed out again."""
+        """The best ready task for `next`. One nobody else's files are in comes first, then one
+        in the area this agent last worked in, then what the most others wait for, then the oldest.
+        A stuck one isn't handed out again."""
         waiting = [name for task in tasks.values() if task.state != "done" for name in task.after]
 
-        def order(task: Task) -> tuple[bool, int]:
-            return bool(overlaps(task, tasks, who)), -waiting.count(task.id)
+        mine = [task for task in tasks.values() if task.who == who and task.area]
+        area = max(mine, key=lambda task: task.changed).area if mine else ""
+
+        def order(task: Task) -> tuple[bool, bool, int]:
+            clash = bool(overlaps(task, tasks, who))
+            return clash, bool(area) and task.area != area, -waiting.count(task.id)
 
         return min((t for t in self.ready(tasks) if not is_stuck(t)), key=order, default=None)
 

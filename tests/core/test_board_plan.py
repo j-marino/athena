@@ -84,6 +84,15 @@ def test_next_takes_what_others_wait_for_first():
     assert here.change("next", who="ann").id == "t2"
 
 
+def test_next_stays_in_the_area_an_agent_knows():
+    here = board.Board()
+    for title, area in (("A", "api"), ("B", "ui"), ("C", "api")):
+        here.add(title, area=area)
+    here.change("claim", "t1", who="ann")
+    here.change("done", "t1", "ok", "ann")
+    assert here.change("next", who="ann").id == "t3"
+
+
 def test_files_found_on_the_way_warn_the_next_agent():
     here = board.Board()
     here.add("One")
@@ -148,3 +157,17 @@ def test_the_prompt_is_short_and_says_who_and_where(capsys):
     assert code == 0 and "task claim t1 --as ann" in said and "project" in said
     # The detail is someone else's words, so it only ever comes marked as data.
     assert "SECRET DETAIL" not in said and len(said.encode()) < 1600
+
+
+def test_the_full_command_line_has_every_option_too():
+    import typer
+
+    from athena.core import agent_typer
+
+    full = typer.main.get_command(agent_typer.build()).commands
+    fast = agent_cli._parser()._subparsers._group_actions[0].choices
+    for name, parser in fast.items():
+        wanted = {o for action in parser._actions for o in action.option_strings} - {"-h", "--help"}
+        if name == "hook":  # It answers in the hook's own format.
+            wanted -= {"--json", "--format"}
+        assert wanted <= {o for param in full[name].params for o in param.opts}, name

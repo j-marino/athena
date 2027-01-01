@@ -17,6 +17,7 @@ runner = CliRunner()
 NO_JSON = {
     # They take over the terminal, or wait on a person or run until stopped.
     "ctf open": "opens the TUI",
+    "agent hook": "answers in the form an agent's own tools expect",
     "overview watch": "runs until stopped",
     "install": "asks first, then reinstalls",
     "remove": "asks first, then reinstalls",

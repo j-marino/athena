@@ -1,5 +1,6 @@
 {
 "agent find": {"help": "Which command does a job, in up to five lines.", "usage": "WORDS...", "formats": ["agent", "json"], "access": "read", "words": "which search tool", "no_baseline": "It searches Athena's own commands."},
+"agent hook": {"help": "Tell an agent when it repeats a failing command. Its own tools run this, not you.", "formats": [], "access": "person", "words": "loop repeat stuck circles failing again claude settings"},
 "agent instructions": {"help": "A short note to give an AI agent about using Athena.", "formats": ["agent", "json"], "access": "read", "words": "setup claude codex cursor copilot agents.md skill", "no_baseline": "It prints a note for agents."},
 "agent stats": {"help": "How much shorter agent output has been.", "formats": ["agent", "json"], "access": "read", "words": "tokens saved saving measure cost context", "no_baseline": "It's Athena's own record."},
 "agent task": {"help": "A task board for agents sharing a project, so no two take the same task.", "usage": "ACTION WORDS...", "formats": ["agent", "json"], "access": "writes", "words": "board todo claim share teammate next job work queue coordinate", "no_baseline": "Agents had no shared list before it."},

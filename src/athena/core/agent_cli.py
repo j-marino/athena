@@ -62,7 +62,7 @@ def _parser() -> argparse.ArgumentParser:
     task.add_argument("words", nargs="*", help="A task's id, like t3, or a new one's title.")
     task.add_argument("--detail", default="", help="With add, everything an agent needs to know.")
     task.add_argument("--after", action="append", default=[], help="With add, what comes first.")
-    task.add_argument("--files", nargs="+", default=[], help="What it changes, to warn of clashes.")
+    task.add_argument("--files", action="append", default=[], help="A file or folder it changes.")
     task.add_argument("--area", default="", help="With add, the group it belongs to, like api.")
     task.add_argument("--from", dest="plan", help="With add, many tasks from a JSON file, or -.")
     task.add_argument("--next", action="store_true", help="With done, take the next task too.")
