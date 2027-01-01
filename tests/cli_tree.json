@@ -862,6 +862,7 @@
   "--address",
   "--for",
   "--format",
+  "--github",
   "--host-key",
   "--json",
   "--owner",
@@ -892,8 +893,10 @@
   "--project"
  ],
  "team start": [
+  "--address",
   "--format",
-  "--json"
+  "--json",
+  "--port"
  ],
  "team status": [
   "--format",

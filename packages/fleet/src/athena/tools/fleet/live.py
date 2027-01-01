@@ -99,6 +99,27 @@ def exchange(destination: list[str], command: str, text: str) -> tuple[int | Non
     return _run(argv, text, 20)
 
 
+def agent_keys() -> list[str]:
+    """The public keys the SSH agent holds, as `ssh-add -L` lists them. For the team tool's join.
+
+    It's asked for public keys only, with no prompt, and a fixed command. Nothing is private here.
+    """
+    if not os.environ.get("SSH_AUTH_SOCK"):
+        return []
+    try:
+        done = subprocess.run(
+            ["ssh-add", "-L"],
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return done.stdout.splitlines()[:100]
+
+
 def _why(code: int | None, errors: str, address: str) -> str:
     if "additional check" in errors:
         return (

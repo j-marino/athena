@@ -275,6 +275,11 @@ def joined(started, tmp_path, monkeypatch):
 
     for kind in ("CONFIG", "DATA", "STATE"):
         monkeypatch.setenv(f"XDG_{kind}_HOME", str(tmp_path / "sam" / kind))
+    # Sam's own key, the one the invite allows, as `athena team key` would have left it.
+    own = remote.key_file()
+    own.parent.mkdir(parents=True)
+    own.write_text("")
+    own.with_name("id_ed25519.pub").write_text(KEY + " sam\n")
     monkeypatch.setattr(remote, "ask", lambda entry, text, command="": exchange(0, command, text))
     monkeypatch.chdir(clone)
     remote.join(clone, made)

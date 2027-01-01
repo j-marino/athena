@@ -9,7 +9,7 @@ import pytest
 from athena.core import root_guard
 
 TREE = json.loads((Path(__file__).parent / "cli_tree.json").read_text())
-# These only show text, or are made for root.
+# Allowed as root: they only show text, or are made for root. See core/root_guard.py.
 ALLOWED_COMMANDS = {"explain", "collect", "schema", "manual", "agent find"}
 
 
