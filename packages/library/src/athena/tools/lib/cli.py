@@ -14,10 +14,12 @@ athena lib preflight fix the wifi driver    what to know before starting
 athena lib record attempt "Reloading iwlwifi" --outcome dead_end --avoid "It hangs"
 athena lib handoff                          what the last session left for you
 athena lib show A-0123456789ab              read an entry before trusting it
+athena lib confirm A-0123456789ab --by me   an agent says it held up
 athena lib verify A-0123456789ab            a person says it's right
 athena lib trust                            read the library a cloned project came with
 
-New entries are unverified: agents see them marked, without their commands."""
+New entries are unverified. Two agents besides the author confirming one makes it corroborated,
+which ranks it higher but still hides its commands until a person verifies it."""
 app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 
 FormatOption = Annotated[str | None, typer.Option("--format", help="text, json or agent.")]
@@ -174,6 +176,21 @@ def demote(
 ) -> None:
     """Say an entry didn't hold up."""
     _run("demote", dict(locals()))
+
+
+@app.command()
+def confirm(
+    entry_ids: Annotated[list[str], typer.Argument(help="Entry ids that held up.")],
+    by: Annotated[str, typer.Option("--by", help="Who says so.")] = "",
+    reason: Annotated[str, typer.Option("--reason", help="How it held up.")] = "",
+    repo: RepoOption = None,
+    as_json: JsonOption = False,
+    fmt: FormatOption = None,
+    detail: DetailOption = None,
+    max_bytes: BytesOption = None,
+) -> None:
+    """An agent says notes it relied on held up. Two others, and a note is corroborated."""
+    _run("confirm", dict(locals()))
 
 
 @app.command()

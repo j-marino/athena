@@ -16,6 +16,7 @@ from athena.tools.team import hub, remote
 HOST_KEY = "/etc/ssh/ssh_host_ed25519_key.pub"
 ONLY_A_PERSON = "Only a person can do this, at a terminal. Ask them to run it."
 ERRORS = (team.TeamError, board.BoardError, OSError)
+TAILSCALE_SSH_PORT = 22
 
 
 class _Parser(argparse.ArgumentParser):
@@ -42,10 +43,15 @@ def _parser() -> argparse.ArgumentParser:
     for made_one in (parser, *made.values()):
         made_one.add_argument("--json", action="store_true", help="Print the result as JSON.")
         made_one.add_argument("--format", choices=agent_output.FORMATS)
+    made["start"].add_argument(
+        "--address", help="How people reach this machine, like a tailnet name."
+    )
+    made["start"].add_argument("--port", type=int, help="The port sshd listens on. Not 22.")
     made["invite"].add_argument("name", help="A short name for them, like sam.")
-    made["invite"].add_argument("key", help="Their public key, in quotes.")
-    made["invite"].add_argument("--address", required=True, help="How they reach this machine.")
-    made["invite"].add_argument("--port", type=int, required=True, help="The port sshd is on.")
+    made["invite"].add_argument("key", nargs="?", help="Their public key, in quotes. Or --github.")
+    made["invite"].add_argument("--github", help="A GitHub name: its ed25519 keys are used.")
+    made["invite"].add_argument("--address", help="How they reach this machine. Start saves it.")
+    made["invite"].add_argument("--port", type=int, help="The port sshd is on. Start saves it.")
     made["invite"].add_argument("--for", dest="length", default="24h", help="Like 24h or 3d.")
     made["invite"].add_argument("--owner", action="store_true", help="They may change any task.")
     made["invite"].add_argument("--host-key", default=HOST_KEY, help="sshd's public host key.")
@@ -56,10 +62,14 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _agree(question: str, word: str) -> None:
-    """A person typing one word. An agent's tools, or no terminal, always mean no."""
+def _person() -> None:
+    """Only a person at a terminal. An agent's tools, or no terminal, always mean no."""
     if board.known_agent() or not sys.stdin.isatty():
         raise team.TeamError(ONLY_A_PERSON)
+
+
+def _agree(question: str, word: str) -> None:
+    _person()
     print(question)
     if input(f"Type {word} to agree: ").strip() != word:
         raise team.TeamError("Nothing was changed.")
@@ -72,10 +82,55 @@ def _project_id(project: Path) -> str:
     return str(entry["id"])
 
 
-def _start(project: Path, _options) -> dict:
+def _check(name: str, result: str, reason: str) -> dict:
+    return {"check": name, "result": result, "reason": reason}
+
+
+def _checklist(where: tuple[str, int] | None) -> list[dict]:
+    """What a hub needs, each item ok, failed or skipped, and why. Nothing here changes anything."""
+    rows = []
+    if where:
+        rows.append(_check("address", "ok", f"{where[0]} is saved. Nobody has tried it yet"))
+    else:
+        rows.append(_check("address", "skipped", "no --address, so invites need one"))
+    if where is None:
+        rows.append(_check("port", "skipped", "no --port, so invites need one"))
+    elif where[1] == TAILSCALE_SSH_PORT:
+        rows.append(_check("port", "failed", "22 is where Tailscale SSH answers: use another"))
+    else:
+        rows.append(_check("port", "ok", f"{where[1]} isn't 22, where Tailscale SSH answers"))
+    try:
+        team.public_key(Path(HOST_KEY).read_text(encoding="utf-8"))
+        rows.append(_check("host key", "ok", HOST_KEY))
+    except (OSError, ValueError):
+        rows.append(_check("host key", "failed", f"can't read {HOST_KEY}: run this on the hub"))
+    why = "Athena can't tell if sshd listens there: see person_runs" if where else "no --port"
+    rows.append(_check("sshd", "skipped", why))
+    return rows
+
+
+def _person_runs(where: tuple[str, int] | None) -> list[str]:
+    """Commands for a person to run on the hub. Athena never runs them, and never changes sshd."""
+    if where is None or where[1] == TAILSCALE_SSH_PORT:
+        return []
+    return [
+        "sudo sshd -T | grep -E '^(port|pubkeyauthentication) '",
+        f"printf 'Port 22\\nPort {where[1]}\\n' | sudo tee /etc/ssh/sshd_config.d/athena-team.conf",
+        "sudo sshd -t && sudo systemctl reload sshd",
+    ]
+
+
+def _start(project: Path, options) -> dict:
+    if (options.address is None) != (options.port is None):
+        raise team.TeamError("Give --address and --port together, or neither.")
+    where = None if options.address is None else team.address(options.address, options.port)
     return {
-        "project": hub.start(project),
-        "next": "Ask each person for their key (athena team key), then run: athena team invite",
+        "project": hub.start(project, where),
+        "checks": _checklist(where),
+        "person_runs": _person_runs(where),
+        "next": "Open that port in any firewall, and with SELinux (Fedora) allow it: sudo semanage "
+        "port -a -t ssh_port_t -p tcp PORT. Then ask each person for their key "
+        "(athena team key), and run: athena team invite NAME --github USER",
     }
 
 
@@ -93,28 +148,74 @@ def _key(_project: Path, _options) -> dict:
     }
 
 
+def _where(project_id: str, options) -> tuple[str, int]:
+    """Where the hub is: as given here, or as `start` saved it. Given here, they win."""
+    saved = hub.saved_address(project_id)
+    host = options.address or (saved[0] if saved else "")
+    port = options.port if options.port is not None else (saved[1] if saved else None)
+    if not host or port is None:
+        raise team.TeamError(
+            "Say where the hub is: athena team start --address HOST --port PORT, or give "
+            "--address and --port here."
+        )
+    return team.address(host, port)
+
+
+def _github_keys(github: str) -> tuple[list[str], int]:
+    """The first few ed25519 keys GitHub publishes for a name, and how many it has in all."""
+    from athena.tools.team import github_keys
+
+    github_keys.username(github)
+    found = github_keys.ed25519_keys(github_keys.fetch(github))
+    if not found:
+        raise team.TeamError(
+            f"{github} has no ed25519 key on GitHub. Ask for one: they run athena team key, "
+            "send the line it prints, and you invite it with: athena team invite NAME KEY"
+        )
+    return found[: team.MAX_KEYS], len(found)
+
+
 def _invite(project: Path, options) -> dict:
-    project_id, mark = _project_id(project), hub.fingerprint(options.key)
+    project_id = _project_id(project)
+    if bool(options.key) == bool(options.github):
+        raise team.TeamError("Give their public key, or --github NAME, and not both.")
     team.name(options.name)
+    host, port = _where(project_id, options)
+    _person()  # Before anything is fetched: an agent never makes a request.
+    source = ""
+    if options.github:
+        keys, total = _github_keys(options.github)
+        source = f" from GitHub, as {options.github}"
+        if total > len(keys):
+            source += f". Only the first {len(keys)} of its {total} ed25519 keys are used"
+    else:
+        keys = [options.key]
+    # ssh-keygen's fingerprint when it's there, else the same one worked out here.
+    shown = [hub.fingerprint(key) or team.fingerprint_of(key) for key in keys]
     role = "They may change any task." if options.owner else "They may only change their own tasks."
+    plural = "keys" if len(keys) > 1 else "key"
+    names = "\n".join(f"  {mark}" for mark in shown)
     _agree(
-        f"{options.name}'s key is {mark}. Check that with them.\nFor {options.length}, it may use "
-        f"this board and nothing else here. {role}\nThis adds one line to {hub.keys_file()}.",
+        f"{options.name}'s {plural}{source}:\n{names}\n"
+        f"Check the fingerprints with them. For {options.length}, they may use this board and "
+        f"nothing else here. {role}\nThe invite sends them to {host}, port {port}.\n"
+        f"This adds {len(keys)} line(s) to {hub.keys_file()}.",
         options.name,
     )
     made = hub.invite(
         project_id,
         options.name,
-        options.key,
+        keys,
         options.length,
-        host=options.address,
-        port=options.port,
+        host=host,
+        port=port,
         user=getpass.getuser(),
         hostkey=Path(options.host_key).read_text(encoding="utf-8"),
         owner=options.owner,
     )
     return {
         "invite": team.invite_text(made),
+        "keys": shown,
         "until": f"{made.until:%Y-%m-%d %H:%M} UTC",
         "next": "Send them the invite line. Athena doesn't share this machine or the repository: "
         "do that in Tailscale and on GitHub.",
@@ -123,25 +224,30 @@ def _invite(project: Path, options) -> dict:
 
 def _join(project: Path, options) -> dict:
     invite = team.read_invite(" ".join(options.invite))
-    if not remote.key_file().is_file():
+    if not invite.fingerprints and not remote.key_file().is_file():
         raise team.TeamError("Make your key first: athena team key")
     if str(project) in board.teams():
         raise team.TeamError("This project already has a team. Leave it first: athena team leave")
     left = invite.until - datetime.now(UTC)
     if left.total_seconds() <= 0:
         raise team.TeamError("That invite has run out. Ask the owner for a new one.")
+    key = remote.choose_key(invite)
+    through = " through your SSH agent" if key.agent else ""
     _agree(
         f"This lets Athena connect to {invite.host}, port {invite.port}, for the tasks of "
-        f"{project.name}. You'll be {invite.name} there.",
+        f"{project.name}. You'll be {invite.name} there, with the key {key.path}{through}.",
         "yes",
     )
-    tasks = remote.join(project, invite)
+    tasks = remote.join(project, invite, key)
+    entry = board.teams()[str(project)]
+    ready = remote.TeamBoard(project, entry).ready(tasks)
     return {
         "git": "ok" if (project / ".git").exists() else "skipped: this folder isn't a repository",
         "hub": f"ok, {len(tasks)} tasks, and it gives no shell",
         "agent": board.known_agent() or "none seen, and none is needed",
         "until": f"{invite.until:%Y-%m-%d %H:%M} UTC",
-        "next": "athena agent task next",
+        "next": "Tell any agent: athena agent task next --format agent",
+        "first_ready": ready[0].id if ready else "none ready yet",
     }
 
 

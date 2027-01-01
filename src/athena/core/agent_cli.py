@@ -11,9 +11,10 @@ from dataclasses import asdict
 from pathlib import Path
 
 from athena.contract import agent, data_envelope
-from athena.core import agent_output, board
+from athena.core import agent_output, board, crew_cli
 
 MAX_BOARD = 3800
+MAX_PLAN = 128 * 1024
 _BODY = """\
 This machine has Athena.
 
@@ -61,8 +62,16 @@ def _parser() -> argparse.ArgumentParser:
     task.add_argument("words", nargs="*", help="A task's id, like t3, or a new one's title.")
     task.add_argument("--detail", default="", help="With add, everything an agent needs to know.")
     task.add_argument("--after", action="append", default=[], help="With add, what comes first.")
+    task.add_argument("--files", action="append", default=[], help="A file or folder it changes.")
+    task.add_argument("--area", default="", help="With add, the group it belongs to, like api.")
+    task.add_argument("--from", dest="plan", help="With add, many tasks from a JSON file, or -.")
+    task.add_argument("--next", action="store_true", help="With done, take the next task too.")
     task.add_argument("--as", dest="who", default="", help="Your name on the board.")
-    for command in (notes, find, stats, task):
+    hook = commands.add_parser("hook", help="Tell an agent when it's repeating itself.")
+    hook.add_argument("--setup", action="store_true", help="Print the settings that turn it on.")
+    started = commands.add_parser("crew", help="Start agents on the board's tasks, with limits.")
+    crew_cli.add_options(started)
+    for command in (notes, find, stats, task, hook, started):
         command.add_argument("--json", action="store_true", help="Print the result as JSON.")
         command.add_argument("--format", choices=agent_output.FORMATS)
     return parser
@@ -152,17 +161,65 @@ def _stats(fmt: str) -> int:
     return 0
 
 
+def _hook(setup: bool) -> int:
+    from athena.core import loop_guard
+
+    if setup:
+        print("Add this to .claude/settings.local.json in a project, or to ~/.claude/settings.json")
+        print("for all of them. Athena doesn't change those files itself.\n")
+        sys.stdout.write(loop_guard.setup())
+    elif sys.stdin.isatty():
+        print("An agent's own tools run this. To turn it on: athena agent hook --setup")
+    else:
+        sys.stdout.write(loop_guard.run(sys.stdin.read(loop_guard.MAX_EVENT)))
+    return 0
+
+
+def _read_plan(name: str) -> list:
+    """The tasks in a plan: a JSON list, or an object with a list of `tasks`."""
+    try:
+        if name == "-":
+            text = sys.stdin.read(MAX_PLAN + 1)
+        else:
+            with Path(name).expanduser().open(encoding="utf-8") as opened:
+                text = opened.read(MAX_PLAN + 1)
+        if len(text) > MAX_PLAN:
+            raise board.BoardError("That plan is too long. Split it in two.")
+        found = json.loads(text)
+    except (ValueError, RecursionError) as exc:
+        raise board.BoardError(f"The plan isn't JSON: {exc}") from exc
+    return found.get("tasks") if isinstance(found, dict) else found
+
+
 def _task(options: argparse.Namespace, fmt: str) -> int:
     action, words = options.action, options.words
     who = board.caller(options.who)
+    added: list[board.Task] = []
+    finished = nothing = ""
     try:
         here = board.open_board()
         if action == "add":
-            changed = here.add(" ".join(words), options.detail, tuple(options.after), who)
-        elif action not in ("list", "show"):
+            if options.plan:
+                added = here.plan(_read_plan(options.plan), who)
+            else:
+                extra = {"files": tuple(options.files), "area": options.area}
+                given = {key: value for key, value in extra.items() if value}
+                added = [
+                    here.add(" ".join(words), options.detail, tuple(options.after), who, **given)
+                ]
+            changed = added[0]
+        elif action not in ("list", "show", "prompt"):
             name = words.pop(0) if words and action != "next" else ""
-            changed = here.change(action, name, " ".join(words), who)
-        if action == "show":
+            given = {"files": tuple(options.files)} if options.files else {}
+            changed = here.change(action, name, " ".join(words), who, **given)
+            if action == "done" and options.next:
+                finished = changed.id
+                try:
+                    changed, action = here.change("next", who=who), "next"
+                except board.BoardError as exc:
+                    # It's finished all the same, so this is no error.
+                    nothing = str(exc)
+        if action in ("show", "prompt"):
             tasks = here.show(words[0] if words else "")
             changed = board.find(tasks, words[0] if words else "")
         else:
@@ -177,7 +234,13 @@ def _task(options: argparse.Namespace, fmt: str) -> int:
         return 0
     except (board.BoardError, OSError) as exc:
         return _fail("task", str(exc), fmt)
-    shown = list(tasks.values()) if action == "list" else [changed]
+    if action == "prompt":
+        text = board.prompt(changed, here.project, options.who) + "\n"
+        if fmt == "json":
+            text = json.dumps(data_envelope("agent", "task", {"prompt": text})) + "\n"
+        sys.stdout.write(text)
+        return 0
+    shown = list(tasks.values()) if action == "list" else added or [changed]
     if fmt == "json":
         rows = [{**asdict(task), "status": board.status(task, tasks)} for task in shown]
         print(json.dumps(data_envelope("agent", "task", rows), ensure_ascii=False, indent=2))
@@ -189,12 +252,17 @@ def _task(options: argparse.Namespace, fmt: str) -> int:
     elif action in ("show", "claim", "next"):
         lines = [board.as_text(changed, tasks)]
     else:
-        lines = [board.as_line(changed, tasks)]
+        lines = [board.as_line(task, tasks) for task in shown]
+        if action == "note" and changed.who == who:
+            lines += [f"Also being changed now: {line}" for line in board.overlaps(changed, tasks)]
     done = sum(task.state == "done" for task in tasks.values())
     if fmt == "agent":
         header = f"{agent.FORMAT} agent task status=ok ready={len(here.ready(tasks))} done={done}"
         if action != "list":
             header += f" task={changed.id} state={changed.state}"
+        header += f" added={len(added)}" if len(added) > 1 else ""
+        header += f" finished={finished}" if finished else ""
+        header += f"\nnote: {nothing}" if nothing else ""
         text = f"{header}\n{board.as_data(lines) if lines else ''}"
         if len(text.encode()) > MAX_BOARD:
             cut = text.encode()[:MAX_BOARD].decode(errors="ignore")
@@ -202,6 +270,7 @@ def _task(options: argparse.Namespace, fmt: str) -> int:
     else:
         if action == "list":
             lines.append(f"{done} done" if shown else "No tasks yet.")
+        lines += [nothing] if nothing else []
         text = "\n".join(lines) + "\n"
     sys.stdout.write(text)
     return 0
@@ -213,10 +282,16 @@ def run_agent(argv: list[str]) -> int:
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     fmt = agent_output.resolve_format(options.format, options.json)
+    if options.command == "hook":
+        return _hook(options.setup)
     if options.command == "find":
         return _find(options.words, fmt)
     if options.command == "stats":
         return _stats(fmt)
+    if options.command == "crew":
+        if not (options.format or options.json) and board.known_agent():
+            fmt = "agent"
+        return crew_cli.run(options, fmt)
     if options.command == "task":
         # Other agents' words are only marked as data in this format, so an agent always gets it.
         if not (options.format or options.json) and board.known_agent():

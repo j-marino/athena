@@ -8,7 +8,7 @@ from typing import Annotated
 
 import typer
 
-from athena.core import agent_cli, board
+from athena.core import agent_cli, board, crew_cli
 from athena.core.agent_options import Format, FormatOption, JsonOption
 
 
@@ -67,6 +67,19 @@ def build() -> typer.Typer:
         after: Annotated[
             list[str] | None, typer.Option("--after", help="With add, a task that comes first.")
         ] = None,
+        files: Annotated[
+            list[str] | None,
+            typer.Option("--files", help="A file or folder it changes, to warn of clashes."),
+        ] = None,
+        area: Annotated[
+            str, typer.Option("--area", help="With add, the group it belongs to, like api.")
+        ] = "",
+        plan: Annotated[
+            str | None, typer.Option("--from", help="With add, many tasks from a JSON file, or -.")
+        ] = None,
+        then_next: Annotated[
+            bool, typer.Option("--next", help="With done, take the next task too.")
+        ] = False,
         who: Annotated[str, typer.Option("--as", help="Your name on the board.")] = "",
         as_json: JsonOption = False,
         fmt: FormatOption = None,
@@ -74,8 +87,49 @@ def build() -> typer.Typer:
         """A task board for agents sharing a project, so no two take the same task."""
         argv = ["task", f"--detail={detail}", f"--as={who}"]
         argv += [f"--after={name}" for name in after or []]
+        argv += [f"--files={name}" for name in files or []]
+        argv += [f"--area={area}"] if area else []
+        argv += [f"--from={plan}"] if plan else []
+        argv += ["--next"] if then_next else []
         argv += ["--json"] if as_json else []
         argv += ["--format", fmt.value] if fmt else []
         raise typer.Exit(agent_cli.run_agent([*argv, "--", action, *(words or [])]))
+
+    @app.command()
+    def crew(
+        action: Annotated[
+            str, typer.Argument(help=f"One of: {', '.join(crew_cli.ACTIONS)}.")
+        ] = "status",
+        tasks: Annotated[
+            list[str] | None, typer.Argument(help="With run, only these tasks, like t3.")
+        ] = None,
+        workers: Annotated[int, typer.Option("--workers", help="How many at once.")] = 2,
+        runs: Annotated[int, typer.Option("--runs", help="How many in all.")] = 20,
+        minutes: Annotated[int, typer.Option("--minutes", help="The longest run.")] = 20,
+        dollars: Annotated[float, typer.Option("--dollars", help="The most per run.")] = 1.0,
+        hours: Annotated[int, typer.Option("--hours", help="How long it stays on.")] = 24,
+        model: Annotated[str, typer.Option("--model", help="Which Claude model.")] = "haiku",
+        allow: Annotated[
+            list[str] | None, typer.Option("--allow", help="A command they may run.")
+        ] = None,
+        as_json: JsonOption = False,
+        fmt: FormatOption = None,
+    ) -> None:
+        """Start agents on the board's tasks. Off until you turn it on, with limits."""
+        argv = ["crew", f"--workers={workers}", f"--runs={runs}", f"--minutes={minutes}"]
+        argv += [f"--dollars={dollars}", f"--hours={hours}", f"--model={model}"]
+        argv += [f"--allow={words}" for words in allow or []]
+        argv += ["--json"] if as_json else []
+        argv += ["--format", fmt.value] if fmt else []
+        raise typer.Exit(agent_cli.run_agent([*argv, "--", action, *(tasks or [])]))
+
+    @app.command()
+    def hook(
+        setup: Annotated[
+            bool, typer.Option("--setup", help="Print the settings that turn it on.")
+        ] = False,
+    ) -> None:
+        """Tell an agent when it repeats a failing command. Its own tools run this, not you."""
+        raise typer.Exit(agent_cli.run_agent(["hook", *(["--setup"] if setup else [])]))
 
     return app

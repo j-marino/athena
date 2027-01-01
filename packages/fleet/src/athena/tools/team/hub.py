@@ -24,7 +24,7 @@ from athena.core import board, settings, ssh_sign
 from athena.domains.fleet import team
 from athena.domains.fleet.team import TeamError
 
-MAX_REQUEST = 16 * 1024
+MAX_REQUEST = 128 * 1024  # A whole plan fits.
 MAX_WHOLE = 256 * 1024
 READ_SECONDS = 10
 NO_SHELL = "This key only reaches the task board."
@@ -90,10 +90,30 @@ def remember(project: Path, entry: dict | None) -> None:
     write(board.teams_file(), json.dumps({"projects": found}, indent=1) + "\n")
 
 
-def start(project: Path) -> str:
-    """Make this machine the hub for a project, and return its id."""
-    if str(project) in board.teams():
-        raise TeamError("This project already has a team. See it with: athena team")
+def save_address(project_id: str, where: tuple[str, int]) -> None:
+    """Where this hub can be reached, for invites to use. It stays in the hub's own folder."""
+    host, port = team.address(*where)
+    write(folder(project_id) / "address.json", json.dumps({"host": host, "port": port}) + "\n")
+
+
+def saved_address(project_id: str) -> tuple[str, int] | None:
+    try:
+        found = json.loads((folder(project_id) / "address.json").read_text(encoding="utf-8"))
+        return team.address(str(found["host"]), int(found["port"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def start(project: Path, where: tuple[str, int] | None = None) -> str:
+    """Make this machine the hub for a project, and return its id. For one already a hub, it
+    only saves where it can be reached."""
+    entry = board.teams().get(str(project))
+    if entry:
+        if entry.get("hub") != "here":
+            raise TeamError("This project already has a team. See it with: athena team")
+        if where:
+            save_address(str(entry["id"]), where)
+        return str(entry["id"])
     project_id = secrets.token_hex(12)
     place = folder(project_id)
     place.mkdir(mode=0o700, parents=True)
@@ -102,6 +122,8 @@ def start(project: Path) -> str:
     mine = board.Board(project)
     if mine.file.is_file():
         write(place / "board.jsonl", mine.file.read_text(encoding="utf-8", errors="replace"))
+    if where:
+        save_address(project_id, where)
     remember(project, {"id": project_id, "hub": "here"})
     return project_id
 
@@ -121,7 +143,7 @@ def _edit_keys(path: Path, change) -> None:
 def invite(
     project_id: str,
     member: str,
-    key: str,
+    key: str | list[str],
     length: str,
     *,
     host: str,
@@ -132,22 +154,27 @@ def invite(
     keys: Path | None = None,
     program: str = "",
 ) -> team.Invite:
-    """Let one key ask this board until a time. A new invite for a name replaces its old one."""
-    end, key = team.until(length), team.public_key(key)
+    """Let a member's keys ask this board until a time. A new invite for a name replaces all of
+    its old keys, and a key can't belong to two members."""
+    end, keys_allowed = team.until(length), team.public_keys(key)
     program = program or shutil.which("athena") or ""
-    line = team.key_line(program, project_id, member, key, end)
-    made = team.Invite(host, port, user, project_id, member, end, team.public_key(hostkey))
+    lines = [team.key_line(program, project_id, member, item, end) for item in keys_allowed]
+    fingerprints = tuple(team.fingerprint_of(item) for item in keys_allowed)
+    made = team.Invite(
+        host, port, user, project_id, member, end, team.public_key(hostkey), fingerprints
+    )
     team.invite_text(made)  # Checks all of it before anything is changed.
     with _changing(project_id) as found:
         for other, entry in found.items():
-            if other != member and entry["key"] == key and not entry.get("removed"):
+            taken = set(team.member_keys(entry)) & set(keys_allowed)
+            if other != member and taken and not entry.get("removed"):
                 raise TeamError(f"{other} already uses that key. Each person needs their own.")
         _edit_keys(
             keys or keys_file(),
-            lambda text: team.with_line(team.without(text, project_id, member), line),
+            lambda text: team.with_lines(team.without(text, project_id, member), lines),
         )
         role = team.OWNER if owner else team.MEMBER
-        found[member] = {"key": key, "until": team.stamp(end), "role": role}
+        found[member] = {"keys": keys_allowed, "until": team.stamp(end), "role": role}
     return made
 
 
@@ -211,6 +238,7 @@ def answer(project_id: str, member: str, text: str) -> dict:
         action, agent = str(asked["action"]), str(asked.get("agent", ""))
         words = {key: str(asked.get(key, "")) for key in ("request", "task", "title", "text")}
         after = tuple(str(item) for item in asked.get("after", []))[:20]
+        files = tuple(str(item) for item in asked.get("files", []))
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
         raise TeamError("That isn't a request this hub understands.") from exc
     if agent and not _AGENT.fullmatch(agent):
@@ -219,14 +247,19 @@ def answer(project_id: str, member: str, text: str) -> dict:
     # The owner may change any task, as a person at the hub may. Their agents may not.
     acting = board.PERSON if entry["role"] == team.OWNER and not agent else who
     here, changed = hub_board(project_id), ""
-    if action in (*CHANGES, "add") and not _REQUEST.fullmatch(words["request"]):
+    if action in (*CHANGES, "add", "plan") and not _REQUEST.fullmatch(words["request"]):
         raise TeamError("A change needs a request id.")
     if action == "add":
-        done = here.add(words["title"], words["text"], after, who, words["request"])
+        area = str(asked.get("area", ""))
+        done = here.add(words["title"], words["text"], after, who, words["request"], files, area)
         changed = done.id
+    elif action == "plan":
+        changed = here.plan(asked.get("rows"), who, words["request"])[0].id
     elif action in CHANGES:
         acting = who if action in ("next", "claim", "note") else acting
-        changed = here.change(action, words["task"], words["text"], acting, words["request"]).id
+        changed = here.change(
+            action, words["task"], words["text"], acting, words["request"], files
+        ).id
     elif action not in ("list", "show"):
         raise TeamError("That isn't something the board does.")
     tasks = here.tasks()

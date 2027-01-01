@@ -9,7 +9,7 @@ import sqlite3
 import sys
 
 from athena.contract import agent, data_envelope
-from athena.core import agent_output, git_sync
+from athena.core import agent_output, board, git_sync
 from athena.core.sanitize import sanitize
 from athena.domains.library import format as fmt
 from athena.domains.library import state, store
@@ -17,6 +17,10 @@ from athena.tools.lib import ops
 
 _SECTIONS = (("Summary", "summary"), ("Avoid", "avoid"), ("Alternative", "use instead"))
 _NOTE = "unverified: commands withheld until a person runs athena lib verify <ID>"
+
+_READ_FIRST = (
+    "Nobody has checked this. Read any commands above before you run: athena lib verify <ID>"
+)
 
 
 def _one_line(text: str, limit: int) -> str:
@@ -39,7 +43,8 @@ def item_dict(item: state.Item, full: bool = False) -> dict:
         "kind": entry.kind,
         "scope": item.library.scope,
         "title": entry.title,
-        "trust": "trusted" if item.trusted else "unverified",
+        "trust": item.standing,
+        "confirmed_by": list(item.confirmers),
         "flags": item.flags,
         "outcome": entry.outcome,
         "tags": list(entry.tags),
@@ -106,7 +111,7 @@ def _listing_block(item: state.Item, detail: str) -> tuple[list[str], list[str]]
     if not item.trusted:
         said = entry.prose("Avoid") or entry.prose("Summary")
         value = _one_line(f"{entry.title} — {said}" if said else entry.title, short)
-        return [f"[unverified {entry_label(item)}] {entry.id}{flags} {{}}"], [value]
+        return [f"[{item.standing} {entry_label(item)}] {entry.id}{flags} {{}}"], [value]
     lines = [f"[{entry_label(item)}] {entry.id} {_one_line(entry.title, 160)}{flags}"]
     avoid = entry.prose("Avoid")
     wanted = (("Avoid", "avoid"),) if avoid else (("Summary", "summary"),)
@@ -123,7 +128,7 @@ def _listing_block(item: state.Item, detail: str) -> tuple[list[str], list[str]]
 def _show_blocks(item: state.Item, links: list) -> list:
     entry = item.entry
     flags = ",".join(item.flags) or "none"
-    trust_word = "trusted" if item.trusted else "unverified"
+    trust_word = item.standing
     about = f"  scope={item.library.scope} trust={trust_word} flags={flags}"
     blocks = []
     if item.trusted:
@@ -136,7 +141,8 @@ def _show_blocks(item: state.Item, links: list) -> list:
             blocks.append(([_command_line(command)], []))
     else:
         title = _one_line(entry.title, 200)
-        blocks.append(([f"[unverified {entry_label(item)}] {entry.id} {{}}", about], [title]))
+        head = f"[{item.standing} {entry_label(item)}] {entry.id} {{}}"
+        blocks.append(([head, about], [title]))
         for name, label in _SECTIONS:
             if text := _one_line(entry.prose(name), 900):
                 blocks.append(([f"  {label}: {{}}"], [text]))
@@ -146,7 +152,11 @@ def _show_blocks(item: state.Item, links: list) -> list:
     return blocks
 
 
-def entry_text(item: state.Item, links=()) -> str:
+def _person_reading() -> bool:
+    return sys.stdout.isatty() and not board.known_agent()
+
+
+def entry_text(item: state.Item, links=(), person: bool = False) -> str:
     entry = item.entry
     trusted = "trusted" if item.trusted else "UNVERIFIED: nobody has checked this"
     lines = [
@@ -157,11 +167,21 @@ def entry_text(item: state.Item, links=()) -> str:
         lines.append(f"flags: {', '.join(item.flags)}")
     if entry.tags:
         lines.append(f"tags: {', '.join(entry.tags)}")
-    if entry.probe_argv:
+    if (item.trusted or person) and entry.probe_argv:
         lines.append(f"probe: {' '.join(entry.probe_argv)}")
     if links:
         lines.append("links: " + ", ".join(f"{rel} {dst}" for rel, dst in links))
-    lines += ["", entry.body.strip()]
+    if item.trusted:
+        lines += ["", entry.body.strip()]
+    elif person:
+        lines += ["", entry.body.strip(), "", _READ_FIRST]
+    else:
+        # A person has to read the commands to verify them. For anyone else, commands, the probe
+        # and the rest of the body stay withheld until a person verifies it.
+        for name, _label in _SECTIONS:
+            if text := entry.prose(name):
+                lines += ["", f"## {name}", "", text]
+        lines += ["", _NOTE]
     return sanitize("\n".join(lines)) + "\n"
 
 
@@ -170,7 +190,7 @@ def _listing_text(items: list, empty: str) -> str:
         return empty + "\n"
     lines = []
     for item in items:
-        word = "trusted" if item.trusted else "unverified"
+        word = item.standing
         flags = f" ({', '.join(item.flags)})" if item.flags else ""
         lines.append(f"{item.entry.id}  [{word}] {entry_label(item)}: {item.entry.title}{flags}")
     return sanitize("\n".join(lines)) + "\n"
@@ -256,10 +276,14 @@ def _result(command: str, args: dict, fmt_name: str, detail: str, cap: int):
         data = item_dict(item, full=True) | {"links": [list(link) for link in links]}
         if fmt_name == "agent":
             return _fit(header, _show_blocks(item, links), cap), data
-        return entry_text(item, links), data
+        return entry_text(item, links, _person_reading()), data
     if command == "record":
         data = ops.record(**args)
-        lines = [f"recorded {data['id']} ({data['scope']}, unverified)"]
+        if data["merged"]:
+            how = "you confirmed it" if data["confirmed"] else "not counted again"
+            lines = [f"same as {data['id']}, already in the library: {how}"]
+        else:
+            lines = [f"recorded {data['id']} ({data['scope']}, unverified)"]
         if data["related_suggestions"]:
             lines.append(f"related? {' '.join(data['related_suggestions'])}")
         if data["supersede_waits_for_verify"]:
@@ -276,6 +300,10 @@ def _result(command: str, args: dict, fmt_name: str, detail: str, cap: int):
             lines.append(f"superseded {' '.join(done['superseded'])}")
         if fmt_name == "text":
             return entry_text(item) + "\n" + sanitize("\n".join(lines)) + "\n", data
+    elif command == "confirm":
+        data = ops.confirm(**args)
+        lines = [f"confirmed {' '.join(data['confirmed'])}" if data["confirmed"] else "nothing"]
+        lines += [f"skipped {row['id']}: {row['why']}" for row in data["skipped"]]
     elif command == "demote":
         data = ops.demote(**args)
         lines = [f"demoted {data['id']} ({data['demotes']} so far)"]

@@ -14,7 +14,7 @@ from athena.core import settings
 from . import format as fmt
 
 MAX_ENTRY_BYTES = 64 * 1024
-MAX_ENTRIES = 10_000
+MAX_ENTRIES = 50_000
 MAX_EVENT_BYTES = 4 * 1024 * 1024
 ATTRIBUTES = b"* text=auto eol=lf\n"
 PROJECT_FOLDER = (".athena", "library")
@@ -57,12 +57,51 @@ def find_repo(start: Path) -> Path | None:
     return None
 
 
+def _worktree_record(repo: Path) -> Path | None:
+    """Where the `.git` file of this folder says Git keeps its worktree's record. Unchecked."""
+    try:
+        text = (repo / ".git").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    _word, separator, target = text.partition("gitdir:")
+    return (repo / target.strip()).resolve() if separator and target.strip() else None
+
+
+def main_repo(repo: Path) -> Path:
+    """The main repository of a linked worktree, so every worktree shares its library and trust.
+
+    A `.git` file can name any folder, so the main repository must point back: its own record
+    of the worktree has to name this folder's `.git` file. Otherwise the folder is its own.
+    """
+    if not (repo / ".git").is_file():
+        return repo
+    record = _worktree_record(repo)
+    if record is None or record.parent.name != "worktrees" or record.parent.parent.name != ".git":
+        return repo
+    main = record.parent.parent.parent
+    try:
+        back = (record / "gitdir").read_text(encoding="utf-8", errors="replace").strip()
+        points_back = (record / back).resolve() == (repo / ".git").resolve()
+    except OSError:
+        return repo
+    return main if points_back and main.is_dir() else repo
+
+
+def repo_label(repo: Path) -> str:
+    """The name a personal note made in this repository is tagged with, so it counts for less
+    in another repository. A worktree gives its main repository's name."""
+    name = re.sub(r"[^a-z0-9._-]+", "-", main_repo(repo).name.lower()).strip("-")
+    return name[:60] or "repo"
+
+
 def in_repo(repo: Path) -> Library:
+    repo = main_repo(repo)
     return Library("project", repo.joinpath(*PROJECT_FOLDER), repo)
 
 
 def external_root(repo: Path, identity: str) -> Path:
-    digest = hashlib.sha256(f"{os.path.realpath(repo)}\0{identity}".encode()).hexdigest()[:16]
+    shared = os.path.realpath(main_repo(repo))
+    digest = hashlib.sha256(f"{shared}\0{identity}".encode()).hexdigest()[:16]
     return settings.data_dir() / "library" / "projects" / digest
 
 
@@ -182,9 +221,9 @@ def entry_path(entry: fmt.Entry) -> Path:
     return Path("entries", f"{entry.kind}s", name)
 
 
-def entry_files(library: Library):
+def entry_files(library: Library, kinds: tuple[str, ...] = fmt.KINDS):
     """Each entry file's relative path with its size and time, without following links."""
-    for kind in fmt.KINDS:
+    for kind in kinds:
         folder = library.root / "entries" / f"{kind}s"
         try:
             with os.scandir(folder) as found:
@@ -194,6 +233,23 @@ def entry_files(library: Library):
         for item in items:
             if item.name.endswith(".md"):
                 yield f"entries/{kind}s/{item.name}", item.stat(follow_symlinks=False)
+
+
+def entry_names(library: Library, kind: str) -> list[str] | None:
+    """The entry files of one kind, by relative path, without reading or statting any. None if
+    the folder can't be listed."""
+    try:
+        with os.scandir(library.root / "entries" / f"{kind}s") as found:
+            return [f"entries/{kind}s/{item.name}" for item in found if item.name.endswith(".md")]
+    except OSError:
+        return None
+
+
+def stat_entry(library: Library, relpath: str) -> os.stat_result | None:
+    try:
+        return os.stat(library.root / relpath, follow_symlinks=False)
+    except OSError:
+        return None
 
 
 def event_files(library: Library):

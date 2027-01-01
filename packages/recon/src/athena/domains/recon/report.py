@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from athena import contract
 from athena.contract import Check, Finding, Report
 from athena.domains.recon import section
-from athena.domains.recon.sections import DEFAULT, SECTIONS
+from athena.domains.recon.sections import DEFAULT, NOT_ON_PAGE, SECTIONS
 
 SNAPSHOT_SCHEMA = "athena.recon-snapshot/0"
 TOOL = "recon"
@@ -57,6 +57,8 @@ def cards(judged: dict[str, tuple[list[Finding], list[Check]]]) -> list[section.
     """Every section's card, in the page's order. A section not read says so on its card."""
     found = []
     for name, module in SECTIONS.items():
+        if name in NOT_ON_PAGE:
+            continue
         if name in judged:
             findings, checks = judged[name]
             found.append(section.card(name, module.TITLE, module.card(findings, checks), checks))

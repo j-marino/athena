@@ -11,6 +11,7 @@ import re
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from athena.contract.agent import agent_clean
@@ -40,15 +41,19 @@ def hosts_file(project_id: str) -> Path:
 def destination(entry: dict) -> list[str]:
     options = {
         "IdentitiesOnly": "yes",
-        "IdentityAgent": "none",
         "PreferredAuthentications": "publickey",
         "UserKnownHostsFile": str(hosts_file(entry["id"])),
         "GlobalKnownHostsFile": "/dev/null",
         "HostKeyAlgorithms": "ssh-ed25519",
     }
+    if not entry.get("via_agent"):
+        options["IdentityAgent"] = "none"
     flags = [word for name, value in options.items() for word in ("-o", f"{name}={value}")]
     where = ("-p", str(int(entry["port"])), "-l", str(entry["user"]))
-    return [*flags, "-i", str(key_file()), *where, "--", str(entry["host"])]
+    # The one key chosen when joining. Only the agent is asked, for this connection, when it holds
+    # that key and it's the only place it is.
+    key = str(entry.get("key") or key_file())
+    return [*flags, "-i", key, *where, "--", str(entry["host"])]
 
 
 def ask(entry: dict, text: str, command: str = "") -> tuple[int | None, str, str]:
@@ -90,6 +95,8 @@ def _task(data: dict) -> Task:
             for kind, who, text in notes
             if kind in ("claim", "note", "done", "block", "release")
         ],
+        board.clean_files(data.get("files", [])),
+        str(data.get("area", ""))[:40] if _WHO.fullmatch(str(data.get("area", ""))[:40]) else "",
     )
 
 
@@ -120,6 +127,13 @@ class TeamBoard(board.Board):
             self.changed = str(said["changed"])
             if self.changed and self.changed not in tasks:
                 raise ValueError("not a task")
+            # An older hub leaves these out without a word, and then nobody is warned of a clash.
+            kept = all("files" in task for task in said["tasks"])
+            if (asked.get("files") or asked.get("area")) and not kept:
+                raise BoardError(
+                    "That's done, but the hub's Athena is older and dropped the files and area. "
+                    "Ask the owner to run: athena update"
+                )
         except (ValueError, KeyError, TypeError, RecursionError) as exc:
             raise BoardError("The hub answered with something that isn't a board.") from exc
         hub.write(self.file, json.dumps(said["tasks"]))
@@ -184,20 +198,39 @@ class TeamBoard(board.Board):
     def show(self, name: str) -> dict[str, Task]:
         return self._send("show", task=name)
 
-    def add(self, title, detail="", after=(), who="", request="") -> Task:
+    def _agent(self, who: str) -> str:
+        """Which of a member's agents is asking, so two of them can be told apart. The hub adds
+        the member's own name, and an agent never passes for the person."""
+        known = board.known_agent()
+        name = re.sub(r"[^a-z0-9-]+", "-", who.lower())[:20].strip("-")
+        return name if name not in ("", board.PERSON, self.entry.get("name")) else known
+
+    def add(self, title, detail="", after=(), who="", request="", files=(), area="") -> Task:
         request = request or secrets.token_hex(16)
         words = {"title": title, "text": detail, "after": list(after), "request": request}
+        words |= {"agent": self._agent(who)}
+        words |= {"files": list(files)} if files else {}
+        words |= {"area": area} if area else {}
         return self._send("add", **words)[self.changed]
 
-    def change(self, kind, name="", text="", who="", request="") -> Task:
+    def plan(self, rows, who="", request="") -> list[Task]:
+        rows = [{key: value for key, value in row.items() if value}
+                for row in board.checked_plan(rows)]  # fmt: skip
+        words = {"agent": self._agent(who), "request": request or secrets.token_hex(16)}
+        tasks = self._send("plan", rows=rows, **words)
+        start = int(self.changed[1:])
+        return [tasks[f"t{start + number}"] for number in range(len(rows))]
+
+    def change(self, kind, name="", text="", who="", request="", files=()) -> Task:
         request = request or secrets.token_hex(16)
-        words = {"task": name, "text": text, "request": request}
+        words = {"task": name, "text": text, "request": request, "agent": self._agent(who)}
+        words |= {"files": list(files)} if files else {}
         try:
             return self._send(kind, **words)[self.changed]
         except Unreachable as exc:
             if kind != "note" or not text.strip():
                 raise
-            self._keep({"action": kind, "agent": board.known_agent(), **words})
+            self._keep({"action": kind, **words})
             raise board.Queued(
                 "The hub didn't answer. Your note is kept here, and goes with your next request."
             ) from exc
@@ -231,8 +264,72 @@ def open_board(project: Path, entry: dict) -> board.Board:
         raise BoardError(str(exc)) from exc
 
 
-def join(project: Path, invite: team.Invite) -> dict[str, Task]:
+@dataclass(frozen=True)
+class Key:
+    """The key to join with: a private key's file, or a public file the agent holds the key for."""
+
+    path: str
+    agent: bool = False
+
+
+MAX_PUBLIC_FILES = 200
+MAX_PUBLIC_BYTES = 8 * 1024
+NO_MATCH = (
+    "None of this machine's SSH keys is one the owner invited. Run: athena team key, send the "
+    "public_key line it prints to the owner, and ask them for a new invite."
+)
+
+
+def _public_files() -> list[Path]:
+    """The .pub files in ~/.ssh. Only those are looked at, and only their public half is read."""
+    try:
+        return sorted(Path.home().joinpath(".ssh").glob("*.pub"))[:MAX_PUBLIC_FILES]
+    except OSError:
+        return []
+
+
+def _fingerprint_in(path: Path) -> str:
+    try:
+        with path.open("rb") as opened:
+            head = opened.read(MAX_PUBLIC_BYTES).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    return team.fingerprint_of(head)
+
+
+def _agent_fingerprints() -> set[str]:
+    """The fingerprints of the keys the SSH agent holds. Only public keys are asked for, by the
+    Fleet part's SSH code, which is the one place that starts ssh."""
+    provider = parts.provider("team_ssh")
+    if provider is None:
+        return set()
+    return {team.fingerprint_of(line) for line in provider.agent_keys()} - {""}
+
+
+def choose_key(invite: team.Invite) -> Key:
+    """The key to join with. An old invite, with no fingerprints, uses Athena's own key as before.
+    Otherwise: Athena's key if the invite allows it, then a ~/.ssh key with its private half here,
+    then a ~/.ssh public key whose key the agent holds. Private keys are never read, only named."""
+    own = key_file()
+    if not invite.fingerprints:
+        return Key(str(own))
+    allowed = set(invite.fingerprints)
+    if own.is_file() and _fingerprint_in(own.with_name("id_ed25519.pub")) in allowed:
+        return Key(str(own))
+    matches = [path for path in _public_files() if _fingerprint_in(path) in allowed]
+    for path in matches:
+        if path.with_name(path.stem).is_file():
+            return Key(str(path.with_name(path.stem)))
+    held = _agent_fingerprints() if matches else set()
+    for path in matches:
+        if _fingerprint_in(path) in held:
+            return Key(str(path), agent=True)
+    raise team.TeamError(NO_MATCH)
+
+
+def join(project: Path, invite: team.Invite, key: Key | None = None) -> dict[str, Task]:
     """Pin the hub's key, make sure it gives no shell, and read the board once."""
+    chosen = key or choose_key(invite)
     entry = {
         "id": invite.project,
         "hub": "ssh",
@@ -241,6 +338,8 @@ def join(project: Path, invite: team.Invite) -> dict[str, Task]:
         "user": invite.user,
         "name": invite.name,
         "until": team.stamp(invite.until),
+        "key": chosen.path,
+        "via_agent": chosen.agent,
     }
     known = invite.host if invite.port == 22 else f"[{invite.host}]:{invite.port}"
     hub.write(hosts_file(invite.project), f"{known} {invite.hostkey}\n")

@@ -7,6 +7,27 @@
   "-h"
  ],
  "agent": [],
+ "agent crew": [
+  "--allow",
+  "--dollars",
+  "--format",
+  "--hours",
+  "--json",
+  "--minutes",
+  "--model",
+  "--runs",
+  "--workers",
+  "action",
+  "tasks"
+ ],
+ "agent find": [
+  "--format",
+  "--json",
+  "words"
+ ],
+ "agent hook": [
+  "--setup"
+ ],
  "agent instructions": [
   "--format",
   "--json",
@@ -19,14 +40,20 @@
  ],
  "agent task": [
   "--after",
+  "--area",
   "--as",
   "--detail",
+  "--files",
   "--format",
+  "--from",
   "--json",
+  "--next",
   "action",
   "words"
  ],
  "ask": [
+  "--detail",
+  "--format",
   "--json",
   "question"
  ],
@@ -45,12 +72,18 @@
   "-y",
   "shell"
  ],
- "assist status": [],
+ "assist status": [
+  "--detail",
+  "--format",
+  "--json"
+ ],
  "assist uninstall": [
   "shell"
  ],
  "background": [],
  "background history": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "background notifications": [
@@ -64,18 +97,26 @@
   "-y"
  ],
  "background status": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "background warnings": [
   "--clear",
+  "--detail",
+  "--format",
   "--json"
  ],
  "cmd": [],
  "cmd check": [
+  "--detail",
+  "--format",
   "--json",
   "command"
  ],
  "cmd explain": [
+  "--detail",
+  "--format",
   "--json",
   "command"
  ],
@@ -108,14 +149,20 @@
  ],
  "decode": [],
  "decode auto": [
+  "--detail",
   "--flag-prefix",
+  "--format",
   "--json",
   "text"
  ],
  "doctor": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "explain": [
+  "--detail",
+  "--format",
   "--json",
   "topic"
  ],
@@ -124,7 +171,9 @@
   "machine"
  ],
  "fleet publish": [
+  "--detail",
   "--dry-run",
+  "--format",
   "--json",
   "--remote"
  ],
@@ -140,9 +189,13 @@
   "--user"
  ],
  "fleet taildrop": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "fleet timer": [
+  "--detail",
+  "--format",
   "--json",
   "--yes",
   "-y",
@@ -153,6 +206,8 @@
  ],
  "indicators": [],
  "indicators scan": [
+  "--detail",
+  "--format",
   "--json",
   "text"
  ],
@@ -162,6 +217,16 @@
   "names"
  ],
  "lib": [],
+ "lib confirm": [
+  "--by",
+  "--detail",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--reason",
+  "--repo",
+  "entry_ids"
+ ],
  "lib demote": [
   "--detail",
   "--format",
@@ -180,6 +245,19 @@
   "--purge",
   "--repo",
   "--scope"
+ ],
+ "lib handoff": [
+  "--by",
+  "--detail",
+  "--did",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--next",
+  "--read",
+  "--repo",
+  "--watch",
+  "title"
  ],
  "lib preflight": [
   "--detail",
@@ -264,9 +342,12 @@
   "--sign",
   "entry_id"
  ],
+ "manual": [],
  "osint": [],
  "osint name": [
   "--clues",
+  "--detail",
+  "--format",
   "--json",
   "full_name"
  ],
@@ -290,13 +371,19 @@
   "url"
  ],
  "osint person list": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "osint person search": [
+  "--detail",
+  "--format",
   "--json",
   "query"
  ],
  "osint person show": [
+  "--detail",
+  "--format",
   "--json",
   "reference"
  ],
@@ -307,6 +394,8 @@
  "osint username": [
   "--category",
   "--clues",
+  "--detail",
+  "--format",
   "--json",
   "--no-sherlock",
   "name"
@@ -438,6 +527,8 @@
   "name"
  ],
  "overview trust list": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "overview trust remove": [
@@ -467,6 +558,8 @@
   "--stable"
  ],
  "parts": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "recipes": [],
@@ -475,6 +568,8 @@
   "section"
  ],
  "recipes diff": [
+  "--detail",
+  "--format",
   "--json",
   "name",
   "section"
@@ -488,6 +583,8 @@
   "section"
  ],
  "recipes history": [
+  "--detail",
+  "--format",
   "--json",
   "--limit",
   "--output",
@@ -495,6 +592,8 @@
   "section"
  ],
  "recipes list": [
+  "--detail",
+  "--format",
   "--json",
   "section"
  ],
@@ -503,8 +602,10 @@
   "section"
  ],
  "recipes run": [
+  "--detail",
   "--details",
   "--flag-prefix",
+  "--format",
   "--json",
   "--recursive",
   "-r",
@@ -512,11 +613,15 @@
   "section"
  ],
  "recipes show": [
+  "--detail",
+  "--format",
   "--json",
   "name",
   "section"
  ],
  "recipes where": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "recon": [
@@ -543,16 +648,35 @@
   "--stable",
   "--watch"
  ],
+ "recon here": [
+  "--brief",
+  "--detail",
+  "--finding",
+  "--format",
+  "--from-snapshot",
+  "--json",
+  "--max-bytes",
+  "--save-snapshot",
+  "--stable"
+ ],
  "recon map": [
   "--ascii",
+  "--detail",
+  "--format",
   "--json",
   "--names",
   "--scan",
   "--yes",
   "-y"
  ],
- "recon network": [],
+ "recon network": [
+  "--detail",
+  "--format",
+  "--json"
+ ],
  "recon network devices": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "recon network forget": [
@@ -585,6 +709,8 @@
   "value"
  ],
  "recon network scope list": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "recon network scope remove": [
@@ -617,6 +743,8 @@
   "-y"
  ],
  "recon radio devices": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "recon radio forget": [
@@ -670,17 +798,23 @@
  "screen": [],
  "screen capture": [
   "--delay",
+  "--detail",
+  "--format",
   "--json",
   "--ocr",
   "--save"
  ],
  "screen scan": [
+  "--detail",
+  "--format",
   "--json",
   "--ocr",
   "image_path"
  ],
  "screen snip": [
   "--delay",
+  "--detail",
+  "--format",
   "--json",
   "--ocr",
   "--save"
@@ -731,11 +865,64 @@
   "--save-snapshot",
   "--stable"
  ],
+ "team": [
+  "--format",
+  "--json"
+ ],
+ "team invite": [
+  "--address",
+  "--for",
+  "--format",
+  "--github",
+  "--host-key",
+  "--json",
+  "--owner",
+  "--port",
+  "name",
+  "public_key"
+ ],
+ "team join": [
+  "--format",
+  "--json",
+  "invite"
+ ],
+ "team key": [
+  "--format",
+  "--json"
+ ],
+ "team leave": [
+  "--format",
+  "--json"
+ ],
+ "team remove": [
+  "--format",
+  "--json",
+  "name"
+ ],
+ "team serve-one": [
+  "--as",
+  "--project"
+ ],
+ "team start": [
+  "--address",
+  "--format",
+  "--json",
+  "--port"
+ ],
+ "team status": [
+  "--format",
+  "--json"
+ ],
  "tips": [
   "--all",
-  "--alternatives"
+  "--alternatives",
+  "--detail",
+  "--format",
+  "--json"
  ],
  "tips data": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "tips forget": [
@@ -776,8 +963,10 @@
  ],
  "web": [],
  "web discover": [
+  "--detail",
   "--details",
   "--ext",
+  "--format",
   "--insecure",
   "--json",
   "--rate",
@@ -788,8 +977,10 @@
   "url"
  ],
  "web inspect": [
+  "--detail",
   "--details",
   "--flag-prefix",
+  "--format",
   "--insecure",
   "--json",
   "url"
@@ -799,6 +990,8 @@
   "host"
  ],
  "web scope list": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "web scope remove": [
@@ -814,10 +1007,14 @@
   "names"
  ],
  "wordlists list": [
+  "--detail",
+  "--format",
   "--json",
   "kind"
  ],
  "wordlists path": [
+  "--detail",
+  "--format",
   "--json",
   "kind"
  ],
@@ -825,6 +1022,8 @@
   "name"
  ],
  "wordlists where": [
+  "--detail",
+  "--format",
   "--json"
  ],
  "writeup": [

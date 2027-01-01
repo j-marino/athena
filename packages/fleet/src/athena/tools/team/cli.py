@@ -9,10 +9,10 @@ from athena.tools.team import fast
 
 EXAMPLES = """\
 Examples:
-athena team start                           on the hub, in the project's folder
+athena team start --address hub.example.ts.net --port 2222  on the hub, once: saved for invites
 athena team key                             each teammate: make a key, and send the line it prints
-athena team invite sam "ssh-ed25519 AAAA…" --address hub.example.ts.net --port 2222 --for 24h
-                                            on the hub: prints an invite to send back
+athena team invite sam --github samhub      on the hub: their GitHub keys, after you confirm them
+athena team invite sam "ssh-ed25519 AAAA…"  or one key: prints an invite to send back
 athena team join "athena-team/1 host=…"     the teammate, in their copy of the project
 athena agent task next                      then everyone's agents take tasks from one board
 athena team remove sam                      on the hub, when it's over
@@ -42,9 +42,20 @@ def status(as_json: JsonOption = False, fmt: FormatOption = None) -> None:
 
 
 @app.command()
-def start(as_json: JsonOption = False, fmt: FormatOption = None) -> None:
-    """Make this machine the hub that keeps this project's board."""
-    _run("start", as_json, fmt)
+def start(
+    address: Annotated[
+        str | None, typer.Option("--address", help="How people reach this machine.")
+    ] = None,
+    port: Annotated[
+        int | None, typer.Option("--port", help="The port sshd listens on. Not 22.")
+    ] = None,
+    as_json: JsonOption = False,
+    fmt: FormatOption = None,
+) -> None:
+    """Make this machine the hub that keeps this project's board, and check it's ready."""
+    options = [] if address is None else [f"--address={address}"]
+    options += [] if port is None else [f"--port={port}"]
+    _run("start", as_json, fmt, *options)
 
 
 @app.command()
@@ -56,9 +67,18 @@ def key(as_json: JsonOption = False, fmt: FormatOption = None) -> None:
 @app.command()
 def invite(
     name: Annotated[str, typer.Argument(help="A short name for them, like sam.")],
-    public_key: Annotated[str, typer.Argument(help="Their public key, in quotes.")],
-    address: Annotated[str, typer.Option("--address", help="How they reach this machine.")],
-    port: Annotated[int, typer.Option("--port", help="The port sshd is on. Not Tailscale's 22.")],
+    public_key: Annotated[
+        str | None, typer.Argument(help="Their public key, in quotes. Or use --github.")
+    ] = None,
+    github: Annotated[
+        str | None, typer.Option("--github", help="Their GitHub name: its ed25519 keys are used.")
+    ] = None,
+    address: Annotated[
+        str | None, typer.Option("--address", help="How they reach this machine. Start saves it.")
+    ] = None,
+    port: Annotated[
+        int | None, typer.Option("--port", help="The port sshd is on. Start saves it.")
+    ] = None,
     length: Annotated[str, typer.Option("--for", help="How long, like 24h or 3d.")] = "24h",
     owner: Annotated[bool, typer.Option("--owner", help="They may change any task.")] = False,
     host_key: Annotated[
@@ -69,8 +89,12 @@ def invite(
 ) -> None:
     """On the hub, let someone's key use the board for a while. Asks a person first."""
     extra = ["--owner"] if owner else []
-    options = (f"--address={address}", f"--port={port}", f"--for={length}")
-    _run("invite", as_json, fmt, *options, f"--host-key={host_key}", *extra, "--", name, public_key)
+    options = [f"--for={length}", f"--host-key={host_key}", *extra]
+    options += [] if github is None else [f"--github={github}"]
+    options += [] if address is None else [f"--address={address}"]
+    options += [] if port is None else [f"--port={port}"]
+    words = [name] + ([] if public_key is None else [public_key])
+    _run("invite", as_json, fmt, *options, "--", *words)
 
 
 @app.command()

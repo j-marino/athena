@@ -82,6 +82,39 @@ def tokens(text: str) -> list[str]:
     return _TOKEN.findall(text.lower())
 
 
+_CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+_ENDINGS = ("ings", "ing", "ies", "ied", "es", "ed", "s")
+_KEEP = frozenset("is was has this its yes class process access address pass less unless".split())
+
+
+def stem(word: str) -> str:
+    """A light, fixed stem, so "tests", "testing" and "tested" meet. Numbers stay as they are."""
+    if len(word) <= 4 or word.isdigit() or word in _KEEP or "_" in word:
+        return word
+    for ending in _ENDINGS:
+        if word.endswith(ending) and len(word) - len(ending) >= 3:
+            base = word[: -len(ending)]
+            return base + "y" if ending in ("ies", "ied") else base
+    return word
+
+
+def terms(text: str) -> list[str]:
+    """Search terms: every word, and the parts of code names and paths, stemmed.
+
+    `render_total` gives render_total, render and total. `fmt_0137.py` gives fmt_0137, fmt, 0137
+    and py. `parseDate` gives parsedate, parse and date. The same function reads notes and
+    questions, so they meet on the same terms.
+    """
+    found: list[str] = []
+    for raw in _TOKEN.findall(text):
+        word = raw.lower()
+        found.append(stem(word))
+        pieces = [p for chunk in raw.split("_") for p in _CAMEL.split(chunk) if p]
+        if len(pieces) > 1:
+            found += [stem(p.lower()) for p in pieces if len(p) >= 2]
+    return found
+
+
 def _unique(pairs):
     found = dict(pairs)
     if len(found) != len(pairs):

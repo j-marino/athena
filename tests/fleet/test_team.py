@@ -275,6 +275,11 @@ def joined(started, tmp_path, monkeypatch):
 
     for kind in ("CONFIG", "DATA", "STATE"):
         monkeypatch.setenv(f"XDG_{kind}_HOME", str(tmp_path / "sam" / kind))
+    # Sam's own key, the one the invite allows, as `athena team key` would have left it.
+    own = remote.key_file()
+    own.parent.mkdir(parents=True)
+    own.write_text("")
+    own.with_name("id_ed25519.pub").write_text(KEY + " sam\n")
     monkeypatch.setattr(remote, "ask", lambda entry, text, command="": exchange(0, command, text))
     monkeypatch.chdir(clone)
     remote.join(clone, made)
@@ -495,3 +500,32 @@ async def test_the_task_page_never_passes_off_its_own_board_as_the_teams(joined,
         await pilot.pause()
         assert "needs the Fleet part" in told[0]
         assert not pane._board.file.exists()
+
+
+def test_plans_files_and_each_agents_name_reach_the_hub(joined):
+    here, _id, clone = joined
+    shared = board.open_board(clone)
+    added = shared.plan(
+        [{"id": "a", "title": "One", "files": ["a.py"], "area": "core"}, {"title": "Two"}], "lead"
+    )
+    first = added[0]
+    assert (first.files, first.area, len(added)) == (("a.py",), "core", 2)
+    clash = shared.add("Three", files=("a.py",), who="lead")
+    assert shared.change("claim", first.id, who="ui-1").who.endswith(".ui-1")
+    shared.change("claim", clash.id, who="ui-2")
+    assert board.overlaps(shared.latest()[clash.id], shared.latest())
+
+
+def test_an_older_hub_that_drops_files_is_an_error(joined, monkeypatch):
+    here, _id, clone = joined
+    real = hub._sent
+
+    def older(tasks, full):
+        return [{k: v for k, v in row.items() if k not in ("files", "area")}
+                for row in real(tasks, full)]  # fmt: skip
+
+    monkeypatch.setattr(hub, "_sent", older)
+    shared = board.open_board(clone)
+    shared.add("Plain")
+    with pytest.raises(board.BoardError, match="older"):
+        shared.add("With files", files=("a.py",))

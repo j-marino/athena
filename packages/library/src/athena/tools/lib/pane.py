@@ -198,7 +198,7 @@ class LibraryPane(ToolPane):
     def _show_detail(self) -> None:
         item = self._shown.get(self._current_key() or "")
         if item:
-            text = wire.entry_text(item, self._links(item))
+            text = wire.entry_text(item, self._links(item), person=True)
         elif self._items:
             text = "Nothing matches. Press f for another filter, or / to search."
         else:

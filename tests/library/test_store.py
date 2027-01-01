@@ -48,12 +48,20 @@ def test_the_layout(project):
     assert {item.entry.id for item in ops.query("kept outside")} == {outside["id"]}
 
 
-def test_near_duplicates_are_refused_and_neighbours_suggested(project):
+def test_near_duplicates_confirm_the_first_and_neighbours_are_suggested(project):
     text = "The iwlwifi module hangs when it is reloaded while connected"
-    first = ops.record("attempt", "Reloading iwlwifi hangs", summary=text)
-    with pytest.raises(ops.LibError, match=first["id"]):
-        ops.record("attempt", "Reloading iwlwifi hangs", summary=text)
-    ops.record("attempt", "Reloading iwlwifi hangs", summary=text, force=True)
+    first = ops.record("attempt", "Reloading iwlwifi hangs", summary=text, created_by="a1")
+    # The author saying it again adds nothing.
+    again = ops.record("attempt", "Reloading iwlwifi hangs", summary=text, created_by="a1")
+    assert again["id"] == first["id"] and again["merged"] and not again["confirmed"]
+    # Two other agents finding the same thing corroborate it.
+    for name in ("a2", "a3"):
+        same = ops.record("attempt", "Reloading iwlwifi hangs", summary=text, created_by=name)
+        assert same["id"] == first["id"] and same["confirmed"]
+    item = ops.show(first["id"])[0]
+    assert item.confirmers == ("a2", "a3") and item.corroborated and not item.trusted
+    kept = ops.record("attempt", "Reloading iwlwifi hangs", summary=text, force=True)
+    assert kept["id"] != first["id"]
     for number in ("one", "two", "three", "four"):
         ops.record("finding", f"iwlwifi note {number}", summary=f"{number} {number}_detail")
     made = ops.record("finding", "iwlwifi firmware", summary="a different matter entirely")

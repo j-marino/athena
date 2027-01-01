@@ -190,6 +190,14 @@ class Trial:
         for who in ("sam", "kim"):
             made = self.run(who, "team", "key", "--json")
             keys[who] = json.loads(made.stdout)["data"]["public_key"]
+        # Sam also has a second key, as someone with two machines might: both may join.
+        extra = self.folder / "sam-extra"
+        subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(extra)],
+            capture_output=True,
+            check=True,
+        )
+        keys["sam"] = [keys["sam"], extra.with_suffix(".pub").read_text().strip()]
         invites = self.owner("invite", port=self.port, keys=keys, tasks=TASKS)
         self.user = invites["sam"].split("user=")[1].split()[0]
         self.up()
@@ -266,9 +274,13 @@ class Trial:
         done = self.run("sam", "agent", "task", "show", "t1", "--json")
         self.check("hub back: the note arrives", "while away" in done.stdout)
 
+        lines = self.on_hub(f"grep -c athena-team: {self.here}/keys || true").strip()
+        self.check("sam's two keys and kim's one are on the hub", lines == "3", lines)
         back = self.owner("remove", name="sam")
         mine = {name for n, name in enumerate(found) if n % 2 == 0 and name in won}
         self.check("removing sam gives back what they held", set(back) == mine, f"{len(back)}")
+        left = self.on_hub(f"grep -c ':sam$' {self.here}/keys || true").strip()
+        self.check("removing sam takes every one of their keys", left == "0", left)
         done = self.run("sam", "agent", "task", "list", "--json")
         self.check("sam's next call fails", done.returncode == 1, json.loads(done.stdout)["errors"])
         done = self.run("kim", "agent", "task", "list", "--json")
