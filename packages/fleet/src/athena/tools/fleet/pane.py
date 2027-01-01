@@ -60,11 +60,12 @@ class EventTail:
     def _line(raw: bytes) -> str:
         try:
             event = json.loads(raw)
-            sent, full = int(event["emitted_bytes"]), int(event["raw_bytes"])
+            sent, read = int(event["emitted_bytes"]), int(event.get("source_bytes", 0))
             name = str(event["subcommand"])[:40]
         except (ValueError, KeyError, TypeError):
             return ""
-        return sanitize(f"{name}: {sent} bytes sent instead of {full}")
+        instead = f" instead of {read}" if read else ""
+        return sanitize(f"{name}: {sent} bytes sent{instead}")
 
 
 class FleetPane(ToolPane):

@@ -281,6 +281,13 @@ def estimate(network: str, rate: int = RATE, limit: int = LIMIT) -> dict:
     return {"addresses": sweep, "seconds": seconds, "rate": rate, "limit": limit}
 
 
+YOURS = (
+    "Only scan a network that's yours, or one you have permission to scan. The range alone can't "
+    "tell your home from a café that uses the same numbers, and Athena can't either: what it finds "
+    "is remembered as this range's devices. If you're somewhere else, say no."
+)
+
+
 def what_is_sent(network: str, rate: int = RATE, limit: int = LIMIT) -> str:
     """What the question before a scan says, so a person knows what they're agreeing to."""
     guess = estimate(network, rate, limit)

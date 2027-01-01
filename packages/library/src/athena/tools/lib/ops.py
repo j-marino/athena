@@ -314,16 +314,18 @@ def trust_project(path: str | None = None) -> dict:
     return {"project": str(repo), "entries": entries}
 
 
-def browse(repo: str | None = None) -> tuple[list[state.Item], str]:
-    """Every usable entry, newest first, and the project whose library is hidden, if one is."""
+def browse(repo: str | None = None) -> tuple[list[state.Item], str, list[dict]]:
+    """Every usable entry, newest first, the project whose library is hidden, if one is, and the
+    files that couldn't be read."""
     start = _start(repo)
     libraries, hidden = state.visible(start)
     view = _view(start, libraries)
     try:
         items = sorted(view.items(), key=lambda item: item.entry.created_at, reverse=True)
+        rejected = view.rejected()
     finally:
         view.close()
-    return items, str(hidden) if hidden else ""
+    return items, str(hidden) if hidden else "", rejected
 
 
 def gc(purge: bool = False, scope=None, repo: str | None = None) -> dict:

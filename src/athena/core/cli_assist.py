@@ -266,7 +266,7 @@ def run_suggestion(
         yield Finding(name, "warning", "misc", "It can't run", "That file is no longer there.")
         return
     if not sandbox.available():
-        yield Finding(name, "warning", "misc", "It didn't run", recipe_scan.NO_SANDBOX)
+        yield Finding(name, "warning", "misc", "It didn't run", recipe_scan.no_sandbox())
         return
     stop = stop or threading.Event()
     # You asked for this one, so all of its output is shown, even from recipes that hide it.

@@ -30,6 +30,7 @@ EMPTY = (
     "No notes yet.\n\nYour agents add them with: athena lib record\n"
     "You can too. Each stays unverified until you read it here and press v."
 )
+MAX_REJECTED = 8
 ERRORS = (
     ops.LibError,
     store.Rejected,
@@ -88,6 +89,7 @@ class LibraryPane(ToolPane):
         self._filter = "All"
         self._words = ""
         self._hidden = ""
+        self._rejected: list[dict] = []
 
     def compose(self) -> ComposeResult:
         yield Input(placeholder="Words to look for, Esc to clear", id="lib-search", compact=True)
@@ -119,19 +121,22 @@ class LibraryPane(ToolPane):
     @work(thread=True, exclusive=True, group="lib-read")
     def _read(self) -> None:
         try:
-            items, hidden = ops.browse()
+            items, hidden, rejected = ops.browse()
         except ERRORS as exc:
             self.app.call_from_thread(self._failed, str(exc))
             return
-        self.app.call_from_thread(self._loaded, items, hidden)
+        self.app.call_from_thread(self._loaded, items, hidden, rejected)
 
     def _failed(self, problem: str) -> None:
         self.query_one("#lib-text", Selectable).update(
             Text(f"Couldn't read the library: {sanitize(problem)}")
         )
 
-    def _loaded(self, items: list[state.Item], hidden: str) -> None:
-        self._items, self._hidden = items, hidden
+    def _loaded(self, items: list[state.Item], hidden: str, rejected: list[dict]) -> None:
+        self._items, self._hidden, self._rejected = items, hidden, rejected
+        frame = self.query_one("#lib-strip", Static)
+        count = len(rejected)
+        frame.border_subtitle = f"{count} file{'s'[: count != 1]} could not be read" * bool(count)
         strip = visual.strip(items, fmt.now()) if items else "Nothing here yet."
         self.query_one("#lib-strip", Static).update(strip)
         self._fill()
@@ -198,6 +203,13 @@ class LibraryPane(ToolPane):
             text = "Nothing matches. Press f for another filter, or / to search."
         else:
             text = EMPTY
+        if self._rejected:
+            count = len(self._rejected)
+            text += f"\n\n{count} file{'s'[: count != 1]} could not be read, so no agent sees them:"
+            for bad in self._rejected[:MAX_REJECTED]:
+                text += f"\n- {sanitize(bad['file'])}: {sanitize(bad['reason'])}"
+            if count > MAX_REJECTED:
+                text += f"\nand {count - MAX_REJECTED} more. See: athena lib status"
         if self._hidden:
             text += (
                 f"\n\nThis project came with notes of its own, hidden until you trust them: "

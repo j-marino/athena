@@ -75,13 +75,13 @@ def test_other_commands_still_reach_the_full_cli():
 
 def test_the_log_holds_names_and_sizes_only(capsys):
     agent_output.log_agent_event(
-        "system boot", ["--format=agent", "--finding", "secret-id"], 90, 10
+        "system boot", ["--format=agent", "--finding", "secret-id"], 10, 90
     )
     file = settings.state_dir() / agent_output.LOG_NAME
     assert os.stat(file).st_mode & 0o777 == 0o600
     event = json.loads(file.read_text())
     assert set(event) == set(
-        "ts subcommand agent flags raw_bytes emitted_bytes dead_end_hits".split()
+        "ts subcommand agent flags source_bytes emitted_bytes dead_end_hits".split()
     )
     assert event["flags"] == ["--finding", "--format"] and "secret-id" not in file.read_text()
     assert agent_cli.run_agent(["stats", "--json"]) == 0

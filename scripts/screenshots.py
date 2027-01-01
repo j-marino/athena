@@ -29,11 +29,11 @@ NOTES = (
 )
 RUNS = (
     ("overview all", 46000, 3700, 0),
-    ("lib preflight", 2100, 410, 1),
+    ("lib preflight", 0, 410, 1),
     ("system journal", 88000, 3900, 0),
     ("recon connections", 21000, 2600, 0),
     ("packages check", 9000, 1200, 0),
-    ("lib search", 5200, 900, 0),
+    ("lib query", 0, 900, 0),
 )
 
 
@@ -77,7 +77,7 @@ def fill() -> None:
             if (index + back) % 3:
                 agent = ("claude", "codex", "claude", "gemini")[(index * 3 + back) % 4]
                 event = {"ts": int(time.time()) - back * 86400, "subcommand": name}
-                event |= {"agent": agent, "raw_bytes": raw, "emitted_bytes": sent}
+                event |= {"agent": agent, "source_bytes": raw, "emitted_bytes": sent}
                 lines.append(json.dumps({**event, "dead_end_hits": hits}))
     log = settings.state_dir() / agent_output.LOG_NAME
     log.parent.mkdir(parents=True, exist_ok=True)

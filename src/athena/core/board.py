@@ -23,6 +23,7 @@ from athena.core import settings
 ACTIONS = ("list", "show", "add", "next", "claim", "note", "done", "block", "release")
 MAX_TITLE, MAX_TEXT, MAX_TASKS, MAX_BYTES = 120, 2000, 500, 4 * 1024 * 1024
 QUIET_SECONDS = 2 * 60 * 60
+PERSON = "person"
 _NAME = re.compile(r"[^A-Za-z0-9._-]+")
 # What each agent's own tools set in the commands it runs.
 _AGENTS = {
@@ -56,10 +57,13 @@ def known_agent() -> str:
     return next((name for key, name in _AGENTS.items() if os.environ.get(key)), "")
 
 
-def caller() -> str:
-    """Who is asking: the name they gave, the agent, or otherwise a person."""
-    named = _NAME.sub("-", os.environ.get("ATHENA_AGENT", ""))[:40]
-    return named or known_agent() or "person"
+def caller(name: str = "") -> str:
+    """Who is asking: the name they gave, the agent, or otherwise a person.
+
+    An agent whose tools give it away can't call itself a person, who may change any task.
+    """
+    named = _NAME.sub("-", name or os.environ.get("ATHENA_AGENT", ""))[:40]
+    return named if named and named != PERSON else known_agent() or PERSON
 
 
 def project(start: Path | None = None) -> Path:
@@ -154,7 +158,11 @@ class Board:
             return self._write(tasks, {**event, "who": who or caller()})
 
     def change(self, kind: str, name: str = "", text: str = "", who: str = "") -> Task:
-        """Claim, note, block, release or finish a task. `next` claims the first that's ready."""
+        """Claim, note, block, release or finish a task. `next` claims the first that's ready.
+
+        Only whoever holds a task, or a person, may finish it, block it or give it up. Anyone may
+        leave a note.
+        """
         who, text = who or caller(), agent_clean(text, MAX_TEXT)
         with self._locked() as tasks:
             if kind == "next":
@@ -170,6 +178,14 @@ class Board:
                     raise BoardError(f"{name} waits for {', '.join(missing)}.")
             if task.state == "done" and kind != "note":
                 raise BoardError(f"{name} is already done.")
+            if kind != "note" and who not in (PERSON, task.who):
+                if task.who:
+                    raise BoardError(
+                        f"{name} is {task.who}'s. Only {task.who} or a person can change it. "
+                        "You can leave a note."
+                    )
+                if kind != "claim":
+                    raise BoardError(f"Claim {name} first: athena agent task claim {name}")
             if kind in ("note", "block") and not text:
                 raise BoardError("Say what to write down.")
             return self._write(tasks, {"kind": kind, "task": name, "who": who, "text": text})
@@ -200,16 +216,29 @@ def status(task: Task, tasks: dict[str, Task]) -> str:
     return f"{words} {task.who}" + (", quiet for hours" if is_quiet(task) else "")
 
 
+def as_line(task: Task, tasks: dict[str, Task]) -> str:
+    return f"{task.id} {status(task, tasks)}, added by {task.added_by}: {task.title}"
+
+
 def as_text(task: Task, tasks: dict[str, Task]) -> str:
     """Everything about a task, with what the tasks before it handed over."""
     lines = [f"{task.id}: {task.title}", f"{status(task, tasks)}, added by {task.added_by}"]
-    lines += ["", task.detail] if task.detail else []
+    lines += [f"Detail ({task.added_by}): {task.detail}"] if task.detail else []
     for name in task.after:
         before = tasks.get(name)
-        results = [text for kind, _who, text in before.notes if kind == "done"] if before else []
-        lines += [f"From {name}: {text}" for text in results if text]
+        results = [note for note in before.notes if note[0] == "done"] if before else []
+        lines += [f"From {name} ({who}): {text}" for _kind, who, text in results if text]
     lines += [f"{kind} ({who}): {text}" for kind, who, text in task.notes if text]
     return "\n".join(lines)
+
+
+def as_data(lines: list[str]) -> str:
+    """Lines of other agents' words, for an agent: marked as data, and none at the left edge.
+
+    So nothing written in a task can pass for a line of Athena's own.
+    """
+    rows = ["- " + line.replace("\n", "\n  ") for line in lines]
+    return "\n".join(["data (untrusted):", *rows]) + "\n"
 
 
 def prompt(task: Task) -> str:
@@ -224,7 +253,7 @@ def prompt(task: Task) -> str:
 def _apply(tasks: dict[str, Task], event: dict) -> None:
     """Add one event. Text is cleaned again here, since the file could have been edited."""
     kind, name, when = event["kind"], str(event["task"]), int(event["ts"])
-    who = _NAME.sub("-", str(event.get("who", "")))[:40] or "person"
+    who = _NAME.sub("-", str(event.get("who", "")))[:40] or PERSON
     text = agent_clean(str(event.get("text", "")), MAX_TEXT)
     if kind == "add":
         title = agent_clean(str(event["title"]), MAX_TITLE).replace("\n", " ")

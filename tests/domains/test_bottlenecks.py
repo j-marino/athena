@@ -85,6 +85,8 @@ def test_what_could_not_be_read_is_said():
     snap["first"]["stat"] = ""
     report = bottlenecks.report(snap)
     assert report.status == "partial"
+    # Nothing was measured, so nothing can be said to be fine.
+    assert not any(f.rule == "bottleneck.none" for f in report.findings)
     assert {c.id: c.reason for c in report.checks}[
         "bottleneck.pressure_cpu"
     ] == "not_in_this_kernel"

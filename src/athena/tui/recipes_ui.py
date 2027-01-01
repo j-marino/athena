@@ -152,7 +152,7 @@ class RecipesDialog(ModalScreen[None]):
         sandboxed = (
             "Recipes run in a sandbox with no network and no access to your files."
             if sandbox.available()
-            else "bubblewrap isn't installed, so recipes are only shown as commands to try."
+            else f"Recipes are only shown as commands to try. {sandbox.problem()}"
         )
         self.query_one("#hint", Label).update(
             f"e edits (a copy, for Athena's), n adds, t turns on or off, x removes yours. "

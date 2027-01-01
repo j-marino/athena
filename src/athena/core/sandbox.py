@@ -10,7 +10,7 @@ a crafted file run code, so every recipe runs as if that might happen:
 - Limits on time, CPU, memory and file size. Everything inside dies when the recipe ends or
   Athena exits.
 
-Without bubblewrap, Athena doesn't run recipes. It only shows them as commands to try.
+Without a working sandbox, Athena doesn't run recipes. It only shows them as commands to try.
 """
 
 import functools
@@ -25,7 +25,9 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from athena.contract.agent import agent_clean
 from athena.core import parts
+from athena.core.distro import install_hint
 
 CHALLENGE_DIR = "/challenge"
 WORK_DIR = "/work"
@@ -57,22 +59,57 @@ MAX_KEPT_FILES = 200
 MAX_KEPT_BYTES = 50 * 1024 * 1024
 
 
+# Every recipe and worker starts with this, so it's also what's tried to see if they can run.
+_SHELL = ("bash", "--noprofile", "--norc", "-c")
+_USERNS_LIMITS = {
+    "/proc/sys/kernel/apparmor_restrict_unprivileged_userns": (
+        "1",
+        "AppArmor stops it here, as it does on Ubuntu 24.04 and later. An administrator can allow "
+        "it with an AppArmor profile for bwrap.",
+    ),
+    "/proc/sys/kernel/unprivileged_userns_clone": (
+        "0",
+        "User namespaces are turned off here: see sysctl kernel.unprivileged_userns_clone.",
+    ),
+    "/proc/sys/user/max_user_namespaces": (
+        "0",
+        "User namespaces are turned off here: see sysctl user.max_user_namespaces.",
+    ),
+}
+
+
 @functools.cache
-def available() -> bool:
-    """Whether bubblewrap is installed and allowed to make a sandbox here."""
+def problem() -> str:
+    """Why the sandbox can't run recipes here, and what would help. Empty if it can."""
     if shutil.which("bwrap") is None:
-        return False
+        return f"bubblewrap isn't installed. To install it: {install_hint('bubblewrap')}"
     try:
         check = subprocess.run(
-            [*_bwrap_arguments(None), "true"],
+            [*_bwrap_arguments(None), *_SHELL, "true"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
             timeout=10,
         )
     except (OSError, subprocess.SubprocessError):
-        return False
-    return check.returncode == 0
+        return "bubblewrap is installed, but it didn't start."
+    if check.returncode == 0:
+        return ""
+    said = agent_clean(check.stderr.decode("utf-8", "replace"), 200).replace("\n", " ")
+    if "execvp" in said:
+        return f"The sandbox starts, but it has no bash. To install it: {install_hint('bash')}"
+    for path, (value, why) in _USERNS_LIMITS.items():
+        try:
+            if Path(path).read_text().strip() == value:
+                return f"bubblewrap is installed, but it can't make a sandbox. {why}"
+        except OSError:
+            continue
+    return f"bubblewrap is installed, but it can't make a sandbox. It said: {said or 'nothing'}"
+
+
+def available() -> bool:
+    """Whether recipes can really run in the sandbox here."""
+    return not problem()
 
 
 def inside_path(file: Path) -> str:
@@ -116,7 +153,7 @@ def run(
             scratch = Path(context) / "out"
             scratch.mkdir(mode=0o700)
             binds += ["--bind", str(scratch), OUT_DIR]
-        command = [*_bwrap_arguments(file), *binds, "bash", "--noprofile", "--norc", "-c"]
+        command = [*_bwrap_arguments(file), *binds, *_SHELL]
         result = _run(command + [limits + script], timeout, stop, scratch)
         if scratch is not None and out_dir is not None:
             kept = _keep(scratch, out_dir)
@@ -236,7 +273,7 @@ def worker_prefix(target: Path) -> list[str] | None:
     arguments += ["--dir", str(folder), "--ro-bind-try", str(visible), str(visible)]
     arguments += ["--chdir", str(folder), "--setenv", "PYTHONDONTWRITEBYTECODE", "1"]
     limits = f'ulimit -v {MEMORY_KB} -f {MAX_FILE_KB} -c 0 2>/dev/null; exec "$@"'
-    return [*arguments, "bash", "--noprofile", "--norc", "-c", limits, "athena-worker"]
+    return [*arguments, *_SHELL, limits, "athena-worker"]
 
 
 def _python_paths() -> list[str]:

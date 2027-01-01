@@ -53,7 +53,7 @@ async def test_agent_events_show_as_they_happen(tailnet):
     app = AthenaApp(Discovery(tools=[TOOL]))
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
-        agent_output.log_agent_event("lib preflight", [], 5000, 45)
+        agent_output.log_agent_event("lib preflight", [], 45)
         events = app.query_one("#fleet-events", Static)
         await wait_for(pilot, lambda: "lib preflight: 45 bytes" in str(events.visual))
 
@@ -61,10 +61,10 @@ async def test_agent_events_show_as_they_happen(tailnet):
 def test_the_tail_reads_only_what_is_new_and_survives_rotation(monkeypatch):
     tail = EventTail()
     assert not tail.update()
-    agent_output.log_agent_event("one", [], 10, 1)
+    agent_output.log_agent_event("one", [], 1, 10)
     assert tail.update() and not tail.update()
     file = settings.state_dir() / agent_output.LOG_NAME
-    line = json.dumps({"subcommand": "two", "raw_bytes": 9, "emitted_bytes": 2})
+    line = json.dumps({"subcommand": "two", "emitted_bytes": 2})
     with file.open("a") as opened:
         opened.write(line[:20])
     assert not tail.update()
@@ -73,5 +73,5 @@ def test_the_tail_reads_only_what_is_new_and_survives_rotation(monkeypatch):
     assert tail.update()
     assert [text.split(":")[0] for text in tail.lines] == ["one", "two"]
     monkeypatch.setattr(agent_output, "MAX_LOG_BYTES", 1)
-    agent_output.log_agent_event("three", [], 10, 1)
+    agent_output.log_agent_event("three", [], 1, 10)
     assert tail.update() and tail.lines[-1].startswith("three")

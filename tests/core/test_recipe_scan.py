@@ -65,7 +65,7 @@ def test_slow_recipes_time_out(section, challenge):
 
 
 def test_without_a_sandbox_recipes_are_only_shown(section, challenge, monkeypatch):
-    monkeypatch.setattr(sandbox, "available", lambda: False)
+    monkeypatch.setattr(sandbox, "problem", lambda: "bubblewrap isn't installed.")
     section("cat", "# athena: title = Show it\n# athena: when = text\ncat {file}")
     [finding] = list(recipe_scan.scan("ctf", str(challenge)))
     assert finding.kind == "tip" and "bubblewrap" in finding.detail
