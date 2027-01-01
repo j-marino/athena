@@ -15,6 +15,22 @@ from dataclasses import dataclass
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 DEFAULT_TIMEOUT = 30
 # Plain and fixed, so results don't depend on the language or a pager.
+# The newest warnings and errors of this boot, as JSON, for `athena system journal`.
+JOURNAL_WARNINGS_ARGV = (
+    "journalctl",
+    "-b",
+    "-p",
+    "warning",
+    "-r",
+    "-n",
+    "4000",
+    "-o",
+    "json",
+    "--output-fields=PRIORITY,SYSLOG_IDENTIFIER,_COMM,MESSAGE,__REALTIME_TIMESTAMP",
+    "--no-pager",
+)
+# Commands whose answer is bigger than usual. What goes over is cut, and marked as truncated.
+OUTPUT_CAPS: dict[tuple[str, ...], int] = {JOURNAL_WARNINGS_ARGV: 8 * 1024 * 1024}
 _ENVIRONMENT = {
     "LC_ALL": "C",
     "TZ": "UTC",
@@ -104,6 +120,7 @@ ALLOWED: frozenset[tuple[str, ...]] = frozenset(
             "-g",
             "(REJECT|DROP).*SRC=",
         ),
+        JOURNAL_WARNINGS_ARGV,
     }
 )
 # Recon's commands (docs/recon-plan.md, 9.4), each with how long it may take. Each only reads what
@@ -279,7 +296,8 @@ def _execute(argv: tuple[str, ...], timeout: int) -> ProbeResult:
         return ProbeResult(argv, failure="timeout")
     except OSError:
         return ProbeResult(argv, failure="failed")
-    text = done.stdout[:MAX_OUTPUT_BYTES].decode("utf-8", "replace")
-    truncated = len(done.stdout) > MAX_OUTPUT_BYTES
+    cap = OUTPUT_CAPS.get(argv, MAX_OUTPUT_BYTES)
+    text = done.stdout[:cap].decode("utf-8", "replace")
+    truncated = len(done.stdout) > cap
     failure = "" if done.returncode == 0 else "failed"
     return ProbeResult(argv, text, done.returncode, failure, truncated)

@@ -6,6 +6,14 @@ the group this returns.
 
 import typer
 
+from athena.core.agent_options import (
+    AgentOptions,
+    Detail,
+    DetailOption,
+    FindingOption,
+    FormatOption,
+    MaxBytesOption,
+)
 from athena.tools.recon import output
 
 
@@ -20,10 +28,23 @@ def register(app: typer.Typer) -> typer.Typer:
         stable: output.StableOption = False,
         from_snapshot: output.FromOption = None,
         brief: output.BriefOption = False,
+        fmt: FormatOption = None,
+        detail: DetailOption = Detail.normal,
+        max_bytes: MaxBytesOption = None,
+        finding: FindingOption = None,
     ) -> None:
         """What's plugged in, and anything odd about it, like a "stick" that can also type."""
         if ctx.invoked_subcommand is None:
-            output.show(("hardware",), "usb", as_json, stable, None, from_snapshot, brief=brief)
+            output.show(
+                ("hardware",),
+                "usb",
+                as_json,
+                stable,
+                None,
+                from_snapshot,
+                brief=brief,
+                agent=AgentOptions(fmt, detail, max_bytes, finding),
+            )
 
     app.add_typer(usb_app, name="usb")
     return usb_app

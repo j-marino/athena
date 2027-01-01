@@ -17,6 +17,14 @@ import typer
 from rich.text import Text
 
 from athena import contract
+from athena.core.agent_options import (
+    AgentOptions,
+    Detail,
+    DetailOption,
+    FindingOption,
+    FormatOption,
+    MaxBytesOption,
+)
 from athena.tools.recon import output
 
 NamesOption = Annotated[
@@ -255,6 +263,10 @@ def register(app: typer.Typer) -> typer.Typer:
         stable: output.StableOption = False,
         save_snapshot: output.SaveOption = None,
         from_snapshot: output.FromOption = None,
+        fmt: FormatOption = None,
+        detail: DetailOption = Detail.normal,
+        max_bytes: MaxBytesOption = None,
+        finding: FindingOption = None,
     ) -> None:
         """Wi-Fi and Bluetooth around you, from what this machine already heard.
 
@@ -287,7 +299,14 @@ def register(app: typer.Typer) -> typer.Typer:
             found = bluetooth_scan(seconds, names, yes, as_json)
             options = {"radio": {"names": names, "scan": found}}
         output.show(
-            ("radio",), "radio", as_json, stable, save_snapshot, from_snapshot, options or None
+            ("radio",),
+            "radio",
+            as_json,
+            stable,
+            save_snapshot,
+            from_snapshot,
+            options or None,
+            agent=AgentOptions(fmt, detail, max_bytes, finding),
         )
 
     _memory_commands(radio_app)

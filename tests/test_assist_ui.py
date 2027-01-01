@@ -48,7 +48,9 @@ async def wait_for(pilot, condition, tries=40):
     return False
 
 
-async def test_terminal_commands_bring_suggestions_to_the_assistant(tmp_path):
+async def test_terminal_commands_bring_suggestions_to_the_assistant(tmp_path, monkeypatch):
+    # Without this, a machine lacking steghide gets an install hint ahead of the suggestion.
+    monkeypatch.setattr("shutil.which", lambda name, *_a, **_k: f"/usr/bin/{name}")
     commands = [Command("1", 1, str(tmp_path), "steghide extract -sf pic.jpg")]
     app = AthenaApp(
         Discovery(tools=[CTF]),

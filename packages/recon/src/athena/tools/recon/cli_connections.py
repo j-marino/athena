@@ -12,6 +12,14 @@ from typing import Annotated
 import typer
 from rich.text import Text
 
+from athena.core.agent_options import (
+    AgentOptions,
+    Detail,
+    DetailOption,
+    FindingOption,
+    FormatOption,
+    MaxBytesOption,
+)
 from athena.core.sanitize import sanitize
 from athena.domains.recon import asn, connections
 from athena.tools.recon import output
@@ -36,17 +44,22 @@ def register(app: typer.Typer) -> None:
         save_snapshot: output.SaveOption = None,
         from_snapshot: output.FromOption = None,
         brief: output.BriefOption = False,
+        fmt: FormatOption = None,
+        detail: DetailOption = Detail.normal,
+        max_bytes: MaxBytesOption = None,
+        finding: FindingOption = None,
     ) -> None:
         """What this machine talks to, grouped by program and by who owns the other end.
 
         Owner names come from DB-IP.com's free data, read from disk. Nothing is sent anywhere.
         A saved snapshot holds counts, programs and owners, never the addresses.
         """
+        options = AgentOptions(fmt, detail, max_bytes, finding)
         if watch:
-            if as_json or save_snapshot or from_snapshot:
+            if as_json or fmt not in (None, "text") or save_snapshot or from_snapshot:
                 output.fail(
                     "--watch shows connections live and saves nothing, so it can't be used with "
-                    "--json, --save-snapshot or --from-snapshot.",
+                    "--json, --format, --save-snapshot or --from-snapshot.",
                     as_json,
                     2,
                 )
@@ -60,6 +73,7 @@ def register(app: typer.Typer) -> None:
             save_snapshot,
             from_snapshot,
             brief=brief,
+            agent=options,
         )
 
 

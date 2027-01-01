@@ -44,6 +44,9 @@ CHECK_NAMES = {
     "improve.trim": "whether your SSD is trimmed each week",
     "sys.boot.phases": "how long each stage of the boot took",
     "sys.boot.units": "which services slowed the boot",
+    "sys.journal.warnings": "what the system logged as warnings and errors this boot",
+    "sys.journal.older": "the older warnings of this boot",
+    "sys.journal.rarer": "the rarest kinds of warning",
     "bottleneck.pressure_cpu": "how often programs wait for the processor",
     "bottleneck.pressure_memory": "how often programs wait for memory",
     "bottleneck.pressure_io": "how often programs wait for the disk",
@@ -53,6 +56,9 @@ CHECK_NAMES = {
 # Why a check didn't run, finishing "because ...".
 REASONS = {
     "needs_root": "it needs root",
+    "output_truncated": "there was too much to read",
+    "entry_limit": "only the newest 4000 lines are read",
+    "too_many_kinds": "only 100 kinds are listed",
     "missing_program": "the program for it isn't installed",
     "not_built_yet": "Athena can't check this yet",
     "cannot_read_logs": "your account can't read the system logs",

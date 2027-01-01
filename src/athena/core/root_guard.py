@@ -12,6 +12,7 @@ _HELP_FLAGS = {"-h", "--help"}
 # These read challenge files, including any section you've added, as the TUI can too. With root, a
 # sandbox is required for them: without one, a crafted file would have full root.
 _SAFE_WITHOUT_SANDBOX = {
+    "agent",
     "ask",
     "decode",
     "explain",
@@ -61,7 +62,7 @@ def refusal(arguments: list[str], sandbox_available=None) -> str | None:
 
     `sandbox_available` is a function, so the sandbox is only checked when it matters.
     """
-    if os.geteuid() != 0:
+    if not hasattr(os, "geteuid") or os.geteuid() != 0:
         return None
     if arguments[:1] != [ALLOW_FLAG]:
         return None if _only_shows_text(arguments) else REFUSED

@@ -18,7 +18,6 @@ Install it with `athena assist install`, and remove it with `athena assist unins
 """
 
 import os
-import re
 import secrets
 import stat
 import time
@@ -27,7 +26,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from athena.core import settings
+from athena.core.redact import redact_secrets
 from athena.core.sanitize import sanitize
+
+# The name older code uses.
+redact = redact_secrets
 
 SHELLS = ("zsh", "bash", "fish")
 FIELD, RECORD = "\x1f", "\x1e"
@@ -41,22 +44,6 @@ RC_FILES = {
 RC_MARKER = "# Athena terminal assistant"
 
 HOOKS_DIR = Path(__file__).resolve().parent.parent / "data" / "shell"
-
-_SECRETS = (
-    # --password=x, --token x, -p x for tools where -p is a password
-    (
-        re.compile(r"(?i)(--?(?:pass(?:word|wd|phrase)?|token|secret|api[-_]?key|auth)[= ])(\S+)"),
-        r"\1••••",
-    ),
-    (
-        re.compile(r"(?i)\b(\w*(?:pass(?:word)?|token|secret|api_?key|private_?key)\w*=)(\S+)"),
-        r"\1••••",
-    ),
-    (re.compile(r"(://[^/\s:@]+:)[^@\s/]+@"), r"\1••••@"),
-    (re.compile(r"(?i)(authorization:\s*(?:bearer|basic|token)\s+)\S+"), r"\1••••"),
-    (re.compile(r"(?i)\b(sshpass\s+-p\s*)(\S+)"), r"\1••••"),
-    (re.compile(r"(?i)\b(mysql\b[^|;&]*?\s-p)(\S+)"), r"\1••••"),
-)
 
 
 class TerminalError(Exception):
@@ -148,12 +135,6 @@ def uninstall(shell: str) -> Path:
         kept.append(line)
     rc.write_text("".join(kept).rstrip("\n") + "\n", encoding="utf-8")
     return rc
-
-
-def redact(text: str) -> str:
-    for pattern, replacement in _SECRETS:
-        text = pattern.sub(replacement, text)
-    return text
 
 
 class Watcher:

@@ -35,7 +35,7 @@ snip = [
 ]
 
 [project.scripts]
-athena = "athena.cli:app"
+athena = "athena.fast_cli:main"
 
 [dependency-groups]
 dev = [

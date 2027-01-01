@@ -217,7 +217,8 @@ def test_cli_missing_path():
     assert runner.invoke(APP, ["ctf", "analyze", "/does/not/exist"]).exit_code == 1
 
 
-def test_cli_nothing_found(tmp_path):
+def test_cli_nothing_found(tmp_path, monkeypatch):
+    monkeypatch.setattr("athena.core.sandbox.available", lambda: True)
     assert "Nothing stood out" in runner.invoke(APP, ["ctf", "analyze", str(tmp_path)]).stdout
 
 

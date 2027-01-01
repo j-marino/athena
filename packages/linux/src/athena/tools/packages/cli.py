@@ -11,7 +11,15 @@ from rich.text import Text
 
 from athena import __version__, contract
 from athena.contract import Report
-from athena.core import report_view
+from athena.core import agent_output, report_view
+from athena.core.agent_options import (
+    AgentOptions,
+    Detail,
+    DetailOption,
+    FindingOption,
+    FormatOption,
+    MaxBytesOption,
+)
 from athena.core.sanitize import sanitize
 from athena.domains.system import packages, wording
 
@@ -84,19 +92,28 @@ def main(
     save_snapshot: Annotated[
         Path | None, typer.Option("--save-snapshot", help="Save what was read to this file.")
     ] = None,
+    fmt: FormatOption = None,
+    detail: DetailOption = Detail.normal,
+    max_bytes: MaxBytesOption = None,
+    finding: FindingOption = None,
 ) -> None:
     """See updates, leftovers and broken packages. It changes nothing."""
+    options = AgentOptions(fmt, detail, max_bytes, finding)
+    chosen = options.format(as_json)
+    as_json = chosen == "json"
     try:
         if from_snapshot:
             raw = json.loads(from_snapshot.expanduser().read_text(encoding="utf-8"))
             snapshot = packages.check_snapshot(raw)
         else:
-            if deep and not as_json:
+            if deep and chosen == "text":
                 err_console.print(Text("Checking dependencies. This takes about a minute.", "dim"))
             snapshot = packages.collect(deep)
     except (OSError, ValueError, packages.BadSnapshot) as exc:
         message = f"Couldn't read the snapshot: {exc}"
-        if as_json:
+        if chosen == "agent":
+            print(agent_output.error("packages", "check", message), end="")
+        elif as_json:
             print(json.dumps({"schema": contract.SCHEMA, "status": "error", "errors": [message]}))
         else:
             err_console.print(Text(message, style="red"))
@@ -104,7 +121,9 @@ def main(
     if save_snapshot:
         save_snapshot.expanduser().write_text(json.dumps(snapshot, indent=1), encoding="utf-8")
     report = packages.report(snapshot, __version__)
-    if as_json:
+    if chosen == "agent":
+        options.emit(report)
+    elif as_json:
         print(report.to_json(stable))
     else:
         _print(report)

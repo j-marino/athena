@@ -116,7 +116,14 @@ async def _read(arguments: list[str], limit: int) -> bytes | None:
         return None
     try:
         async with asyncio.timeout(READ_TIMEOUT):
-            data = await process.stdout.read(limit)
+            buffer = bytearray()
+            # One read returns only what has arrived, so keep going to the end or the limit.
+            while len(buffer) < limit:
+                chunk = await process.stdout.read(limit - len(buffer))
+                if not chunk:
+                    break
+                buffer += chunk
+            data = bytes(buffer)
             # Very long content may not be read to the end, so this process is stopped below.
             if len(data) < limit:
                 await process.wait()

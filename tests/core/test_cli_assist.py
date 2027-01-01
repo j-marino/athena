@@ -58,7 +58,9 @@ def test_without_the_linux_ideas_ctf_still_finds_the_package(on_fedora):
     assert run("nosuchtool-x", 127)[0].payload == "dnf provides '*/bin/nosuchtool-x'"
 
 
-def test_a_failed_steghide_suggests_stegseek():
+def test_a_failed_steghide_suggests_stegseek(monkeypatch):
+    # Without this, a machine lacking steghide gets an install hint ahead of the suggestion.
+    monkeypatch.setattr("shutil.which", lambda name, *_a, **_k: f"/usr/bin/{name}")
     items = run("steghide extract -sf pic.jpg", 1)
     assert items[0].payload.startswith("stegseek pic.jpg")
     assert run("steghide extract -sf pic.jpg", 0) == []

@@ -6,6 +6,17 @@
   "--theme",
   "-h"
  ],
+ "agent": [],
+ "agent instructions": [
+  "--format",
+  "--json",
+  "--target",
+  "--write"
+ ],
+ "agent stats": [
+  "--format",
+  "--json"
+ ],
  "ask": [
   "--json",
   "question"
@@ -65,9 +76,13 @@
  ],
  "ctf": [],
  "ctf analyze": [
+  "--detail",
   "--details",
+  "--finding",
   "--flag-prefix",
+  "--format",
   "--json",
+  "--max-bytes",
   "--no-recipes",
   "--recursive",
   "--save",
@@ -154,80 +169,124 @@
  ],
  "overview": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--save-snapshot",
   "--stable"
  ],
  "overview accounts": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "overview activity": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "overview bluetooth": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "overview health": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "overview improve": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "overview network": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "overview ports": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "overview recovery": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "overview security": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "overview ssh": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "overview trust": [],
@@ -242,16 +301,24 @@
  ],
  "overview updates": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "overview watch": [],
  "packages": [
   "--deep",
+  "--detail",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--save-snapshot",
   "--stable"
  ],
@@ -310,16 +377,24 @@
  ],
  "recon": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--save-snapshot",
   "--stable"
  ],
  "recon connections": [
   "--brief",
+  "--detail",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--save-snapshot",
   "--stable",
   "--watch"
@@ -369,15 +444,23 @@
  ],
  "recon public": [
   "--brief",
+  "--detail",
+  "--finding",
+  "--format",
   "--json",
+  "--max-bytes",
   "--stable",
   "--yes",
   "-y"
  ],
  "recon radio": [
   "--bluetooth-scan",
+  "--detail",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--names",
   "--save-snapshot",
   "--seconds",
@@ -401,8 +484,12 @@
  ],
  "recon usb": [
   "--brief",
+  "--detail",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--stable"
  ],
  "recon usb found": [
@@ -444,9 +531,13 @@
  ],
  "steg": [],
  "steg analyze": [
+  "--detail",
   "--details",
+  "--finding",
   "--flag-prefix",
+  "--format",
   "--json",
+  "--max-bytes",
   "--no-recipes",
   "--recursive",
   "-r",
@@ -454,17 +545,35 @@
  ],
  "system": [],
  "system boot": [
+  "--detail",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--save-snapshot",
   "--stable"
  ],
  "system bottlenecks": [
+  "--detail",
+  "--finding",
+  "--format",
   "--from-snapshot",
   "--json",
+  "--max-bytes",
   "--save-snapshot",
   "--stable",
   "--window"
+ ],
+ "system journal": [
+  "--detail",
+  "--finding",
+  "--format",
+  "--from-snapshot",
+  "--json",
+  "--max-bytes",
+  "--save-snapshot",
+  "--stable"
  ],
  "tips": [
   "--all",

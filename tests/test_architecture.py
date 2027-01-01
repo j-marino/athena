@@ -48,7 +48,7 @@ def test_core_and_shell_do_not_import_specific_tools():
         for path in (SRC / folder).rglob("*.py"):
             for module in imported_modules(path):
                 assert not module.startswith(forbidden), f"{path}: {module}"
-    for name in ("cli.py", "assist_cli.py", "manual.py"):
+    for name in ("cli.py", "assist_cli.py", "manual.py", "fast_cli.py"):
         for module in imported_modules(SRC / name):
             assert not module.startswith(forbidden), module
 

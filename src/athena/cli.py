@@ -32,6 +32,7 @@ A opens the assistant. Every command has its own --help, like: athena ctf analyz
 
 # Commands that live here rather than in a tool's folder.
 _OWN_COMMANDS = (
+    "agent",
     "assist",
     "collect",
     "debug-bundle",
@@ -166,6 +167,13 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
             assist_cli.build(discovery),
             name="assist",
             help="Suggest commands for what you run in your other terminals.",
+        )
+
+    if only in (None, "agent"):
+        from athena.core import agent_typer
+
+        root.add_typer(
+            agent_typer.build(), name="agent", help="Short setup notes and figures for AI agents."
         )
 
     @root.command()

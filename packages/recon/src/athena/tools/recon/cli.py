@@ -6,6 +6,14 @@ a new file and one `register` line at the bottom of this one.
 
 import typer
 
+from athena.core.agent_options import (
+    AgentOptions,
+    Detail,
+    DetailOption,
+    FindingOption,
+    FormatOption,
+    MaxBytesOption,
+)
 from athena.domains.recon.sections import DEFAULT
 from athena.tools.recon import (
     cli_connections,
@@ -55,11 +63,24 @@ def main(
     from_snapshot: output.FromOption = None,
     details: output.DetailsOption = False,
     brief: output.BriefOption = False,
+    fmt: FormatOption = None,
+    detail: DetailOption = Detail.normal,
+    max_bytes: MaxBytesOption = None,
+    finding: FindingOption = None,
 ) -> None:
     """What's plugged in, what this machine talks to, and what's around you."""
     if ctx.invoked_subcommand is None:
         output.show(
-            DEFAULT, "all", as_json, stable, save_snapshot, from_snapshot, None, details, brief
+            DEFAULT,
+            "all",
+            as_json,
+            stable,
+            save_snapshot,
+            from_snapshot,
+            None,
+            details,
+            brief,
+            AgentOptions(fmt, detail, max_bytes, finding),
         )
 
 
