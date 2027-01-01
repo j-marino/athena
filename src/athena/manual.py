@@ -36,6 +36,14 @@ TUI_KEYS = (
     ),
     ("Web", "u address, i inspect, d discover, w wordlist, b open in browser, s scope"),
     ("Wordlists", "g download, u use for recipes, x remove"),
+    (
+        "Agent tasks",
+        "a add, c copy a prompt for your agent, n note, x done, r release, p next project",
+    ),
+    (
+        "Agent memory",
+        "m map or list, f filter, / search, v trust, d demote, g linked note, s sync, c copy id",
+    ),
 )
 FILES = (
     ("~/.config/athena/recipes/SECTION/", "your recipes. A new folder is a new section"),
@@ -52,6 +60,7 @@ FILES = (
         "~/.local/share/athena/library/",
         "notes your agents keep. A project's are in .athena/library",
     ),
+    ("~/.local/share/athena/boards/", "the tasks your agents share, one file per project"),
     ("~/.config/athena/fleet.json", "the machines you enrolled, and where check-ins go"),
     ("~/.local/state/athena/fleet/", "the newest check-in of each of your machines"),
     ("~/.local/share/athena/fleet/", "files you took from Taildrop"),

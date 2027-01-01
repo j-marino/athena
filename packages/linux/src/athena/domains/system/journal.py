@@ -95,7 +95,7 @@ def collect() -> dict:
     }
 
 
-class BadSnapshot(Exception):
+class BadSnapshot(ValueError):
     """A saved snapshot can't be used."""
 
 

@@ -80,9 +80,9 @@ def test_the_log_holds_names_and_sizes_only(capsys):
     file = settings.state_dir() / agent_output.LOG_NAME
     assert os.stat(file).st_mode & 0o777 == 0o600
     event = json.loads(file.read_text())
-    assert set(event) == {"ts", "subcommand", "flags", "raw_bytes", "emitted_bytes"} | {
-        "dead_end_hits"
-    }
+    assert set(event) == set(
+        "ts subcommand agent flags raw_bytes emitted_bytes dead_end_hits".split()
+    )
     assert event["flags"] == ["--finding", "--format"] and "secret-id" not in file.read_text()
     assert agent_cli.run_agent(["stats", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)["data"]

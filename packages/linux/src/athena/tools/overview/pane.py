@@ -11,7 +11,6 @@ from textual.app import ComposeResult
 from textual.containers import VerticalScroll
 
 from athena import __version__
-from athena.core import practice
 from athena.domains.system.overview import collect, render, rules
 from athena.tui.pane import ToolPane
 from athena.tui.report_view import ReportView
@@ -36,12 +35,9 @@ class OverviewPane(ToolPane):
 
     @work(thread=True, exclusive=True)
     def _load(self) -> None:
-        report = practice.added_to(rules.report(collect.collect(), (), __version__))
+        report = rules.report(collect.collect(), (), __version__)
         self.app.call_from_thread(self._show, render.build(report))
 
     async def _show(self, overview: render.Overview) -> None:
-        after = []
-        if overview.practice:
-            after.append(Group(*render.practice(overview, unicode=True)))
-        after.append(Group(*render.footer(overview, details=True, brief=False)))
+        after = [Group(*render.footer(overview, details=True, brief=False))]
         await self.query_one(ReportView).show(overview, after)

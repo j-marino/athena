@@ -15,20 +15,20 @@ needs_sandbox = pytest.mark.skipif(not sandbox.available(), reason="needs bubble
 
 
 def entry(data: bytes, **changes) -> Entry:
-    values = dict(
-        name="tiny",
-        category="passwords",
-        title="Tiny",
-        description="d",
-        url="https://example.invalid/tiny.txt",
-        compression="none",
-        member=None,
-        bytes=len(data),
-        sha256=hashlib.sha256(data).hexdigest(),
-        lines=2,
-        licence="MIT",
-        default=True,
-    )
+    values = {
+        "name": "tiny",
+        "category": "passwords",
+        "title": "Tiny",
+        "description": "d",
+        "url": "https://example.invalid/tiny.txt",
+        "compression": "none",
+        "member": None,
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "lines": 2,
+        "licence": "MIT",
+        "default": True,
+    }
     values.update(changes)
     return Entry(**values)
 

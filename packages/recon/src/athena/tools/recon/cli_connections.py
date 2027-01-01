@@ -12,14 +12,7 @@ from typing import Annotated
 import typer
 from rich.text import Text
 
-from athena.core.agent_options import (
-    AgentOptions,
-    Detail,
-    DetailOption,
-    FindingOption,
-    FormatOption,
-    MaxBytesOption,
-)
+from athena.core.agent_options import Options, shared_options
 from athena.core.sanitize import sanitize
 from athena.domains.recon import asn, connections
 from athena.tools.recon import output
@@ -37,44 +30,32 @@ WatchOption = Annotated[
 
 def register(app: typer.Typer) -> None:
     @app.command("connections")
+    @shared_options("stable", "save_snapshot", "from_snapshot", "brief")
     def connections_command(
+        options: Options,
         watch: WatchOption = False,
-        as_json: output.JsonOption = False,
-        stable: output.StableOption = False,
-        save_snapshot: output.SaveOption = None,
-        from_snapshot: output.FromOption = None,
-        brief: output.BriefOption = False,
-        fmt: FormatOption = None,
-        detail: DetailOption = Detail.normal,
-        max_bytes: MaxBytesOption = None,
-        finding: FindingOption = None,
     ) -> None:
         """What this machine talks to, grouped by program and by who owns the other end.
 
         Owner names come from DB-IP.com's free data, read from disk. Nothing is sent anywhere.
         A saved snapshot holds counts, programs and owners, never the addresses.
         """
-        options = AgentOptions(fmt, detail, max_bytes, finding)
         if watch:
-            if as_json or fmt not in (None, "text") or save_snapshot or from_snapshot:
+            if (
+                options.as_json
+                or options.fmt not in (None, "text")
+                or options.save_snapshot
+                or options.from_snapshot
+            ):
                 output.fail(
                     "--watch shows connections live and saves nothing, so it can't be used with "
                     "--json, --format, --save-snapshot or --from-snapshot.",
-                    as_json,
+                    options.as_json,
                     2,
                 )
             follow(time.sleep)
             return
-        output.show(
-            ("connections",),
-            "connections",
-            as_json,
-            stable,
-            save_snapshot,
-            from_snapshot,
-            brief=brief,
-            agent=options,
-        )
+        output.show(("connections",), "connections", options)
 
 
 def _line(entry: tuple[str, str, str, str]) -> Text:

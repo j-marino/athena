@@ -40,7 +40,7 @@ PAGES = {
 class Handler(BaseHTTPRequestHandler):
     requests: list[str] = []
 
-    def do_GET(self):  # noqa: N802
+    def do_GET(self):
         Handler.requests.append(self.path)
         status, body, kind = PAGES.get(
             self.path, (200, f"<html>Not found: {self.path}</html>".encode(), "text/html")

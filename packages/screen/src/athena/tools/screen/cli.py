@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
+from athena.core.agent_options import JsonOption
 from athena.core.disclaimer import DISCLAIMER
 from athena.tools.screen.capture import CaptureError, capture_fullscreen
 from athena.tools.screen.pipeline import AnalysisResult, analyze
@@ -27,7 +28,6 @@ console = Console()
 err_console = Console(stderr=True)
 
 OcrOption = Annotated[bool, typer.Option("--ocr", help="Also extract text with OCR.")]
-JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
 SaveOption = Annotated[Path | None, typer.Option(help="Also save the image as a PNG here.")]
 DelayOption = Annotated[int, typer.Option(min=0, help="Seconds to wait before capturing.")]
 

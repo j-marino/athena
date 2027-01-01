@@ -18,7 +18,7 @@ you've been, which is exactly what Athena never keeps.
 import re
 from pathlib import Path
 
-from athena.contract import Action, Check, Evidence, Finding
+from athena.contract import Action, Check, Evidence, Finding, argv
 from athena.core import parsing
 from athena.core.sanitize import sanitize
 from athena.domains.recon import bluetooth, section
@@ -29,16 +29,8 @@ TITLE = "Radio"
 SYS_ROOT = Path("/sys")
 OUI_FILE = Path("/usr/share/hwdata/oui.txt")
 
-WIFI_LIST = (
-    "nmcli",
-    "-t",
-    "-f",
-    "IN-USE,SSID,BSSID,SECURITY,SIGNAL,CHAN,FREQ",
-    "device",
-    "wifi",
-    "list",
-    "--rescan",
-    "no",
+WIFI_LIST = argv(
+    "nmcli -t -f IN-USE,SSID,BSSID,SECURITY,SIGNAL,CHAN,FREQ device wifi list --rescan no"
 )
 SAVED = ("nmcli", "-t", "-f", "TYPE,AUTOCONNECT", "connection", "show")
 RFKILL = ("rfkill", "-J")
@@ -48,14 +40,8 @@ BT_ENABLED = ("systemctl", "is-enabled", "bluetooth")
 # line, where `systemd.restore_state=0` turns that off.
 RFKILL_STATE = Path("/var/lib/systemd/rfkill")
 CMDLINE = Path("/proc/cmdline")
-BLUEZ = (
-    "busctl",
-    "--json=short",
-    "call",
-    "org.bluez",
-    "/",
-    "org.freedesktop.DBus.ObjectManager",
-    "GetManagedObjects",
+BLUEZ = argv(
+    "busctl --json=short call org.bluez / org.freedesktop.DBus.ObjectManager GetManagedObjects"
 )
 # Other networks on your channel before Athena calls it crowded. 2.4 GHz channels overlap their
 # neighbours, so more is normal there. These are rough: a router's channel width isn't in the list.
@@ -691,16 +677,7 @@ def _yours(networks: list[dict]) -> list[Finding]:
                 Action(
                     "channels",
                     "See channels and signals",
-                    (
-                        "nmcli",
-                        "-f",
-                        "CHAN,SIGNAL,SECURITY",
-                        "device",
-                        "wifi",
-                        "list",
-                        "--rescan",
-                        "no",
-                    ),
+                    argv("nmcli -f CHAN,SIGNAL,SECURITY device wifi list --rescan no"),
                 ),
                 evidence=(_metric("sharing", len(sharing)), _metric("limit", limit)),
             )
@@ -727,16 +704,7 @@ def _yours(networks: list[dict]) -> list[Finding]:
                 Action(
                     "check",
                     "See which one you're on",
-                    (
-                        "nmcli",
-                        "-f",
-                        "IN-USE,SSID,BSSID,SECURITY,SIGNAL",
-                        "device",
-                        "wifi",
-                        "list",
-                        "--rescan",
-                        "no",
-                    ),
+                    argv("nmcli -f IN-USE,SSID,BSSID,SECURITY,SIGNAL device wifi list --rescan no"),
                 ),
                 evidence=(_metric("twins", len(twins)),),
             )

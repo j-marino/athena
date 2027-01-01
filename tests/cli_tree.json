@@ -17,6 +17,15 @@
   "--format",
   "--json"
  ],
+ "agent task": [
+  "--after",
+  "--as",
+  "--detail",
+  "--format",
+  "--json",
+  "action",
+  "words"
+ ],
  "ask": [
   "--json",
   "question"
@@ -556,9 +565,13 @@
  ],
  "recon network scan": [
   "--brief",
+  "--detail",
   "--details",
+  "--finding",
+  "--format",
   "--graph",
   "--json",
+  "--max-bytes",
   "--rate",
   "--stable",
   "--time-limit",
@@ -628,15 +641,23 @@
   "--stable"
  ],
  "recon usb found": [
+  "--detail",
   "--device",
+  "--finding",
+  "--format",
   "--image",
   "--json",
+  "--max-bytes",
   "--stable",
   "--step"
  ],
  "recon usb image": [
+  "--detail",
   "--extract",
+  "--finding",
+  "--format",
   "--json",
+  "--max-bytes",
   "--stable",
   "file"
  ],

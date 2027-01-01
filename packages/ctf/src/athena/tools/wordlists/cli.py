@@ -8,6 +8,7 @@ from rich.console import Console
 from rich.text import Text
 
 from athena.contract import data_envelope
+from athena.core.agent_options import JsonOption
 from athena.domains.ctf import wordlists
 from athena.domains.ctf.wordlists import WordlistError
 
@@ -31,9 +32,6 @@ def main() -> None:
     They're kept in ~/.local/share/athena/wordlists/<kind>/. Put your own files there too:
     Athena uses them, and never changes or removes them.
     """
-
-
-JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
 
 
 def _emit(command: str, data: object) -> None:

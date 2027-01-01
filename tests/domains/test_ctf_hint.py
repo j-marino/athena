@@ -161,7 +161,7 @@ def test_no_file_is_opened_or_looked_at(challenge, monkeypatch):
     monkeypatch.setattr(Path, "open", refuse)
     monkeypatch.setattr(Path, "read_bytes", refuse)
     monkeypatch.setattr(Path, "is_file", refuse)
-    monkeypatch.setattr(settings, "load", lambda: {})
+    monkeypatch.setattr(settings, "load", dict)
     assert "flag.txt" in assist.folder_hint(challenge)
     assert len(tips(challenge)) == 1
 

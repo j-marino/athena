@@ -11,6 +11,7 @@ such as a unit or network name, was chosen by something other than Athena.
 
 import hashlib
 import json
+import shlex
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
@@ -23,6 +24,11 @@ EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_USAGE = 2
 EXIT_MISSING_CAPABILITY = 5
+
+
+def argv(text: str) -> tuple[str, ...]:
+    """A fixed command's words, written the way you'd type it. Never for text read from anywhere."""
+    return tuple(shlex.split(text))
 
 
 def data_envelope(tool: str, command: str, data: Any) -> dict:
@@ -122,7 +128,6 @@ class Report:
     exit_code: int = EXIT_OK
     run: dict[str, Any] = field(default_factory=dict)
     # Exercises that teach the fix for what was found, if any part offers them.
-    practice: tuple[dict, ...] = ()
 
     def ordered_findings(self) -> list[Finding]:
         return sorted(self.findings, key=lambda f: (SEVERITY_ORDER[f.severity], f.rule, f.id))
@@ -140,8 +145,6 @@ class Report:
             "findings": [finding.to_dict() for finding in self.ordered_findings()],
             "errors": list(self.errors),
         }
-        if self.practice:
-            data["practice"] = list(self.practice)
         if not stable:
             data["run"] = {"collected_at": self.collected_at, **self.run}
         return data

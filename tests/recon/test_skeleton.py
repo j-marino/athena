@@ -50,7 +50,7 @@ def test_a_bad_snapshot_is_refused(tmp_path):
 
 def test_every_section_has_the_shared_shape():
     for name, module in SECTIONS.items():
-        assert module.NAME == name and module.TITLE
+        assert name == module.NAME and module.TITLE
         findings, checks = module.judge(module.collect())
         assert isinstance(module.card(findings, checks), list)
         assert all(check.id.startswith(f"recon.{name}") for check in checks)
@@ -102,7 +102,7 @@ async def test_the_page_shows_four_cards_and_untrusted_text_stays_plain(monkeypa
     from athena.tools.recon.pane import ReconCard, ReconPane
 
     # The real read takes most of a second for the firewall, longer on a busy test machine.
-    monkeypatch.setattr(connections, "collect", lambda: {})
+    monkeypatch.setattr(connections, "collect", dict)
 
     class Host(App):
         def compose(self):
@@ -179,7 +179,7 @@ async def test_a_section_can_ask_to_be_read_again_while_the_page_is_open(monkeyp
 
     reads = []
     # Connections reads the firewall, which takes most of a second. Not what this test is about.
-    monkeypatch.setattr(connections, "collect", lambda: {})
+    monkeypatch.setattr(connections, "collect", dict)
     monkeypatch.setattr(hardware, "REFRESH_SECONDS", 0.05, raising=False)
     monkeypatch.setattr(hardware, "collect", lambda: reads.append(1) or {"built": False})
     app = _host()

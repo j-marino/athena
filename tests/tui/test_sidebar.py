@@ -64,7 +64,7 @@ def test_with_no_parts_every_page_is_shown_on_its_own():
 
 def test_installed_parts_follow_the_catalogue_order():
     names = [owner.name for owner in installed_owners()]
-    assert names[:2] == ["ctf", "osint"]
+    assert names[:3] == ["agents", "ctf", "osint"]
     assert next(owner for owner in installed_owners() if owner.name == "ctf").sections
 
 

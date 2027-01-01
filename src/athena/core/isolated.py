@@ -97,7 +97,7 @@ def error_from(type_name: Any, message: Any) -> Exception:
     if isinstance(kind, type) and issubclass(kind, Exception):
         try:
             return kind(text)
-        except Exception:  # noqa: BLE001 - its constructor may want something else
+        except Exception:
             pass
     return IsolationError(text)
 
@@ -195,7 +195,7 @@ def _serve(source: BinaryIO, output: BinaryIO) -> None:
     try:
         for item in function(*args, threading.Event(), **kwargs):
             _send(output, {"kind": _YIELD, "value": item.to_dict()})
-    except Exception as exc:  # noqa: BLE001 - every error is sent back to the caller
+    except Exception as exc:
         kind = type(exc)
         type_name = f"{kind.__module__}:{kind.__qualname__}"
         _send(output, {"kind": _ERROR, "type": type_name, "message": str(exc)})

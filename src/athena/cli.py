@@ -12,6 +12,7 @@ from rich.text import Text
 import athena.contract as contract_module
 from athena.contract import EXIT_FAILED, EXIT_MISSING_CAPABILITY, SCHEMA, data_envelope
 from athena.core import parts, root_guard
+from athena.core.agent_options import JsonOption
 from athena.core.distro import install_hint
 from athena.core.registry import Discovery, discover
 from athena.core.sanitize import sanitize
@@ -182,7 +183,7 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
         topic: Annotated[
             str | None, typer.Argument(help="A topic, like rsa. Leave out to list.")
         ] = None,
-        as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+        as_json: JsonOption = False,
     ) -> None:
         """A short lesson on a CTF technique, like magic bytes, RSA or steghide. Works offline."""
         from athena.core import learning
@@ -213,7 +214,7 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
 
     @root.command()
     def doctor(
-        as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+        as_json: JsonOption = False,
     ) -> None:
         """Check that Athena itself is working: its parts, sandbox and shell hook."""
         import platform
@@ -305,7 +306,7 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
 
     @root.command("parts")
     def list_parts(
-        as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+        as_json: JsonOption = False,
     ) -> None:
         """List the parts of Athena: what's installed, and what else there is."""
         found = parts.installed()

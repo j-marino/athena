@@ -17,14 +17,7 @@ import typer
 from rich.text import Text
 
 from athena import contract
-from athena.core.agent_options import (
-    AgentOptions,
-    Detail,
-    DetailOption,
-    FindingOption,
-    FormatOption,
-    MaxBytesOption,
-)
+from athena.core.agent_options import JsonOption, Options, shared_options
 from athena.tools.recon import output
 
 NamesOption = Annotated[
@@ -175,7 +168,7 @@ def _memory_commands(radio_app: typer.Typer) -> None:
             )
 
     @radio_app.command()
-    def devices(as_json: output.JsonOption = False) -> None:
+    def devices(as_json: JsonOption = False) -> None:
         """List the Bluetooth devices in your memory, most often seen first."""
         import json
 
@@ -253,20 +246,14 @@ def register(app: typer.Typer) -> typer.Typer:
     radio_app = typer.Typer(invoke_without_command=True)
 
     @radio_app.callback()
+    @shared_options("stable", "save_snapshot", "from_snapshot")
     def radio(
         ctx: typer.Context,
+        options: Options,
         names: NamesOption = False,
         bluetooth_scan_: ScanOption = False,
         seconds: SecondsOption = 20,
         yes: YesOption = False,
-        as_json: output.JsonOption = False,
-        stable: output.StableOption = False,
-        save_snapshot: output.SaveOption = None,
-        from_snapshot: output.FromOption = None,
-        fmt: FormatOption = None,
-        detail: DetailOption = Detail.normal,
-        max_bytes: MaxBytesOption = None,
-        finding: FindingOption = None,
     ) -> None:
         """Wi-Fi and Bluetooth around you, from what this machine already heard.
 
@@ -277,37 +264,28 @@ def register(app: typer.Typer) -> typer.Typer:
         """
         if ctx.invoked_subcommand is not None:
             return
-        if names and save_snapshot:
+        if names and options.save_snapshot:
             # A snapshot is a file, and other people's names are never written down (decision 58).
             output.fail(
                 "--names can't be saved. Other people's network names are shown, never kept. "
                 "Save the snapshot without --names.",
-                as_json,
+                options.as_json,
                 2,
             )
-        if bluetooth_scan_ and (save_snapshot or from_snapshot):
+        if bluetooth_scan_ and (options.save_snapshot or options.from_snapshot):
             output.fail(
                 "--bluetooth-scan can't be saved or loaded. What a search hears is shown once, "
                 "never kept in a snapshot.",
-                as_json,
+                options.as_json,
                 2,
             )
         if yes and not bluetooth_scan_:
-            output.fail("--yes only goes with --bluetooth-scan.", as_json, 2)
-        options: dict = {"radio": {"names": True}} if names else {}
+            output.fail("--yes only goes with --bluetooth-scan.", options.as_json, 2)
+        sections = {"radio": {"names": True}} if names else None
         if bluetooth_scan_:
-            found = bluetooth_scan(seconds, names, yes, as_json)
-            options = {"radio": {"names": names, "scan": found}}
-        output.show(
-            ("radio",),
-            "radio",
-            as_json,
-            stable,
-            save_snapshot,
-            from_snapshot,
-            options or None,
-            agent=AgentOptions(fmt, detail, max_bytes, finding),
-        )
+            found = bluetooth_scan(seconds, names, yes, options.as_json)
+            sections = {"radio": {"names": names, "scan": found}}
+        output.show(("radio",), "radio", options, sections)
 
     _memory_commands(radio_app)
     app.add_typer(radio_app, name="radio")

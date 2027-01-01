@@ -47,8 +47,13 @@ class Owner:
     sections: tuple[str, ...] = ()
 
 
+# Core's own pages that share a heading with parts. Ask has no heading, so it isn't here.
+CORE = Owner("athena", "Agents", ("agents", "tokens"))
+
+
 def installed_owners() -> list[Owner]:
-    """The installed parts, in the order Athena's catalogue lists them, then any others by name."""
+    """Core's own pages, then the installed parts in the order Athena's catalogue lists them, then
+    any others by name."""
     order = list(parts.catalogue())
     found = []
     for part in parts.installed().parts:
@@ -60,7 +65,7 @@ def installed_owners() -> list[Owner]:
         found.append(Owner(part.name, part.title, tuple(part.tools), sections))
     rank = {name: index for index, name in enumerate(order)}
     found.sort(key=lambda owner: (rank.get(owner.name, len(rank)), owner.name))
-    return merged(found, parts.sidebar_groups())
+    return merged([CORE, *found], parts.sidebar_groups())
 
 
 def merged(owners: list[Owner], groups: dict[str, tuple[str, tuple[str, ...]]]) -> list[Owner]:

@@ -23,7 +23,7 @@ def test_decodes_code_embedded_in_larger_image(qr_image):
     assert result.text == "https://example.com/a"
     assert result.kind == "url"
     xs = [x for x, _ in result.corners]
-    assert 1200 <= min(xs) and max(xs) <= 1200 + code.width
+    assert min(xs) >= 1200 and max(xs) <= 1200 + code.width
 
 
 def test_no_code_returns_none():

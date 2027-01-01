@@ -65,6 +65,10 @@ Athena has no accounts or telemetry, and it doesn't use any AI service.
 - Only the latest item is kept, in memory, and it's cleared when you turn the assistant off.
 - Anything a password manager marks as secret is skipped. **This relies on the manager setting that marker**, so a password copied any other way is treated as normal text and shown in the panel. Turn the assistant off if that's a concern.
 
+**AI agents**
+- Each `--format agent` answer adds a line to `~/.local/state/athena/agent-events.jsonl`: when, which command and option names, which agent, and sizes. Never values, paths or anything that was read.
+- The task board keeps what you and your agents write on it, and the project's path, in `~/.local/share/athena/boards/`. Only you can read it, and it's never sent anywhere.
+
 **Network**
 - CTF, Steg, Decode, Links & IPs and Screen make no network requests of their own, and recipes have no network.
 - Recon transmits on a radio only for a Bluetooth search you asked for and said yes to. It sends nothing over the internet unless you run `athena recon public` (or press `p` on its page) and say yes. That sends up to six HTTPS requests to `stat.ripe.net` only: which address am I, which network is it in, and who announces that network, once over IPv4 and once over IPv6. They hold only your address and its network, plus `sourceapp=athena`, with no cookies. The RIPE NCC then knows that address used Athena. Your DNS server is also asked for each address's reverse name. Nothing is kept: the answer is shown and dropped.

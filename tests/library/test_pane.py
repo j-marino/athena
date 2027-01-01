@@ -91,3 +91,24 @@ async def test_demote_asks_why_and_sync_asks_first(app, monkeypatch):
         await wait_for(pilot, lambda: isinstance(app.screen, ConfirmDialog))
         await pilot.press("n")
         await wait_for(pilot, lambda: len(app.screen_stack) == 1)
+
+
+async def test_the_map_shows_links_and_moves_the_same_note(app):
+    first = record("attempt", "Reloading [red]wifi[/red] hangs", outcome="dead_end", avoid="Don't")
+    record("finding", "Disk fills from logs", related=[first])
+    async with app.run_test(size=(120, 40)) as pilot:
+        await wait_for(pilot, lambda: count(app) == 2)
+        app.query_one(LibraryPane).focus()
+        await pilot.press("m")
+        rows = "\n".join(strip.text for strip in app.screen._compositor.render_strips())
+        assert "Dead ends (1)" in rows and "Findings (1)" in rows
+        assert "related to ? Reloading [red]wifi[/red]" in rows
+        assert "2 not read yet" in rows and "1 dead ends" in rows
+        for title in ("wifi", "Disk fills"):
+            while title not in detail(app) or app.query_one("#lib-map").cursor_line < 2:
+                await pilot.press("down")
+        ids = [item.entry.id for item in ops.browse()[0] if "Disk" in item.entry.title]
+        await pilot.press("v")
+        await wait_for(pilot, lambda: ops.show(ids[0])[0].trusted)
+        await pilot.press("m")
+        assert app.query_one("#lib-list").has_focus

@@ -28,7 +28,7 @@ PLANTED = [
 
 
 def snapshot():
-    base = {name: "" for name in collect.COMMANDS}
+    base = dict.fromkeys(collect.COMMANDS, "")
     base.update(
         passwd="root:x:0:0::/root:/bin/bash\nPLANTEDUSER:x:1000:1000::/home/PLANTEDUSER:/bin/bash\n"
         "PLANTEDOTHERUSER:x:1001:1001::/home/o:/bin/bash\n",

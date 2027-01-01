@@ -257,9 +257,6 @@ def test_kinds_come_from_what_a_device_sends(arguments, code, maker):
 
 
 def test_phone_makers_say_probably_and_signal_is_rough():
-    assert bluetooth.kind(companies={0x004C: bytes([0x10, 0x01, 0x00])}).phone_like
-    assert bluetooth.kind(companies={0x0075: b"\x00"}).phone_like
-    assert not bluetooth.kind(companies={0x004C: AIRPODS_DATA}).phone_like
     assert all(
         text.startswith(("probably", "an Apple", "not sure")) for text in bluetooth.KINDS.values()
     )

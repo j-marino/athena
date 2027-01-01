@@ -238,10 +238,6 @@ class Kind:
     def text(self) -> str:
         return KINDS.get(self.code, KINDS["unknown"])
 
-    @property
-    def phone_like(self) -> bool:
-        return self.code in PHONE_LIKE
-
 
 def uuid16(uuid: str) -> int | None:
     """A full 128-bit UUID's 16-bit short form, if it's one of the SIG's."""

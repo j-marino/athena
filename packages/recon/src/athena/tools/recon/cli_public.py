@@ -13,14 +13,7 @@ import typer
 from rich.text import Text
 
 from athena import contract
-from athena.core.agent_options import (
-    AgentOptions,
-    Detail,
-    DetailOption,
-    FindingOption,
-    FormatOption,
-    MaxBytesOption,
-)
+from athena.core.agent_options import Options, shared_options
 from athena.domains.recon.public import COMMERCIAL, HOST
 from athena.tools.recon import output
 
@@ -60,31 +53,14 @@ def agreed(yes: bool, as_json: bool) -> bool:
 
 def register(app: typer.Typer) -> None:
     @app.command()
-    def public(
-        as_json: output.JsonOption = False,
-        stable: output.StableOption = False,
-        yes: YesOption = False,
-        brief: output.BriefOption = False,
-        fmt: FormatOption = None,
-        detail: DetailOption = Detail.normal,
-        max_bytes: MaxBytesOption = None,
-        finding: FindingOption = None,
-    ) -> None:
+    @shared_options("stable", "brief")
+    def public(options: Options, yes: YesOption = False) -> None:
         """What the internet sees of this connection. Asks stat.ripe.net, after you say yes."""
-        if not agreed(yes, as_json):
-            output.fail("Nothing was sent.", as_json)
+        if not agreed(yes, options.as_json):
+            output.fail("Nothing was sent.", options.as_json)
         # Imported here, so the other recon commands never load the network code at all.
         from athena.tools.recon import public as lookup
 
         output.err_console.print(Text(f"Asking {HOST}...", style="dim"))
         fetched = lookup.lookup()
-        options = {"public": {"fetched": fetched}}
-        output.show(
-            ("public",),
-            "public",
-            as_json,
-            stable,
-            options=options,
-            brief=brief,
-            agent=AgentOptions(fmt, detail, max_bytes, finding),
-        )
+        output.show(("public",), "public", options, {"public": {"fetched": fetched}})

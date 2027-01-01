@@ -24,7 +24,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from athena.contract import Action, Check, Finding
+from athena.contract import Action, Check, Finding, argv
 from athena.core.parsing import json_or
 from athena.domains.recon import mounts, section, usb_ids, usb_rules, usb_sysfs
 from athena.safety import probe
@@ -114,9 +114,9 @@ def _probes(wanted: list[tuple[str, tuple[str, ...]]], key: tuple) -> dict[str, 
     if _cache["key"] != key or now - _cache["when"] > PROBE_SECONDS:
         _cache.update(key=key, when=now, sources={})
     sources = _cache["sources"]
-    for name, argv in wanted:
+    for name, command in wanted:
         if name not in sources:
-            sources[name] = _source(argv)
+            sources[name] = _source(command)
     return {name: sources[name] for name, _ in wanted}
 
 
@@ -485,12 +485,9 @@ def _guard(probes: dict) -> tuple[list[Finding], list[Check]]:
         Action(
             "settings",
             "4. Check new devices are blocked until you allow them",
-            (
-                "sudo",
-                "grep",
-                "-E",
-                "^(ImplicitPolicyTarget|PresentDevicePolicy)=",
-                "/etc/usbguard/usbguard-daemon.conf",
+            argv(
+                "sudo grep -E '^(ImplicitPolicyTarget|PresentDevicePolicy)=' "
+                "/etc/usbguard/usbguard-daemon.conf"
             ),
             needs_root=True,
         ),

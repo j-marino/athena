@@ -13,19 +13,19 @@ from athena.tools.lib import ops
 
 def test_a_word_in_every_entry_still_counts_and_boosts_still_help():
     assert rank.idf(10, 10) > 0 and rank.idf(1, 1) > 0
-    base = dict(
-        scope="personal",
-        tags=(),
-        applies_to=(),
-        anchors=(),
-        supersedes=(),
-        related=(),
-        probe_argv=(),
-        created_at=fmt.timestamp(),
-        created_by="t",
-        body="",
-        title="wifi trouble",
-    )
+    base = {
+        "scope": "personal",
+        "tags": (),
+        "applies_to": (),
+        "anchors": (),
+        "supersedes": (),
+        "related": (),
+        "probe_argv": (),
+        "created_at": fmt.timestamp(),
+        "created_by": "t",
+        "body": "",
+        "title": "wifi trouble",
+    }
     plain = fmt.Entry(id="F-1", kind="finding", outcome="", **base)
     dead = fmt.Entry(id="A-1", kind="attempt", outcome="dead_end", **base)
     one, two, three = rank.scores(["wifi"], [plain, dead, dead], 3, {"wifi": 3}, set(), [0, 0, 1])

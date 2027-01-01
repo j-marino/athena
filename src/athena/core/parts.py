@@ -123,7 +123,7 @@ def catalogue() -> dict[str, dict]:
 
 
 def sidebar_groups() -> dict[str, tuple[str, tuple[str, ...]]]:
-    """Sidebar headings that hold several parts, like Dev games for games and Rust practice.
+    """Sidebar headings that hold several parts, like Agents for the library and fleet.
 
     Each maps a heading's name to its title and the parts under it, in order. It's only ever read.
     """

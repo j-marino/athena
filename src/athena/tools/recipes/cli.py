@@ -10,6 +10,7 @@ from rich.text import Text
 
 from athena.contract import data_envelope
 from athena.core import flag_notes, history, recipes, sandbox
+from athena.core.agent_options import JsonOption
 from athena.core.recipe_scan import RecipeScanError, collect
 from athena.core.report import DetailsOption, print_findings, print_json
 from athena.core.sanitize import sanitize
@@ -39,9 +40,6 @@ def main() -> None:
 def _fail(message: str) -> None:
     err_console.print(Text(f"Error: {message}", style="red"))
     raise typer.Exit(1)
-
-
-JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
 
 
 def _emit(command: str, data: object) -> None:
@@ -170,7 +168,7 @@ def run(
     recursive: Annotated[
         bool, typer.Option("--recursive", "-r", help="Scan inside subfolders too.")
     ] = False,
-    as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+    as_json: JsonOption = False,
     details: DetailsOption = False,
 ) -> None:
     """Run only a section's recipes on a file or folder. The files themselves are never run."""

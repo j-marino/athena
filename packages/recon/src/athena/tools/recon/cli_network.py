@@ -14,6 +14,7 @@ import json
 import sys
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Annotated
 
 import typer
@@ -22,6 +23,7 @@ from rich.text import Text
 from athena import __version__, contract
 from athena.contract import Report
 from athena.core import report_view as rv
+from athena.core.agent_options import JsonOption, Options, shared_options
 from athena.domains.recon import network, render
 from athena.tools.recon import lan_store, output
 
@@ -117,7 +119,7 @@ def scope_add(
 
 
 @scope_app.command("list")
-def scope_list(as_json: output.JsonOption = False) -> None:
+def scope_list(as_json: JsonOption = False) -> None:
     """The ranges you allowed Athena to scan."""
     entries = lan_store.entries()
     if as_json:
@@ -203,7 +205,9 @@ def _chosen(value: str, as_json: bool) -> dict:
 
 
 @app.command()
+@shared_options("stable", "details", "brief")
 def scan(
+    options: Options,
     value: Annotated[
         str, typer.Argument(metavar="[RANGE]", help="Which range in your scope.")
     ] = "",
@@ -223,24 +227,19 @@ def scan(
             help="Stop after this many seconds. Default 120.",
         ),
     ] = network.LIMIT,
-    as_json: output.JsonOption = False,
-    stable: output.StableOption = False,
     graph: Annotated[
         bool, typer.Option("--graph", help="Print the devices as nodes and edges, as JSON.")
     ] = False,
-    details: output.DetailsOption = False,
-    brief: output.BriefOption = False,
 ) -> None:
     """Find the devices in your scope and what they are. Asks first, every time."""
-    data, findings, checks = run_scan(value, yes, rate, limit, as_json or graph)
+    data, findings, checks = run_scan(value, yes, rate, limit, options.as_json or graph)
     if graph:
         typer.echo(json.dumps(network.graph(data), indent=1, sort_keys=True))
         return
-    if as_json:
-        typer.echo(_report(data, findings, checks).to_json(stable))
-        return
-    for part in rv.renderables(view(data, findings, checks), details, brief, tip=TIP):
-        output.console.print(part)
+    shown = partial(
+        rv.renderables, view(data, findings, checks), options.details, options.brief, tip=TIP
+    )
+    options.show(_report(data, findings, checks), shown, output.console)
 
 
 def run_scan(value: str, yes: bool, rate: int, limit: int, as_json: bool):
@@ -300,7 +299,6 @@ def _report(data: dict, findings, checks) -> Report:
         (),
         tuple(checks),
         tuple(findings),
-        (),
         __version__,
         datetime.now(UTC).isoformat(timespec="seconds"),
         contract.EXIT_OK,
@@ -312,7 +310,7 @@ def _report(data: dict, findings, checks) -> Report:
 
 
 @app.command()
-def devices(as_json: output.JsonOption = False) -> None:
+def devices(as_json: JsonOption = False) -> None:
     """The devices Athena remembers from earlier scans. Sends nothing."""
     memory = lan_store.load_memory()
     if as_json:

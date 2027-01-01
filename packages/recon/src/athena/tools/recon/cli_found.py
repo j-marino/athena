@@ -13,6 +13,7 @@ from rich.text import Text
 
 from athena import __version__
 from athena.contract import EXIT_USAGE, Action, Check, Report
+from athena.core.agent_options import Options, shared_options
 from athena.core.sanitize import sanitize
 from athena.domains.recon import guide_checks, render, section
 from athena.tools.recon import image_run, output
@@ -110,18 +111,20 @@ def _print_step(step: guide_checks.Step, result: guide_checks.Result, detail: bo
 
 def register(usb_app: typer.Typer) -> None:
     @usb_app.command()
+    @shared_options("stable")
     def found(
+        options: Options,
         step: StepOption = None,
         device: DeviceOption = None,
         image: ImageOption = Path("found.img"),
-        as_json: output.JsonOption = False,
-        stable: output.StableOption = False,
     ) -> None:
         """Steps for copying a USB stick you found, guarded. Athena checks each one itself."""
         if step is not None and (len(step) != 1 or step not in guide_checks.STEPS):
-            output.fail("--step must be one letter, a to g.", as_json, EXIT_USAGE)
+            output.fail("--step must be one letter, a to g.", options.as_json, EXIT_USAGE)
         if device is not None and not guide_checks.DEVICE.fullmatch(device):
-            output.fail("--device must be a USB name like 3-1, as Athena shows it.", as_json, 2)
+            output.fail(
+                "--device must be a USB name like 3-1, as Athena shows it.", options.as_json, 2
+            )
         state = guide_checks.read_state()
         chosen = guide_checks.stick_of(state, device or "")
         stick = guide_checks.with_partitions(state, chosen)
@@ -134,7 +137,7 @@ def register(usb_app: typer.Typer) -> None:
             wanted = key == "e" and (step == "e" or all(r.status == "done" for r in results))
             facts = guide_checks.image_facts(image.expanduser()) if wanted else None
             results.append(guide_checks.check(key, state, name, image=facts))
-        if as_json:
+        if options.chosen != "text":
             findings, checks = guide_report(results, all_steps)
             report = Report(
                 "recon",
@@ -145,7 +148,7 @@ def register(usb_app: typer.Typer) -> None:
                 findings=tuple(findings),
                 version=__version__,
             )
-            typer.echo(report.to_json(stable))
+            options.show(report, tuple, output.console)
             return
         if not step:
             output.console.print(Text("A USB stick you found", style="bold underline"))
@@ -179,19 +182,19 @@ def register(usb_app: typer.Typer) -> None:
             )
 
     @usb_app.command()
+    @shared_options("stable")
     def image(
+        options: Options,
         file: Annotated[Path, typer.Argument(help="An image of a stick, made with dd.")],
         extract: Annotated[
             bool,
             typer.Option("--extract", help="Also pull its files out, as plain data, to look at."),
         ] = False,
-        as_json: output.JsonOption = False,
-        stable: output.StableOption = False,
     ) -> None:
         """Read a stick's image in the sandbox, never mounted. Lists what's on it, and warns."""
         path = file.expanduser()
         if not path.is_file():
-            output.fail(f"Can't find a file at {sanitize(str(file))}.", as_json, EXIT_USAGE)
+            output.fail(f"Can't find a file at {sanitize(str(file))}.", options.as_json, EXIT_USAGE)
         result = image_run.read(path, extract=extract)
         report = Report(
             "recon",
@@ -203,8 +206,8 @@ def register(usb_app: typer.Typer) -> None:
             findings=tuple(result.findings),
             version=__version__,
         )
-        if as_json:
-            typer.echo(report.to_json(stable))
+        if options.chosen != "text":
+            options.show(report, tuple, output.console)
             return
         output.console.print(Text(f"Reading {sanitize(path.name)}", style="bold underline"))
         output.console.print(Text(image_run.NEVER_MOUNTED, style="dim"))

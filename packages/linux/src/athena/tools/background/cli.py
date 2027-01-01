@@ -10,6 +10,7 @@ from rich.text import Text
 
 from athena.contract import data_envelope
 from athena.core import settings
+from athena.core.agent_options import JsonOption
 from athena.core.sanitize import sanitize
 from athena.domains.system import background
 
@@ -25,7 +26,6 @@ Nothing of Athena's stays running. systemd starts a small check about once an ho
 app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 console = Console()
 err_console = Console(stderr=True)
-JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
 EXPLANATION = """\
 This runs a small check about once an hour, starting when you log in. No Athena process stays
 running between checks.

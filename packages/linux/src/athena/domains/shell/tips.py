@@ -54,7 +54,6 @@ MAX_PER_WEEK = 2
 MAX_TIMES_SHOWN = 2
 STOP_AFTER_IGNORED = 3
 IGNORED_AFTER_USES = 10
-ACTED_AFTER_USES = 2
 _SHORT_FLAG = re.compile(r"-[A-Za-z]")
 _LONG_FLAG = re.compile(r"--[a-z][a-z-]{0,24}")
 _PROGRAM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,40}")

@@ -1,16 +1,16 @@
 """Choosing the output format, printing `athena.agent/1`, and counting what it saved.
 
-The log holds only which command ran, which option names were given and how many bytes went out:
-never values, paths, names or anything that was read.
+The log holds only which command ran and for which agent, which option names were given and how
+many bytes went out: never values, paths, names or anything that was read.
 """
 
 import json
 import os
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 
 from athena.contract import Report, agent
-from athena.core import parts, settings
+from athena.core import board, parts, settings
 from athena.safety import probe
 
 FORMATS = ("text", "json", "agent")
@@ -109,6 +109,7 @@ def log_agent_event(
         "subcommand": subcommand,
         # Names only, whatever was passed.
         "flags": sorted({flag.split("=", 1)[0] for flag in flags if flag.startswith("-")}),
+        "agent": board.known_agent(),
         "raw_bytes": raw_bytes,
         "emitted_bytes": emitted_bytes,
         "dead_end_hits": dead_end_hits,
@@ -127,10 +128,13 @@ def log_agent_event(
         pass
 
 
-def summarize_agent_events() -> dict:
-    """Totals from the log and the one before it."""
-    total = {"runs": 0, "raw_bytes": 0, "emitted_bytes": 0, "dead_end_hits": 0}
-    commands: dict[str, dict] = {}
+def tokens(size: int) -> int:
+    """Roughly how many tokens some text is. Each AI counts its own way; 4 bytes is a fair guess."""
+    return round(size / 4)
+
+
+def agent_events() -> Iterator[dict]:
+    """Every usable line of the log and the one before it, oldest first."""
     folder = settings.state_dir()
     for name in (LOG_NAME + ".1", LOG_NAME):
         try:
@@ -140,15 +144,40 @@ def summarize_agent_events() -> dict:
         for line in lines:
             try:
                 event = json.loads(line)
-                row = {key: int(event[key]) for key in ("raw_bytes", "emitted_bytes")}
-                row["dead_end_hits"] = int(event.get("dead_end_hits", 0))
-                subcommand = str(event["subcommand"])
-            except (ValueError, KeyError, TypeError):
+                yield {
+                    "ts": int(event.get("ts", 0)),
+                    "subcommand": str(event["subcommand"]),
+                    "agent": str(event.get("agent") or "unknown")[:20],
+                    "raw_bytes": int(event["raw_bytes"]),
+                    "emitted_bytes": int(event["emitted_bytes"]),
+                    "dead_end_hits": int(event.get("dead_end_hits", 0)),
+                }
+            except (ValueError, KeyError, TypeError, AttributeError):
                 continue
-            entry = commands.setdefault(subcommand, dict.fromkeys(total, 0))
-            for target in (total, entry):
-                target["runs"] += 1
-                for key, value in row.items():
-                    target[key] += value
-    total["saved_bytes"] = total["raw_bytes"] - total["emitted_bytes"]
-    return {**total, "commands": dict(sorted(commands.items()))}
+
+
+def log_mark() -> str:
+    """Something that changes whenever the log does, so a page can tell without reading it."""
+    try:
+        info = (settings.state_dir() / LOG_NAME).stat()
+    except OSError:
+        return ""
+    return f"{info.st_ino}:{info.st_mtime_ns}"
+
+
+def summarize_agent_events(events: Iterable[Mapping] | None = None) -> dict:
+    """Totals, and the same for each command and each agent."""
+    counted = ("raw_bytes", "emitted_bytes", "dead_end_hits")
+    total = dict.fromkeys(("runs", *counted), 0)
+    groups: dict[str, dict[str, dict]] = {"commands": {}, "agents": {}}
+    for event in agent_events() if events is None else events:
+        rows = [total]
+        for group, key in (("commands", "subcommand"), ("agents", "agent")):
+            rows.append(groups[group].setdefault(event[key], dict.fromkeys(total, 0)))
+        for row in rows:
+            row["runs"] += 1
+            for key in counted:
+                row[key] += event[key]
+    saved = total["raw_bytes"] - total["emitted_bytes"]
+    ordered = {name: dict(sorted(rows.items())) for name, rows in groups.items()}
+    return {**total, "saved_bytes": saved, **ordered}

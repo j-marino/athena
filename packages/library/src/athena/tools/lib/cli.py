@@ -5,6 +5,7 @@ from typing import Annotated
 
 import typer
 
+from athena.core.agent_options import JsonOption
 from athena.tools.lib import fast
 
 EXAMPLES = """\
@@ -18,7 +19,6 @@ athena lib trust                            read the library a cloned project ca
 New entries are unverified: agents see them marked, without their commands."""
 app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 
-JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
 FormatOption = Annotated[str | None, typer.Option("--format", help="text, json or agent.")]
 DetailOption = Annotated[str | None, typer.Option("--detail", help="brief, normal or full.")]
 BytesOption = Annotated[int | None, typer.Option("--max-bytes", help="Cut agent output here.")]

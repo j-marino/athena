@@ -132,5 +132,8 @@
     "my machines"
    ]
   }
+ },
+ "sidebar_groups": {
+  "agents": {"title": "Agents", "parts": ["athena", "library", "fleet"]}
  }
 }

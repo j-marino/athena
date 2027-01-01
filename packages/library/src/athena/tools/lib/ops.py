@@ -5,6 +5,7 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
+from athena.contract import argv
 from athena.core import git_sync, redact, ssh_sign
 from athena.domains.library import format as fmt
 from athena.domains.library import state, store, trust
@@ -14,14 +15,7 @@ SIMILAR = 0.6
 PREFLIGHT_LIMIT = 5
 QUERY_LIMIT = 10
 SYNCED = ("entries", "events", ".gitattributes")
-GIT_IDENTITY = (
-    "-c",
-    "user.name=athena",
-    "-c",
-    "user.email=athena@localhost",
-    "-c",
-    "commit.gpgsign=false",
-)
+GIT_IDENTITY = argv("-c user.name=athena -c user.email=athena@localhost -c commit.gpgsign=false")
 
 
 class LibError(ValueError):

@@ -331,7 +331,7 @@ def device_xml(body: bytes) -> dict:
     try:
         parser = SafeElementTree or ElementTree
         root = parser.fromstring(body)
-    except Exception:  # noqa: BLE001 - any parse failure, from either parser, means no answer
+    except Exception:
         return {"error": "unreadable"}
     device = next((el for el in root.iter() if _tag(el) == "device"), None)
     if device is None:
