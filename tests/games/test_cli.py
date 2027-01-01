@@ -47,6 +47,7 @@ def test_list_json_has_one_finding_per_level():
 
 
 def test_a_missing_program_shows_as_a_skipped_check(monkeypatch):
+    monkeypatch.setattr(sandbox, "available", lambda: True)
     monkeypatch.setattr(levels, "missing_programs", lambda _level: ["nothing-like-this"])
     data = as_report(run("list", "git", "--json"))
     assert data["checks"] and data["checks"][0]["status"] == "skipped"
