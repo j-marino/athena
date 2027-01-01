@@ -10,7 +10,7 @@ from pathlib import Path
 
 from athena.domains.library import format as fmt
 from athena.domains.library import index, store
-from athena.tools.lib import ops
+from athena.tools.lib import ops, wire
 
 
 def cli(*args, cwd):
@@ -98,6 +98,21 @@ def test_an_unverified_note_shows_no_commands_in_plain_text(project):
     assert "UNVERIFIED" in text and "Restart the service safely" in text
     assert "svc restart web" not in text and "## Commands" not in text
     assert "commands withheld" in text
+
+
+def test_a_person_can_read_the_commands_before_verifying_them(project, monkeypatch):
+    made = ops.record("playbook", "Restart it safely", commands=["svc restart web"])
+    item, links = ops.show(made["id"])
+    text = wire.entry_text(item, links, person=True)
+    assert "svc restart web" in text and "Nobody has checked this" in text
+    for terminal, agent_name, expected in (
+        (True, "", True),
+        (True, "x", False),
+        (False, "", False),
+    ):
+        monkeypatch.setattr(wire.sys.stdout, "isatty", lambda value=terminal: value, raising=False)
+        monkeypatch.setattr(wire.board, "known_agent", lambda value=agent_name: value)
+        assert wire._person_reading() is expected
 
 
 def test_a_confirm_from_the_command_line_is_recorded(project):

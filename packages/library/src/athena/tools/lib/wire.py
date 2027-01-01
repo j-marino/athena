@@ -9,7 +9,7 @@ import sqlite3
 import sys
 
 from athena.contract import agent, data_envelope
-from athena.core import agent_output, git_sync
+from athena.core import agent_output, board, git_sync
 from athena.core.sanitize import sanitize
 from athena.domains.library import format as fmt
 from athena.domains.library import state, store
@@ -17,6 +17,10 @@ from athena.tools.lib import ops
 
 _SECTIONS = (("Summary", "summary"), ("Avoid", "avoid"), ("Alternative", "use instead"))
 _NOTE = "unverified: commands withheld until a person runs athena lib verify <ID>"
+
+_READ_FIRST = (
+    "Nobody has checked this. Read any commands above before you run: athena lib verify <ID>"
+)
 
 
 def _one_line(text: str, limit: int) -> str:
@@ -148,7 +152,11 @@ def _show_blocks(item: state.Item, links: list) -> list:
     return blocks
 
 
-def entry_text(item: state.Item, links=()) -> str:
+def _person_reading() -> bool:
+    return sys.stdout.isatty() and not board.known_agent()
+
+
+def entry_text(item: state.Item, links=(), person: bool = False) -> str:
     entry = item.entry
     trusted = "trusted" if item.trusted else "UNVERIFIED: nobody has checked this"
     lines = [
@@ -159,14 +167,17 @@ def entry_text(item: state.Item, links=()) -> str:
         lines.append(f"flags: {', '.join(item.flags)}")
     if entry.tags:
         lines.append(f"tags: {', '.join(entry.tags)}")
-    if item.trusted and entry.probe_argv:
+    if (item.trusted or person) and entry.probe_argv:
         lines.append(f"probe: {' '.join(entry.probe_argv)}")
     if links:
         lines.append("links: " + ", ".join(f"{rel} {dst}" for rel, dst in links))
     if item.trusted:
         lines += ["", entry.body.strip()]
+    elif person:
+        lines += ["", entry.body.strip(), "", _READ_FIRST]
     else:
-        # Commands, the probe and the rest of the body stay withheld until a person verifies it.
+        # A person has to read the commands to verify them. For anyone else, commands, the probe
+        # and the rest of the body stay withheld until a person verifies it.
         for name, _label in _SECTIONS:
             if text := entry.prose(name):
                 lines += ["", f"## {name}", "", text]
@@ -265,7 +276,7 @@ def _result(command: str, args: dict, fmt_name: str, detail: str, cap: int):
         data = item_dict(item, full=True) | {"links": [list(link) for link in links]}
         if fmt_name == "agent":
             return _fit(header, _show_blocks(item, links), cap), data
-        return entry_text(item, links), data
+        return entry_text(item, links, _person_reading()), data
     if command == "record":
         data = ops.record(**args)
         if data["merged"]:
