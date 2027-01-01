@@ -68,12 +68,13 @@ def pull(source: Source) -> str:
 
 
 def reinstall(source: Source) -> None:
+    # Not --force: that keeps old builds of the parts, whose version never changes.
     uv = shutil.which("uv")
     if uv is None:
         raise UpdateError("uv isn't installed.")
     try:
         subprocess.run(
-            [uv, "tool", "install", "--force", source.requirement], check=True, timeout=900
+            [uv, "tool", "install", "--reinstall", source.requirement], check=True, timeout=900
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise UpdateError(f"Reinstalling failed: {exc}") from exc
@@ -100,7 +101,7 @@ def without_parts(source: Source, names: list[str], every: list[str]) -> Source:
 
 def command_for(source: Source) -> list[str]:
     """What reinstalling will run, to show first."""
-    return ["uv", "tool", "install", "--force", source.requirement]
+    return ["uv", "tool", "install", "--reinstall", source.requirement]
 
 
 def _git(source: Source, *args: str) -> str:
