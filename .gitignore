@@ -21,6 +21,8 @@ eggs/
 .eggs/
 lib/
 !packages/*/src/athena/tools/lib/
+# The same again for a part's own build, which reads these from the part's folder.
+!src/athena/tools/lib/
 lib64/
 parts/
 !src/athena/parts/
