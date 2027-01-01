@@ -12,6 +12,8 @@ from .index import Index
 
 UNVERIFIED_DAYS = 21
 REVIEW_DEMOTES = 2
+CORROBORATE = 2
+AGENT_EVENTS = ("confirm",)
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,19 @@ class Item:
     demotes: int  # Only those made here or signed.
     expired: bool
     stale: bool
+    confirmers: tuple[str, ...] = ()  # Agents other than its author, made here or signed.
+    changed_since: bool = False  # A file it names changed after it was written.
+
+    @property
+    def corroborated(self) -> bool:
+        """Two agents besides its author said it held. Agents' word, not a person's."""
+        return len(self.confirmers) >= CORROBORATE
+
+    @property
+    def standing(self) -> str:
+        if self.trusted:
+            return "trusted"
+        return "corroborated" if self.corroborated else "unverified"
 
     @property
     def active(self) -> bool:
@@ -90,23 +105,54 @@ class View:
         libraries: list[store.Library],
         start: Path,
         verifier: trust.Verifier | None = None,
+        full: bool = False,
     ) -> None:
         self.start = Path(os.path.realpath(start))
         self.anchor_root = store.find_repo(self.start) or self.start
         self.verifier = verifier
-        self.indexes = [Index(library) for library in libraries]
-        self.ledger = trust.trusted_here()
-        self.local = trust.made_here()
-        self.events: dict[str, list[dict]] = {}
-        self.signatures: dict[tuple[str, str], list[str]] = {}
+        self.indexes = [Index(library, full=full) for library in libraries]
+        self._ledger: set[tuple[str, str]] | None = None
+        self._local: set[str] | None = None
+        self._items: dict[tuple[Path, str], Item | None] = {}
+
+    @property
+    def ledger(self) -> set[tuple[str, str]]:
+        if self._ledger is None:
+            self._ledger = trust.trusted_here()
+        return self._ledger
+
+    @property
+    def local(self) -> set[str]:
+        if self._local is None:
+            self._local = trust.made_here()
+        return self._local
+
+    def _events(self, index: Index, entry_id: str) -> list[dict]:
+        return [
+            record
+            for relpath, record in index.events_for(entry_id)
+            if not relpath.startswith("events/trust--")
+            and record.get("type") in (*trust.EVENT_TYPES, *AGENT_EVENTS)
+        ]
+
+    def _signatures(self, entry_id: str, sha: str) -> list:
+        return [
+            record.get("sig")
+            for index in self.indexes
+            for relpath, record in index.events_for(entry_id)
+            if relpath.startswith("events/trust--") and str(record.get("sha256")) == sha
+        ]
+
+    @property
+    def signatures(self) -> dict[tuple[str, str], list]:
+        """Every trust signature, by entry and hash. Reads them all, so only gc uses it."""
+        found: dict[tuple[str, str], list] = {}
         for index in self.indexes:
             for relpath, record in index.events():
                 if relpath.startswith("events/trust--"):
                     key = (str(record.get("id")), str(record.get("sha256")))
-                    self.signatures.setdefault(key, []).append(record.get("sig"))
-                elif record.get("type") in trust.EVENT_TYPES:
-                    self.events.setdefault(str(record.get("target")), []).append(record)
-        self._items: dict[tuple[Path, str], Item | None] = {}
+                    found.setdefault(key, []).append(record.get("sig"))
+        return found
 
     def close(self) -> None:
         for index in self.indexes:
@@ -117,7 +163,7 @@ class View:
             return True
         return any(
             trust.valid_signature(self.verifier, entry_id, sha, signature)
-            for signature in self.signatures.get((entry_id, sha), [])
+            for signature in self._signatures(entry_id, sha)
         )
 
     def _authoritative(self, event: dict) -> bool:
@@ -142,17 +188,25 @@ class View:
         sha = fmt.lf_sha256(raw)
         trusted = self.trusted(entry.id, sha)
         archived = superseded = False
-        demoted = set()
-        for event in self.events.get(entry.id, []):
+        demoted, confirmers = set(), set()
+        for event in self._events(index, entry.id):
             authoritative = self._authoritative(event)
+            kind = event["type"]
+            if kind in AGENT_EVENTS:
+                # Agents' word counts only when it was given here or signed.
+                if not authoritative:
+                    continue
+                confirmers.add(" ".join(str(event.get("by", "")).split())[:40])
+                continue
             if trusted and not authoritative:
                 continue
-            if event["type"] == "archive":
+            if kind == "archive":
                 archived = True
-            elif event["type"] == "supersede":
+            elif kind == "supersede":
                 superseded = True
             elif authoritative:
                 demoted.add(trust.event_hash(event))
+        confirmers -= {"", entry.created_by}
         age = fmt.now() - fmt.parse_time(entry.created_at)
         root = library.repo or self.anchor_root
         stale = any(
@@ -161,6 +215,7 @@ class View:
             and not os.path.exists(root / anchor)
             for anchor in entry.anchors
         )
+        corroborated = len(confirmers) >= CORROBORATE
         return Item(
             entry,
             library,
@@ -170,21 +225,25 @@ class View:
             archived,
             superseded,
             len(demoted),
-            not trusted and age > timedelta(days=UNVERIFIED_DAYS),
+            not trusted and not corroborated and age > timedelta(days=UNVERIFIED_DAYS),
             stale,
+            tuple(sorted(confirmers)),
+            _changed_since(root, entry),
         )
 
-    def items(self) -> list[Item]:
+    def items(self, kind: str | None = None) -> list[Item]:
         found = (
-            self.load(index, relpath) for index in self.indexes for relpath in sorted(index.files())
+            self.load(index, relpath)
+            for index in self.indexes
+            for relpath in sorted(index.of_kind(kind) if kind else index.files())
         )
         return [item for item in found if item]
 
     def find(self, entry_id: str) -> Item | None:
         for index in self.indexes:
-            for relpath, found in index.files().items():
-                if found == entry_id:
-                    return self.load(index, relpath)
+            relpath = index.relpath_of(entry_id)
+            if relpath:
+                return self.load(index, relpath)
         return None
 
     def links(self, entry_id: str) -> list[tuple[str, str]]:
@@ -197,29 +256,86 @@ class View:
             for relpath, reason in index.rejected()
         ]
 
-    def search(self, query: str) -> list[tuple[float, Item]]:
-        """Matches for these words, best first."""
-        words = list(dict.fromkeys(fmt.tokens(query)))[:64]
-        items = [
-            item
-            for index in self.indexes
-            for relpath in index.search(words)
-            if (item := self.load(index, relpath))
-        ]
+    def search(self, query: str, want: int = 40) -> list[tuple[float, Item]]:
+        """Matches for these words, best first. Ranked from the index, then the best are read
+        from disk, so what's shown and whether it's trusted come from the files as they are."""
+        ranked = self.rank(query)[:want]
+        found = []
+        for score, _matched, index, relpath in ranked:
+            item = self.load(index, relpath)
+            if item:
+                factor = rank.STALE_FACTOR if item.stale else 1.0
+                factor *= CHANGED_FACTOR if item.changed_since else 1.0
+                found.append((score * factor / (1.0 + item.demotes), item))
+        return sorted(found, key=lambda pair: (-pair[0], pair[1].entry.id))
+
+    def rank(self, query: str) -> list[tuple]:
+        """(score, own terms matched, index, relpath), best first, without reading entry files."""
+        words = list(dict.fromkeys(fmt.terms(query)))[:64]
+        widened = rank.widen(words)
         total = sum(index.size() for index in self.indexes)
         containing = {
-            word: sum(index.document_frequency(word) for index in self.indexes) for word in words
+            word: sum(index.document_frequency(word) for index in self.indexes) for word in widened
         }
-        scored = rank.scores(
-            words,
-            [item.entry for item in items],
-            total,
-            containing,
-            host_words(),
-            [item.demotes for item in items],
-        )
-        ranked = [
-            (score * (rank.STALE_FACTOR if item.stale else 1.0), item)
-            for score, item in zip(scored, items, strict=True)
-        ]
-        return sorted(ranked, key=lambda pair: (-pair[0], pair[1].entry.id))
+        repo = store.find_repo(self.start)
+        repo_name = store.repo_label(repo) if repo else ""
+        host = host_words()
+        ledger_ids = {entry_id for entry_id, _sha in self.ledger}
+        found = []
+        for index in self.indexes:
+            docs = index.candidates(list(widened))
+            said_raw = index.feedback([doc["id"] for doc in docs])
+            said = {
+                doc["id"]: rank.agreement(said_raw.get(doc["id"], []), doc["created_by"])
+                for doc in docs
+            }
+            trusted = {doc["id"] for doc in docs} & ledger_ids
+            scores = rank.score_docs(
+                widened,
+                docs,
+                total,
+                containing,
+                host,
+                said,
+                trusted,
+                repo_name,
+            )
+            found += [
+                (score, matched, index, doc["relpath"])
+                for (score, matched), doc in zip(scores, docs, strict=True)
+            ]
+        return sorted(found, key=lambda row: (-row[0], row[3]))
+
+    def near_duplicate(self, entry: fmt.Entry, library: store.Library, limit: float) -> Item | None:
+        """An active entry in this library that says nearly the same, if there is one."""
+        words = fmt.similarity_tokens(entry.title, entry.tags, entry.body)
+        query = list(dict.fromkeys(fmt.terms(f"{entry.title} {' '.join(entry.tags)}")))[:32]
+        for index in self.indexes:
+            if index.library.root != library.root:
+                continue
+            for relpath, _entry_id, others in index.similar(query):
+                if fmt.jaccard(words, others) >= limit:
+                    item = self.load(index, relpath)
+                    if item and item.active:
+                        return item
+        return None
+
+
+CHANGED_FACTOR = 0.85
+
+
+def _changed_since(root: Path, entry: fmt.Entry) -> bool:
+    """A file the entry names was changed after the entry was written. A hint, not proof."""
+    try:
+        written = fmt.parse_time(entry.created_at).timestamp()
+    except ValueError:
+        return False
+    for name in (*entry.anchors, *entry.applies_to):
+        if os.path.isabs(name) or ".." in Path(name).parts or "/" not in name and "." not in name:
+            continue
+        try:
+            if os.stat(root / name).st_mtime > written + 60:
+                return True
+        except (OSError, ValueError):
+            continue
+    return False

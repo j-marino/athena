@@ -28,6 +28,7 @@ def _parser() -> argparse.ArgumentParser:
         ("record", "Save a new, unverified entry."),
         ("verify", "Say an entry is right, after reading it."),
         ("demote", "Say an entry didn't hold up."),
+        ("confirm", "An agent says notes it relied on held up."),
         ("trust", "Let a cloned project's library be read."),
         ("gc", "Archive unverified entries after 21 days."),
         ("sync", "Commit and exchange the personal library with Git."),
@@ -51,6 +52,9 @@ def _parser() -> argparse.ArgumentParser:
     for name in ("verify", "demote"):
         made[name].add_argument("--sign", metavar="KEY", help="Also sign it with this SSH key.")
     made["demote"].add_argument("--reason", default="")
+    made["confirm"].add_argument("entry_ids", nargs="+")
+    made["confirm"].add_argument("--by", default="", help="Who says so.")
+    made["confirm"].add_argument("--reason", default="", help="How it held up.")
 
     record = made["record"]
     record.add_argument("kind", choices=entry_format.KINDS)
@@ -100,12 +104,16 @@ def arguments(command: str, options: dict) -> dict:
         "show": ("entry_id", "repo"),
         "verify": ("entry_id", "repo", "sign"),
         "demote": ("entry_id", "reason", "repo", "sign"),
+        "confirm": ("entry_ids", "by", "reason", "repo"),
         "trust": ("path",),
         "gc": ("purge", "scope", "repo"),
         "status": ("repo",),
     }
     if command in keys:
         found = {key: options.get(key) for key in keys[command]}
+        if command == "confirm":
+            found["by"] = found.get("by") or ""
+            found["reason"] = found.get("reason") or ""
         if command == "preflight":
             found["task"] = " ".join(options.get("task") or [])
         if command == "query":

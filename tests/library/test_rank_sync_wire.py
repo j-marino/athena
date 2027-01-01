@@ -36,7 +36,8 @@ def test_small_corpus_search_ranks_the_title_first(project):
     low = ops.record("finding", "Something else", summary="a note mentioning wifi once")
     high = ops.record("finding", "wifi drops", summary="after suspend")
     assert [item.entry.id for item in ops.query("wifi")] == [high["id"], low["id"]]
-    assert ops.query("!!") == [] and ops.query('"; DROP') == []
+    # "DROP" is a word now, stemmed to "drop", and a note says "drops": punctuation stays nothing.
+    assert ops.query("!!") == [] and ops.query('"; TRUNCATE') == []
 
 
 def test_preflight_without_words_gives_checked_dead_ends(project):

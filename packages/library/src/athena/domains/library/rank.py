@@ -56,3 +56,83 @@ def scores(
             boost += DEAD_END_BOOST
         found.append(score * coverage * boost / (1.0 + lowered))
     return found
+
+
+# Library v2: ranking from the index's cached terms, with what agents said about each entry.
+
+# A few words agents use for the same thing. Only questions are widened, at half weight.
+SYNONYMS = {
+    "crash": ("error", "exception", "fail"),
+    "error": ("exception", "fail"),
+    "broken": ("fail", "error", "bug"),
+    "wrong": ("incorrect", "bug"),
+    "slow": ("performance", "timeout", "speed"),
+    "hang": ("timeout", "deadlock"),
+    "flaky": ("intermittent", "race"),
+    "test": ("pytest",),
+    "config": ("setting", "option"),
+    "delete": ("remove",),
+    "remove": ("delete",),
+}
+CONFIRM_BOOST, CONFIRM_CAP = 0.3, 3
+TRUSTED_BOOST = 0.5
+OTHER_REPO_FACTOR = 0.3
+
+
+def widen(words: list[str]) -> dict[str, float]:
+    """The question's terms with their weights: its own at 1, synonyms at a half."""
+    found = dict.fromkeys(words, 1.0)
+    for word in words:
+        for other in SYNONYMS.get(word, ()):
+            found.setdefault(fmt.stem(other), 0.5)
+    return found
+
+
+def agreement(events: list[dict], author: str) -> dict:
+    """Who confirmed an entry (never its author), and how many demotes it has."""
+    confirmers = {str(e.get("by", "")) for e in events if e.get("type") == "confirm"}
+    confirmers -= {"", author}
+    demotes = sum(e.get("type") == "demote" for e in events)
+    return {"confirmers": confirmers, "demotes": demotes}
+
+
+def score_docs(
+    query: dict[str, float],
+    docs: list[dict],
+    total: int,
+    containing: dict[str, int],
+    host: set[str],
+    said: dict[str, dict],
+    trusted: set[str] = frozenset(),
+    repo_name: str = "",
+) -> list[tuple[float, int]]:
+    """Each doc's score and how many of the question's own terms it holds."""
+    average = sum(doc["length"] for doc in docs) / max(len(docs), 1) or 1.0
+    own = [word for word, weight in query.items() if weight == 1.0]
+    found = []
+    for doc in docs:
+        counts, length = doc["terms"], doc["length"]
+        score, matched = 0.0, 0
+        for word, weight in query.items():
+            frequency = counts.get(word, 0)
+            if not frequency:
+                continue
+            matched += weight == 1.0
+            norm = K1 * (1 - B + B * length / average) + frequency
+            rarity = idf(total, containing.get(word, 0))
+            score += weight * rarity * ((K1 + 1) * frequency / norm + DELTA)
+        coverage = 0.5 + 0.5 * (matched / len(own)) if own else 0.5
+        boost = 1.0
+        if host & {item.lower() for item in doc["applies_to"]}:
+            boost += HOST_BOOST
+        if doc["kind"] == "attempt" and doc["outcome"] == "dead_end":
+            boost += DEAD_END_BOOST
+        agreed = said.get(doc["id"], {"confirmers": set(), "demotes": 0})
+        boost += CONFIRM_BOOST * min(len(agreed["confirmers"]), CONFIRM_CAP)
+        if doc["id"] in trusted:
+            boost += TRUSTED_BOOST
+        tags = {str(tag).lower() for tag in doc["tags"]}
+        other = {tag[5:] for tag in tags if tag.startswith("repo:")}
+        factor = OTHER_REPO_FACTOR if repo_name and other and repo_name.lower() not in other else 1
+        found.append((score * coverage * boost * factor / (1.0 + agreed["demotes"]), matched))
+    return found
