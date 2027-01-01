@@ -11,6 +11,7 @@ from athena.domains.recon.sections import DEFAULT
 from athena.tools.recon import (
     cli_connections,
     cli_found,
+    cli_here,
     cli_map,
     cli_network,
     cli_public,
@@ -30,6 +31,7 @@ athena recon radio --bluetooth-scan   search for Bluetooth devices, after you sa
 athena recon radio remember on        remember devices between searches (off until you do)
 athena recon radio devices            devices from past searches, if you remember them
 athena recon public           what the internet sees of this connection
+athena recon here             what this machine can tell about its network, sending nothing
 athena recon network scan     the devices on your own network, in a range you added
 athena recon map              your network, Bluetooth and the internet, drawn as a tree
 athena recon --details       every explanation and command
@@ -61,5 +63,6 @@ cli_found.register(usb_app)
 cli_connections.register(app)
 cli_radio.register(app)
 cli_public.register(app)
+cli_here.register(app)
 cli_network.register(app)
 cli_map.register(app)

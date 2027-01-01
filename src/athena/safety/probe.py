@@ -165,6 +165,10 @@ RECON: dict[tuple[str, ...], int] = {
     # be a network it's directly connected to (`athena recon network scope add`).
     ("ip", "-j", "addr", "show"): RECON_TIMEOUT,
     ("ip", "-j", "route", "show"): RECON_TIMEOUT,
+    # Every routing table, not only main, so a VPN's own table and routes that skip it show up
+    # (`athena recon here`). Read from the kernel's tables only: nothing is sent.
+    ("ip", "-j", "route", "show", "table", "all"): RECON_TIMEOUT,
+    ("ip", "-j", "-6", "route", "show", "table", "all"): RECON_TIMEOUT,
 }
 ALLOWED = ALLOWED | frozenset(RECON)
 # How long a command may take when its caller doesn't say. Anything not listed gets DEFAULT_TIMEOUT.
