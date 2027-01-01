@@ -29,7 +29,7 @@ from textual.worker import get_current_worker
 from athena.contract import Check, Finding
 from athena.core.sanitize import sanitize
 from athena.domains.recon import netmap, render, report, section
-from athena.domains.recon.sections import DEFAULT, SECTIONS
+from athena.domains.recon.sections import DEFAULT, NOT_ON_PAGE, SECTIONS
 from athena.tools.recon import bluetooth_page, guide, map_page, public_page
 from athena.tui.pane import ToolPane
 from athena.tui.report_view import COPY_HINT, ReportView, Selectable, copy_text
@@ -142,7 +142,8 @@ class ReconPane(ToolPane):
     def compose(self) -> ComposeResult:
         with Grid(id="recon-cards"):
             for name, module in SECTIONS.items():
-                yield ReconCard(name, module.TITLE)
+                if name not in NOT_ON_PAGE:
+                    yield ReconCard(name, module.TITLE)
         with VerticalScroll(id="recon-findings", classes="panel") as box:
             box.border_title = "Findings"
             yield ReportView(id="recon-report", summary_id="recon-list")

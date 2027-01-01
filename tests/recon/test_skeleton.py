@@ -14,7 +14,7 @@ from athena.safety import probe
 
 runner = CliRunner()
 # Every section of athena recon is built, and tested in its own file.
-BUILT = {"hardware", "connections", "radio", "public"}
+BUILT = {"hardware", "connections", "radio", "public", "here"}
 
 
 def test_no_built_section_still_says_it_is_not_built():

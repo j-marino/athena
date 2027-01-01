@@ -648,6 +648,17 @@
   "--stable",
   "--watch"
  ],
+ "recon here": [
+  "--brief",
+  "--detail",
+  "--finding",
+  "--format",
+  "--from-snapshot",
+  "--json",
+  "--max-bytes",
+  "--save-snapshot",
+  "--stable"
+ ],
  "recon map": [
   "--ascii",
   "--detail",
