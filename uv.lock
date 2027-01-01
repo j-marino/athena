@@ -6,12 +6,10 @@ requires-python = ">=3.13"
 members = [
     "athena",
     "athena-ctf",
-    "athena-games",
     "athena-linux",
     "athena-osint",
     "athena-recon",
     "athena-screen",
-    "athena-systems",
 ]
 
 [[package]]
@@ -49,18 +47,13 @@ dependencies = [
 [package.optional-dependencies]
 all = [
     { name = "athena-ctf" },
-    { name = "athena-games" },
     { name = "athena-linux" },
     { name = "athena-osint" },
     { name = "athena-recon" },
     { name = "athena-screen" },
-    { name = "athena-systems" },
 ]
 ctf = [
     { name = "athena-ctf" },
-]
-games = [
-    { name = "athena-games" },
 ]
 linux = [
     { name = "athena-linux" },
@@ -76,26 +69,19 @@ screen = [
 ]
 snip = [
     { name = "athena-ctf" },
-    { name = "athena-games" },
     { name = "athena-linux" },
     { name = "athena-osint" },
     { name = "athena-recon" },
     { name = "athena-screen", extra = ["snip"] },
-    { name = "athena-systems" },
-]
-systems = [
-    { name = "athena-systems" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "athena-ctf" },
-    { name = "athena-games" },
     { name = "athena-linux" },
     { name = "athena-osint" },
     { name = "athena-recon" },
     { name = "athena-screen" },
-    { name = "athena-systems" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-xdist" },
@@ -108,9 +94,6 @@ requires-dist = [
     { name = "athena-ctf", marker = "extra == 'all'", editable = "packages/ctf" },
     { name = "athena-ctf", marker = "extra == 'ctf'", editable = "packages/ctf" },
     { name = "athena-ctf", marker = "extra == 'snip'", editable = "packages/ctf" },
-    { name = "athena-games", marker = "extra == 'all'", editable = "packages/games" },
-    { name = "athena-games", marker = "extra == 'games'", editable = "packages/games" },
-    { name = "athena-games", marker = "extra == 'snip'", editable = "packages/games" },
     { name = "athena-linux", marker = "extra == 'all'", editable = "packages/linux" },
     { name = "athena-linux", marker = "extra == 'linux'", editable = "packages/linux" },
     { name = "athena-linux", marker = "extra == 'snip'", editable = "packages/linux" },
@@ -123,24 +106,19 @@ requires-dist = [
     { name = "athena-screen", marker = "extra == 'all'", editable = "packages/screen" },
     { name = "athena-screen", marker = "extra == 'screen'", editable = "packages/screen" },
     { name = "athena-screen", extras = ["snip"], marker = "extra == 'snip'", editable = "packages/screen" },
-    { name = "athena-systems", marker = "extra == 'all'", editable = "packages/systems" },
-    { name = "athena-systems", marker = "extra == 'snip'", editable = "packages/systems" },
-    { name = "athena-systems", marker = "extra == 'systems'", editable = "packages/systems" },
     { name = "rich", specifier = ">=13" },
     { name = "textual", specifier = ">=1.0" },
     { name = "typer", specifier = ">=0.28,<0.29" },
 ]
-provides-extras = ["ctf", "osint", "screen", "linux", "games", "systems", "recon", "all", "snip"]
+provides-extras = ["ctf", "osint", "screen", "linux", "recon", "all", "snip"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "athena-ctf", editable = "packages/ctf" },
-    { name = "athena-games", editable = "packages/games" },
     { name = "athena-linux", editable = "packages/linux" },
     { name = "athena-osint", editable = "packages/osint" },
     { name = "athena-recon", editable = "packages/recon" },
     { name = "athena-screen", editable = "packages/screen" },
-    { name = "athena-systems", editable = "packages/systems" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-asyncio", specifier = ">=0.25" },
     { name = "pytest-xdist", specifier = ">=3.6" },
@@ -166,17 +144,6 @@ requires-dist = [
     { name = "pillow", specifier = ">=11" },
     { name = "pyyaml", specifier = ">=6" },
 ]
-
-[[package]]
-name = "athena-games"
-version = "0.1.0"
-source = { editable = "packages/games" }
-dependencies = [
-    { name = "athena" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "athena", editable = "." }]
 
 [[package]]
 name = "athena-linux"
@@ -250,17 +217,6 @@ requires-dist = [
     { name = "zxing-cpp", specifier = ">=3.0" },
 ]
 provides-extras = ["snip"]
-
-[[package]]
-name = "athena-systems"
-version = "0.1.0"
-source = { editable = "packages/systems" }
-dependencies = [
-    { name = "athena" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "athena", editable = "." }]
 
 [[package]]
 name = "certifi"

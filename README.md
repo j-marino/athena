@@ -19,10 +19,7 @@
 
 Both are off until you turn them on.
 
-**Some development 'games'**
-- **Hands-on games.** Fix real problems with real programs in a sandbox: git, Linux, regex, bash, SSH, networking, SQL, security and systemd. The overview suggests levels for what it finds on your machine.
-- **Containers, a first taste.** Docker levels use real containers through rootless podman, and Kubernetes levels use a real API server with the real `kubectl`. There's only one level for each so far.
-- **Systems programming.** `athena systems` teaches Rust by writing real code in your own editor. It follows the chapters of the free Rust book, and shows pictures of what memory is doing.
+**Helpers**
 - **Explain any command.** `athena cmd explain 'tar -xzf x.tgz'` says what each flag does, and `athena cmd check` warns about risky commands. Neither runs them.
 - **Ask in plain English.** `athena ask "is this wifi safe"` matches your question to a written answer, using live checks where it can.
 
@@ -59,16 +56,13 @@ uv tool install '.[all]'
 | Part | What's in it |
 |---|---|
 | `linux` | Overview, packages, boot, tips |
-| `games` | Learn git, Linux and more by fixing real problems |
-| `systems` | Learn systems programming by writing real Rust, with pictures of memory |
 | `ctf` | CTF, Steg, Decode, Web and Wordlists |
 | `osint` | OSINT, and Links & IPs |
 | `screen` | Screen capture, QR codes and reading text. `.[all,snip]` adds screen snipping |
 | `recon` | What's plugged in, what your machine talks to, and what's around you. Early: see [Recon](#recon) |
 
 ```sh
-uv tool install '.[games]'          # just games
-uv tool install '.[linux,games]'    # Linux and games
+uv tool install '.[linux,recon]'    # Linux and recon
 athena parts                        # what you have, and what else there is
 athena install ctf                  # add a part, keeping what you have
 athena remove ctf                   # remove a part. Your own files stay
@@ -118,87 +112,15 @@ The sidebar names each page by what it does, and the commands keep their short n
 | **Links, IPs & CVEs** | Finds links, IPs, domains and CVE numbers in text, and cleans them up | `athena indicators scan TEXT` |
 | **Username search** | Checks where a username exists, and keeps people profiles | `athena osint username NAME` |
 | **Screen text & QR** | Captures the screen or a region, and reads QR codes and text | `athena screen snip` |
-| **Practice games** | Teaches git, Linux, SQL, networking and more by fixing real problems with the real programs, in a sandbox | `athena games play git` |
-| **Rust practice** | Teaches Rust in the order of the book, by writing real code, with pictures of memory | `athena systems play rust` |
 | **Ask a question** | Plain-English questions, matched to written answers, without AI | `athena ask "is this wifi safe"` |
 | **Package health** | Security updates, leftovers and broken packages. It changes nothing | `athena packages` |
 | **Shell tips** | Where your own commands could be shorter. Off until you turn it on | `athena tips` |
 | **Machine overview** | Your machine on one screen: who can get in, and what to improve. It only reads | `athena overview` |
 | **Boot time** | Shows how your Linux machine is doing, and explains why. It only reads | `athena system boot` |
 
-## Systems
+## Practice games
 
-Learn systems programming by writing real code. It starts with Rust, and follows the chapters of the free book [The Rust Programming Language](https://doc.rust-lang.org/book/), so you can practise each chapter as you reach it. The problems are Athena's own, taken from real programs: a TCP server, a PNG reader, a thread pool, an arena allocator. Each says plainly what's simplified compared with the real thing.
-
-```sh
-athena systems                     # the languages, and what's next
-athena systems list rust           # the levels, in the order of the book
-athena systems play rust           # the next level: keys for check, picture, hint, shell
-athena systems picture ID          # step through what memory is doing, with the arrow keys
-athena systems check ID            # build your code and run the tests, in a sandbox
-athena systems error E0382         # what a compiler error means, in plain English
-athena systems needs               # whether Rust is installed, and how to get it
-```
-
-**You write real Rust.** Each level is a normal Cargo package in `~/.local/share/athena/systems/work/`. Open it in any editor. Athena builds it with the real compiler and runs tests against what it does, so any correct solution passes. Some of those tests are hidden until you check. When the compiler complains, you see its own words in full, with a note in plain English and a list of what it marked in your code.
-
-**Pictures.** Levels step through stack and heap boxes with arrows, how long each borrow lasts, and threads waiting on locks. They're plain text, fit in 80 columns, and need no colour. Two of them come from running a real program, so you see your machine's real addresses and counts.
-
-**Safety.** Checks and pictures run in the sandbox, with no network, none of your files, and the usual limits. Your folder is read-only during a check, so nothing a build does can change your code. Your Rust toolchain is shown read-only inside the sandbox, and `CARGO_HOME` and `target/` stay in Athena's cache, so your real `~/.cargo` isn't touched. Levels use only Rust's standard library, because there's no network to fetch crates with. Athena never installs Rust: `athena systems needs` shows the commands for you to copy.
-
-If you run `cargo` yourself in your own terminal, that doesn't use the sandbox. An editor's Rust plugin may also build the folder. Athena's levels have no `build.rs`, so building them runs nothing, but `cargo test` runs the level's code as you. `athena systems shell ID` gives you a terminal in the sandbox instead.
-
-Your code is only deleted if you run `athena systems reset ID`, which asks first. Solving a level leaves it alone. Your progress is only which levels you solved and when, in `~/.local/share/athena/systems/progress.json`. Build folders are in `~/.cache/athena/systems/`, and `athena systems clean` removes them.
-
-## Games
-
-Levels teach by doing. Each gives you a real problem and the real program, on a throwaway copy, and tells you when it's fixed. Any correct solution passes, because Athena checks how things ended up, not what you typed.
-
-```sh
-athena games                 # the subjects, and what's next
-athena games list git        # the levels in a subject
-athena games play git        # the next git level
-athena games needs           # which programs are missing, and how to get them
-athena games get docker      # download what a subject needs, after asking
-```
-
-There's also a Games page in the TUI. Pressing Enter on a level hands your whole terminal to it, and the TUI comes back when you leave.
-
-There are 139 levels: git (40), Linux (18), regex and text tools (11), bash scripting (12), SSH (11), networking and HTTP (11), SQL (16), security basics (8), systemd unit files (10), and one each so far for Docker and Kubernetes. The systemd levels teach writing unit files, and no service really runs in them, because that can't be done safely in a sandbox. SQL levels work with the `sqlite3` program, or with `python3 -m sqlite3` from Python 3.12 or newer.
-
-Inside a level, these help:
-
-| Type | To |
-|---|---|
-| `game brief` | Read the longer description |
-| `game hint` | Get a hint. Ask again for more |
-| `game check` | See what's still wrong |
-| `game answer VALUE` | Say what you found, in levels that ask |
-| `game explain` | Read what the level was about |
-| `game solution` | See a solution |
-| `game reset` | Start the level again |
-| `game next` | Move on |
-| `exit` | Leave. Your work stays until you solve the level or reset it |
-
-Nothing is locked, and there are no points. If a level says something you already know, `athena games detail goal` keeps levels to just the goal and the result.
-
-**Your own levels.** A level is a text file. `athena games new mine/first` writes a working example in `~/.config/athena/games/mine/`, and `athena games verify PATH` proves a level works. A new folder there is a new subject, and a level with the same id as one of Athena's replaces it. Updates never touch these files. The first time you play levels you added, Athena says they aren't its own. Their text is treated as untrusted, and what they print goes through a filter, so they can't write to your clipboard or make your terminal type a reply. Share levels with care: the sandbox is the protection, and a bug in it or the kernel would be the remaining risk.
-
-**Safety and privacy.** Levels run in a sandbox with no network, and none of your files, git config or credentials. They need bubblewrap, and without it they can be read but not played. Games make no network requests, except a download you agreed to with `athena games get`. Hints and solutions are only shown, and nothing types or runs them for you.
-
-Levels also have limits, so a mistake stays inside the level. They can start up to 256 processes and use up to 2 GB of memory, and a level's folder can grow to 1 GB before Athena stops it. Where your system allows it, systemd enforces the process and memory limits, so a program that uses too much memory is stopped without ending your shell. Elsewhere Athena sets them with `ulimit`, which is a little less exact. If you run something that uses up every process, your shell can't start anything else, but `exit` still works at once.
-
-Levels about networks and servers use a private network that exists only inside the level, built with the same tools a real one uses. It can't reach your real network. Their "other computers" have their own addresses but share the level's files. They need user namespaces, which some systems restrict, and `athena games needs` tells you if yours does.
-
-**Docker levels** use real containers, with rootless podman. They need `podman` and one small image, which `athena games get docker` downloads after showing its size (about 4 MB) and asking. It's pinned to a fixed digest. The `docker` command in these levels is really podman, which takes the same commands. Each level has a private store of its own in `~/.cache/athena/games/run/`, so it can't see your own images or containers. Athena never uses a Docker daemon or `~/.docker`.
-
-This is the one exception to the sandbox: podman's service runs outside bubblewrap, because rootless podman can't run inside it, and your shell in the level talks to it over a private socket. Only Athena's own levels can do this, and levels you add can't. The `docker` command in a level refuses mounting folders from outside the level, publishing a port to your whole network, and reaching the internet. That guards against mistakes, not against someone trying to get round it on purpose, because anyone with that socket could ask podman to mount any folder you can read. A published port really opens on your machine, on 127.0.0.1 only, while you're in the level. These levels need your user's systemd, so that everything can be stopped at the end.
-
-**Kubernetes levels** use the real API server, etcd, controller manager and scheduler, with KWOK standing in for the machines, and the real `kubectl`. **No container truly runs.** Pods show Running, but nothing runs inside them, no traffic flows through Services, and `kubectl logs` shows text the level wrote. `athena games get kubernetes` downloads six programs, about 403 MB, after showing the size and asking. Each is checked against a fixed SHA-256, kept in `~/.cache/athena/games/downloads/`, and only ever run in the sandbox with no network. `athena games get kubernetes --remove` deletes them. A level uses about 450 MB of memory while you're in it, and takes about 10 seconds to start. Its `KUBECONFIG` is private, so your own clusters and `~/.kube` can't be reached.
-
-What you type in a level is kept in memory to explain what you did, and is never saved. Your progress is only which levels you solved, when, and how many hints you used, in `~/.local/share/athena/games/progress.json`. Your work on a level is in `~/.cache/athena/games/run/`. It's removed when you solve the level (`play --keep` keeps it), and if you haven't played it for 30 days. `athena games reset ID` clears one, `athena games clean` clears them all, and `athena games forget` clears your progress, after asking.
-
-Add `--json` to `list`, `show`, `check`, `hint`, `solution`, `needs` and others for output a script or an AI can read. A missing program or sandbox gives exit code 5. Solutions only appear from `solution --json`.
+Interactive sandbox practice (`games` and Rust `systems`) lives on the `games` branch so `main` stays focused on Linux administration, recon, CTF/OSINT tools, and agent memory.
 
 ## Understanding commands
 

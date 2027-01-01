@@ -195,18 +195,6 @@ def test_labs_do_not_weaken_the_recipe_sandbox(tmp_path):
     assert "--unshare-all" in lab and str(tmp_path.home()) not in lab
 
 
-def test_games_only_uses_a_few_core_modules_so_it_can_be_split_out():
-    """Games has to be able to ship without the CTF tools. See docs/plan.md, section 7.7."""
-    allowed = ("contract", "core.sandbox", "core.sanitize", "core.flag_notes")
-    allowed += ("core.settings", "core.tool")
-    for path in source_files("tools", "games"):
-        for module in imported_modules(path):
-            if module.startswith("athena.") and not module.startswith("athena.tools.games"):
-                name = module.removeprefix("athena.")
-                fits = name == "core" or any(name == a or name.startswith(f"{a}.") for a in allowed)
-                assert fits, f"{path}: {module}"
-
-
 WITHOUT_OTHER_PARTS = """
 import sys
 

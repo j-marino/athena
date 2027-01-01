@@ -2,13 +2,82 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 import athena
 from athena.contract import Finding, Report
 from athena.core import parts, practice
-from athena.tools.games import levels, progress
 
-DATA = parts.installed().get("games").root / "practice.json"
-LINKS = json.loads(DATA.read_text())["links"]
+LINKS = [
+    {
+        "rules": ["ssh.password_login"],
+        "levels": ["ssh/first-key", "ssh/config-entry"],
+        "why": "Practise switching from passwords to keys.",
+    },
+    {
+        "rules": ["accounts.docker_group", "accounts.libvirt_group"],
+        "levels": ["security/groups"],
+        "why": "Understand groups that grant root-equivalent access.",
+    },
+    {
+        "rules": ["health.disk_full"],
+        "levels": ["linux/disk-check"],
+        "why": "Practise diagnosing disk usage.",
+    },
+    {
+        "rules": ["ports.listening"],
+        "levels": ["networking/ports"],
+        "why": "Practise checking open ports.",
+    },
+    {
+        "rules": ["sec.firewall"],
+        "levels": ["security/firewall"],
+        "why": "Practise checking firewall rules.",
+    },
+    {
+        "rules": ["health.failed_user"],
+        "levels": ["systemd/failed-unit"],
+        "why": "Practise reading failed units.",
+    },
+]
+TITLES = {
+    "ssh/first-key": "Set up your first SSH key",
+    "ssh/config-entry": "Add an SSH config entry",
+    "security/groups": "Review privileged groups",
+    "linux/disk-check": "Find what fills a disk",
+    "networking/ports": "Check open ports",
+    "security/firewall": "Inspect firewall rules",
+    "systemd/failed-unit": "Inspect failed units",
+}
+
+
+class FakeProvider:
+    def __init__(self, solved=(), missing=()):
+        self._solved = set(solved)
+        self._missing = set(missing)
+
+    def links(self):
+        return LINKS
+
+    def level_title(self, level):
+        return "" if level in self._missing else TITLES.get(level, "")
+
+    def is_solved(self, level):
+        return level in self._solved
+
+
+@pytest.fixture(autouse=True)
+def fake_provider(monkeypatch, tmp_path):
+    practice_file = tmp_path / "practice.json"
+    practice_file.write_text(json.dumps({"links": LINKS}), encoding="utf-8")
+    monkeypatch.setattr(
+        parts, "provider", lambda kind: FakeProvider() if kind == "practice" else None
+    )
+    monkeypatch.setattr(
+        parts,
+        "data_files",
+        lambda name: [practice_file] if name == "practice.json" else [],
+    )
 
 
 def finding(rule, severity="medium", title="Found it"):
@@ -19,14 +88,7 @@ def report(*found):
     return Report("overview", "all", "ok", {}, findings=tuple(found))
 
 
-def test_every_linked_level_exists():
-    for link in LINKS:
-        assert link["why"]
-        for level in link["levels"]:
-            assert levels.get(level), level
-
-
-def test_every_linked_rule_can_really_be_produced():
+def test_every_fake_linked_rule_can_really_be_produced():
     """A rule renamed in the overview must not quietly stop suggesting anything."""
     text = ""
     for root in athena.__path__:
@@ -58,8 +120,8 @@ def test_information_only_findings_suggest_nothing():
     assert practice.suggestions(report(finding("ssh.reachable", "info"))) == ()
 
 
-def test_what_you_have_solved_is_skipped():
-    progress.mark_solved("ssh/first-key", 1, 0)
+def test_what_you_have_solved_is_skipped(monkeypatch):
+    monkeypatch.setattr(parts, "provider", lambda _kind: FakeProvider(solved=("ssh/first-key",)))
     [item] = practice.suggestions(report(finding("ssh.password_login")))
     assert item["level"] == "ssh/config-entry"
 
@@ -83,11 +145,7 @@ def test_without_the_games_part_nothing_is_mentioned(monkeypatch):
 
 
 def test_a_renamed_level_is_skipped_not_shown_broken(monkeypatch):
-    class Provider:
-        level_title = staticmethod(lambda _level: "")
-        is_solved = staticmethod(lambda _level: False)
-
-    monkeypatch.setattr(parts, "provider", lambda _kind: Provider)
+    monkeypatch.setattr(parts, "provider", lambda _kind: FakeProvider(missing=TITLES))
     assert practice.suggestions(report(finding("ssh.password_login"))) == ()
 
 

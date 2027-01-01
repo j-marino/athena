@@ -1,14 +1,5 @@
 {
  "_about": "Athena's own parts, so a command can say what to install when one is missing.",
- "sidebar_groups": {
-  "dev-games": {
-   "title": "Dev games",
-   "parts": [
-    "games",
-    "systems"
-   ]
-  }
- },
  "parts": {
   "ctf": {
    "title": "CTF",
@@ -95,35 +86,6 @@
     "dnf",
     "update",
     "updates"
-   ]
-  },
-  "games": {
-   "title": "Games",
-   "summary": "Learn git and more by fixing real problems with real commands, in a sandbox.",
-   "tools": [
-    "games"
-   ],
-   "topics": [
-    "game",
-    "games",
-    "practice git",
-    "learn git"
-   ]
-  },
-  "systems": {
-   "title": "Systems",
-   "summary": "Learn systems programming by writing real Rust, with pictures of memory.",
-   "tools": [
-    "systems"
-   ],
-   "topics": [
-    "rust",
-    "cargo",
-    "rustc",
-    "borrow checker",
-    "ownership",
-    "lifetime",
-    "systems programming"
    ]
   },
   "recon": {
