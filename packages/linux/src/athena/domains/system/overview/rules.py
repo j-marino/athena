@@ -11,7 +11,10 @@ from datetime import datetime
 from athena import contract
 from athena.contract import Action, Check, Evidence, Finding, Report
 from athena.core import parsing
+from athena.core.cpu import isa_level
+from athena.domains.system import backends
 from athena.domains.system import packages as package_checks
+from athena.domains.system.backends import apt
 from athena.domains.system.overview import activity as attempts
 
 DOMAIN = "system"
@@ -64,12 +67,13 @@ def _finding(rule, subject, severity, confidence, basis, title, detail, *actions
 
 
 def _stdout(snapshot: dict, name: str) -> str:
-    source = snapshot["sources"][name]
+    source = snapshot["sources"].get(name) or {"failure": "not_asked"}
     return source["stdout"] if not source.get("failure") else ""
 
 
 def _failure(snapshot: dict, name: str) -> str:
-    return snapshot["sources"][name].get("failure", "")
+    source = snapshot["sources"].get(name)
+    return source.get("failure", "") if source else "not_asked"
 
 
 _json = parsing.json_or
@@ -105,17 +109,73 @@ def _listening(snapshot: dict) -> list[tuple[str, str, str]]:
     return parsing.ss_listening(_stdout(snapshot, "listening"), _LOOPBACK)
 
 
-def _firewall(snapshot: dict) -> tuple[str, list[str]]:
-    """on, off or unknown, and which services it lets in."""
+_NFT_STOPS = re.compile(r"\b(?:drop|reject)\b")
+_NFT_JUMP = re.compile(r"\b(?:jump|goto) (\S+)")
+_NFT_COMMENT = re.compile(r'comment "[^"]*"')
+_UFW_SSH = re.compile(r"^(?:22(?:/tcp)?|OpenSSH|SSH)(?: \(v6\))?\s+(?:ALLOW|LIMIT)", re.M)
+
+
+def _nft_filters_input(ruleset: str) -> bool:
+    """Whether anything coming in can be stopped. NAT and forwarding rules alone don't count."""
+    chains: dict[tuple[str, str], list[str]] = {}
+    table = chain = ""
+    for line in ruleset.splitlines():
+        line = _NFT_COMMENT.sub("", line).strip()
+        if line.startswith("table "):
+            table, chain = line, ""
+        elif line.startswith("chain "):
+            chain = line.split()[1]
+            chains[table, chain] = []
+        elif line == "}":
+            chain = ""
+        elif chain:
+            chains[table, chain].append(line)
+    waiting = [key for key, rows in chains.items() if any("hook input" in row for row in rows)]
+    seen = set()
+    while waiting:
+        key = waiting.pop()
+        if key in seen:
+            continue
+        seen.add(key)
+        for row in chains.get(key, []):
+            if _NFT_STOPS.search(row):
+                return True
+            waiting += [(key[0], name) for name in _NFT_JUMP.findall(row)]
+    return False
+
+
+def _firewall_source(snapshot: dict) -> tuple[str, list[str], str]:
+    """on, off or unknown, which services it lets in, and where that was read."""
+    live = "Read from the firewall's own tool."
     state = _stdout(snapshot, "firewall_state").strip()
     if state == "running":
-        return "on", _stdout(snapshot, "firewall_services").split()
-    ufw = _stdout(snapshot, "ufw")
+        return "on", _stdout(snapshot, "firewall_services").split(), live
+    root, age = _root(snapshot)
+    collected = f"Read by athena collect, {age}."
+    root = root or {}
+    ufw, ufw_basis = _stdout(snapshot, "ufw"), live
+    if not ufw and isinstance(root.get("ufw"), str):
+        ufw, ufw_basis = root["ufw"], collected
     if "Status: active" in ufw:
-        return "on", []
-    if "Status: inactive" in ufw or state == "not running":
-        return "off", []
-    return "unknown", []
+        return "on", ["ssh"] if _UFW_SSH.search(ufw) else [], ufw_basis
+    nft, nft_basis = None, live
+    if "nft_ruleset" in snapshot["sources"] and not _failure(snapshot, "nft_ruleset"):
+        nft = _stdout(snapshot, "nft_ruleset")
+    elif isinstance(root.get("nft"), str):
+        nft, nft_basis = root["nft"], collected
+    if nft is not None and _nft_filters_input(nft):
+        return "on", [], nft_basis
+    if "Status: inactive" in ufw:
+        return "off", [], ufw_basis
+    if state == "not running":
+        return "off", [], live
+    if nft is not None:
+        return "off", [], nft_basis
+    return "unknown", [], ""
+
+
+def _firewall(snapshot: dict) -> tuple[str, list[str]]:
+    return _firewall_source(snapshot)[:2]
 
 
 def _active_wifi(snapshot: dict) -> dict | None:
@@ -162,14 +222,25 @@ def _on_public_network(snapshot: dict) -> bool:
 
 def ssh(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     findings, checks = [], []
-    active = _stdout(snapshot, "ssh_active").strip()
+    sshd, debian, socket = (
+        _stdout(snapshot, name).strip() == "active"
+        for name in ("ssh_active", "ssh_deb_active", "ssh_socket_active")
+    )
+    # On Debian, sshd is only another name for ssh.service.
+    alias = _stdout(snapshot, "ssh_enabled").strip() == "alias"
+    service = "ssh" if debian or alias else "sshd"
+    # The socket starts the server again on the next connection, so it has to be stopped too.
+    if socket:
+        units = ("ssh.socket", service) if sshd or debian else ("ssh.socket",)
+    else:
+        units = (service,)
     root, age = _root(snapshot)
     firewall, services = _firewall(snapshot)
     settings = _sshd_settings(root["sshd"]) if root and root.get("sshd") else {}
     if _failure(snapshot, "ssh_active") == "missing_program":
         return [], [Check("ssh.server", "unsupported", "missing_program")]
     checks.append(Check("ssh.server", "ran"))
-    running = active == "active"
+    running = sshd or debian or socket
     if not running:
         findings.append(
             _finding(
@@ -190,16 +261,19 @@ def ssh(snapshot: dict) -> tuple[list[Finding], list[Check]]:
         stop = Action(
             "stop",
             "If you don't use it, turn it off",
-            ("sudo", "systemctl", "disable", "--now", "sshd"),
+            ("sudo", "systemctl", "disable", "--now", *units),
             "system_change",
             needs_root=True,
-            undo=("sudo", "systemctl", "enable", "--now", "sshd"),
+            undo=("sudo", "systemctl", "enable", "--now", *units),
         )
         detail = (
             "The firewall lets SSH through, so other machines on this network can try to log in. "
             if reachable
             else "It's running, though the firewall doesn't list it as allowed. "
         )
+        # Only firewalld's list of services is read well enough to say SSH isn't on it.
+        if not reachable and _stdout(snapshot, "firewall_state").strip() != "running":
+            detail = "It's running. Athena couldn't verify whether the firewall allows SSH. "
         if risky:
             detail = (
                 "It accepts passwords, the firewall lets it through, and you're on public Wi-Fi, "
@@ -484,15 +558,45 @@ def accounts(snapshot: dict) -> tuple[list[Finding], list[Check]]:
 
 def network(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     findings, checks = [], []
-    if _failure(snapshot, "connections") == "missing_program":
-        return [], [Check("network.wifi", "unsupported", "missing_program")]
-    checks.append(Check("network.wifi", "ran"))
-    wifi = _active_wifi(snapshot)
-    trusted = snapshot.get("trusted_networks", [])
+    failure = _failure(snapshot, "connections")
     routes = _json(_stdout(snapshot, "routes"), [])
     routes = routes if isinstance(routes, list) else []
     gateway = ", ".join(sorted({str(r.get("gateway", "")) for r in routes if isinstance(r, dict)}))
-    if not wifi:
+    wireless = snapshot["files"].get("wireless_ifaces")
+    wifi = None if failure else _active_wifi(snapshot)
+    if failure:
+        # Without NetworkManager, only the kernel's list of interfaces can rule Wi-Fi out.
+        if wireless == "":
+            checks.append(Check("network.wifi", "ran"))
+        else:
+            status = "unsupported" if failure == "missing_program" else "failed"
+            checks.append(Check("network.wifi", status, failure))
+        if _failure(snapshot, "routes"):
+            checks.append(Check("network.route", "failed", _failure(snapshot, "routes")))
+        else:
+            checks.append(Check("network.route", "ran"))
+            hardware = {
+                None: "",
+                "": " This machine has no Wi-Fi hardware.",
+            }.get(wireless, " It has Wi-Fi, which Athena couldn't check without NetworkManager.")
+            findings.append(
+                _finding(
+                    "net.current",
+                    "network",
+                    "info",
+                    "certain",
+                    "Read from ip route.",
+                    "There is a default route" if routes else "There is no default route",
+                    f"Default route: {gateway or 'none'}.{hardware}",
+                    external=True,
+                )
+            )
+    else:
+        checks.append(Check("network.wifi", "ran"))
+    trusted = snapshot.get("trusted_networks", [])
+    if failure:
+        pass
+    elif not wifi:
         findings.append(
             _finding(
                 "net.current",
@@ -622,12 +726,18 @@ def ports(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 "No program is waiting for connections from the network.",
             )
         ], checks
-    severity = "medium" if firewall == "off" and tcp else "info"
+    private = _tailnet_only(snapshot, found)
+    open_tcp = [port for port in tcp if ("tcp", port) not in private]
+    severity = "medium" if firewall == "off" and open_tcp else "info"
     guard = {
         "on": "Your firewall decides which of these can really be reached.",
         "off": "Your firewall is off, so all of these can be reached from your network.",
         "unknown": "Athena couldn't tell whether a firewall is on.",
     }[firewall]
+    if private:
+        ordered = sorted(private, key=lambda pair: (pair[0], _port_order(pair[1])))
+        listed = ", ".join(f"{proto.upper()} {port}" for proto, port in ordered)
+        guard += f" Only on your Tailscale address, so just your tailnet: {listed}."
     return [
         _finding(
             "ports.listening",
@@ -641,6 +751,26 @@ def ports(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             lessons=("ports-and-firewalls",),
         )
     ], checks
+
+
+def _tailnet_only(snapshot: dict, found: list[tuple[str, str, str]]) -> set[tuple[str, str]]:
+    """Ports whose every listener is bound to an address the tailscale0 interface really has.
+
+    An address isn't trusted for looking like Tailscale's: other networks use that range too.
+    """
+    links = _json(_stdout(snapshot, "ip_addrs"), [])
+    own = {
+        str(address.get("local"))
+        for link in (links if isinstance(links, list) else [])
+        if isinstance(link, dict) and link.get("ifname") == "tailscale0"
+        for address in link.get("addr_info") or []
+        if isinstance(address, dict) and address.get("local")
+    }
+    addresses: dict[tuple[str, str], set[str]] = {}
+    for proto, address, port in found:
+        bare = address.split("%")[0].strip("[]")
+        addresses.setdefault((proto, port), set()).add(bare)
+    return {key for key, bound in addresses.items() if bound <= own}
 
 
 def _port_owners(snapshot: dict, found: list[tuple[str, str, str]]) -> str:
@@ -702,6 +832,21 @@ def _bluez(text: str) -> tuple[list[dict], list[dict]] | None:
 def bluetooth(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     data = _json(_stdout(snapshot, "rfkill"), {})
     radios = data.get("rfkilldevices", []) if isinstance(data, dict) else []
+    source = "rfkill"
+    if _failure(snapshot, "rfkill") or not _stdout(snapshot, "rfkill").strip():
+        listed = _json(snapshot["files"].get("rfkill_sysfs", ""), None)
+        if isinstance(listed, list):
+            source = "The kernel's radio list"
+            blocked = {"1": "blocked", "0": "unblocked"}
+            radios = [
+                {**d, "soft": blocked.get(d.get("soft")), "hard": blocked.get(d.get("hard"))}
+                for d in listed
+                if isinstance(d, dict)
+            ]
+        elif _failure(snapshot, "rfkill"):
+            failure = _failure(snapshot, "rfkill")
+            status = "unsupported" if failure == "missing_program" else "failed"
+            return [], [Check("bluetooth.state", status, failure)]
     radio = next((d for d in radios if isinstance(d, dict) and d.get("type") == "bluetooth"), None)
     checks = [Check("bluetooth.state", "ran")]
     if not radio:
@@ -711,7 +856,7 @@ def bluetooth(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 "bluetooth",
                 "info",
                 "likely",
-                "rfkill lists no Bluetooth radio.",
+                f"{source} has no Bluetooth radio.",
                 "No Bluetooth radio found",
                 "Nothing here can connect over Bluetooth.",
             )
@@ -722,7 +867,7 @@ def bluetooth(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             "bluetooth",
             "info",
             "certain",
-            "Read from rfkill and the Bluetooth service.",
+            f"{source}, and the Bluetooth service.",
             "Bluetooth is off",
             "Nothing can connect to it.",
         ),
@@ -753,7 +898,7 @@ def bluetooth(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 "bluetooth",
                 "info",
                 "likely",
-                "rfkill says the radio isn't blocked, but the Bluetooth service didn't answer.",
+                f"{source} says the radio isn't blocked, but the Bluetooth service didn't answer.",
                 "Bluetooth isn't switched off",
                 "Athena couldn't ask what's connected, so check your system settings.",
             )
@@ -804,9 +949,15 @@ def bluetooth(snapshot: dict) -> tuple[list[Finding], list[Check]]:
 
 def security(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     findings, checks = [], []
-    firewall, services = _firewall(snapshot)
+    firewall, services, basis = _firewall_source(snapshot)
     if firewall == "unknown":
-        checks.append(Check("security.firewall", "unsupported", "missing_program"))
+        denied = any(
+            _failure(snapshot, name) == "permission_denied" for name in ("ufw", "nft_ruleset")
+        )
+        if denied:
+            checks.append(Check("security.firewall", "skipped", "needs_root"))
+        else:
+            checks.append(Check("security.firewall", "unsupported", "missing_program"))
     else:
         checks.append(Check("security.firewall", "ran"))
         findings.append(
@@ -815,7 +966,7 @@ def security(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 "firewall",
                 "info" if firewall == "on" else "medium",
                 "certain",
-                "Read from the firewall's own tool.",
+                basis,
                 f"The firewall is {firewall}",
                 f"It lets in: {' '.join(services)}."
                 if services
@@ -825,6 +976,11 @@ def security(snapshot: dict) -> tuple[list[Finding], list[Check]]:
         )
     selinux = _stdout(snapshot, "selinux").strip()
     apparmor = _stdout(snapshot, "apparmor").strip()
+    apparmor_basis = "Read from aa-enabled."
+    if not apparmor and _failure(snapshot, "apparmor") == "missing_program":
+        enabled = snapshot["files"].get("apparmor_sysfs", "").strip()
+        apparmor = {"Y": "Yes", "N": "No"}.get(enabled, "")
+        apparmor_basis = "Read from the kernel's AppArmor setting."
     if selinux:
         checks.append(Check("security.mac", "ran"))
         findings.append(
@@ -847,7 +1003,7 @@ def security(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 "apparmor",
                 "info" if apparmor == "Yes" else "low",
                 "certain",
-                "Read from aa-enabled.",
+                apparmor_basis,
                 f"AppArmor enabled: {apparmor}",
                 "It limits what a program can do even if it's taken over.",
             )
@@ -939,13 +1095,38 @@ def _any_device(devices: list, test) -> bool:
 # ---- Staying current
 
 
+_KERNEL_VERSION = re.compile(r"^\d+(?:\.\d+)*(?:[+~.](?:deb|bpo)\d*[^-]*|-\d+)*")
+
+
+def _is_apt(snapshot: dict) -> bool:
+    return backends.name_for(snapshot.get("host", {})) == "apt"
+
+
+def _flavour(release: str) -> str:
+    """What's left of a kernel's release after its version, like -amd64 or -rt-amd64."""
+    return _KERNEL_VERSION.sub("", release)
+
+
+def _kernels(snapshot: dict) -> list[str]:
+    """Installed kernel releases, newest first."""
+    if _is_apt(snapshot):
+        return [release for release, _ in apt.parse_kernels(_stdout(snapshot, "dpkg_kernels"))]
+    rows = _stdout(snapshot, "kernels").splitlines()
+    return [row.split()[0].removeprefix("kernel-") for row in rows if row.split()]
+
+
 def updates(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     findings, checks = [], []
     uptime = snapshot["files"].get("uptime", "").split()
     days = int(float(uptime[0]) // 86400) if uptime else 0
     running = _stdout(snapshot, "kernel").strip()
-    rows = _stdout(snapshot, "kernels").splitlines()
-    newest = rows[0].split()[0].removeprefix("kernel-") if rows and rows[0].split() else ""
+    installed = _kernels(snapshot)
+    newest = installed[0] if installed else ""
+    if _is_apt(snapshot):
+        # Only kernels of the same kind as the running one replace it. A running kernel that
+        # isn't among them, like one built by hand, can't be compared.
+        same = [name for name in installed if _flavour(name) == _flavour(running)]
+        newest = same[0] if running in same else ""
     if newest and running:
         checks.append(Check("updates.kernel", "ran"))
         if newest != running:
@@ -961,6 +1142,8 @@ def updates(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                     "apply until you restart.",
                 )
             )
+    elif installed:
+        checks.append(Check("updates.kernel", "failed", "unreadable"))
     else:
         checks.append(Check("updates.kernel", "unsupported", "missing_program"))
     if days >= 30:
@@ -979,6 +1162,7 @@ def updates(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     if isinstance(data, dict) and isinstance(data.get("sources"), dict):
         found, ran = package_checks.security(
             {
+                "host": snapshot.get("host", {}),
                 "sources": data["sources"],
                 "cache_updated": data.get("cache_updated", ""),
                 "collected_at": snapshot.get("collected_at", ""),
@@ -1036,8 +1220,35 @@ def _pressure(text: str, kind: str, window: str = "avg60") -> float:
     return float(match[1]) if match else 0.0
 
 
+def _cpu_level(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    cpuinfo = snapshot["files"].get("cpuinfo")
+    if cpuinfo is None or snapshot.get("host", {}).get("arch") not in ("x86_64", "amd64"):
+        return [], []
+    level = isa_level(cpuinfo)
+    if level is None:
+        return [], [Check("health.cpu_isa", "failed", "unreadable")]
+    detail = (
+        "This is the oldest 64-bit x86 level. Programs and Python wheels built for SSE4.2 or AVX "
+        "may crash with 'illegal instruction' (SIGILL). Look for builds that say x86-64-v1, or "
+        "build from source."
+        if level == 1
+        else f"Programs built for x86-64-v{level} or lower can run on it."
+    )
+    return [
+        _finding(
+            "sys.cpu.isa_level",
+            "cpu",
+            "low" if level == 1 else "info",
+            "certain",
+            "Read from the processor's flags in /proc/cpuinfo.",
+            f"This processor is x86-64-v{level}",
+            detail,
+        )
+    ], [Check("health.cpu_isa", "ran")]
+
+
 def health(snapshot: dict) -> tuple[list[Finding], list[Check]]:
-    findings, checks = [], []
+    findings, checks = _cpu_level(snapshot)
     files = snapshot["files"]
     meminfo = files.get("meminfo", "")
     total, available = _kib(meminfo, "MemTotal"), _kib(meminfo, "MemAvailable")
@@ -1305,7 +1516,7 @@ def improve(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             )
     else:
         checks.append(Check("improve.trim", "unsupported", "no_ssd_or_unknown"))
-    kernels = len(_stdout(snapshot, "kernels").splitlines())
+    kernels = len(_kernels(snapshot))
     if kernels > KEEP_KERNELS:
         findings.append(
             _finding(
@@ -1313,7 +1524,7 @@ def improve(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 "kernels",
                 "info",
                 "certain",
-                "Read from rpm.",
+                "Read from dpkg-query." if _is_apt(snapshot) else "Read from rpm.",
                 f"{kernels} kernels are installed",
                 "Each takes space. Your system normally removes old ones by itself, so more than "
                 "three can mean something is keeping them.",

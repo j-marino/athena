@@ -3,6 +3,10 @@
 import re
 import unicodedata
 
+from athena.contract.agent import agent_clean
+
+__all__ = ["agent_clean", "sanitize", "strip_ansi"]
+
 _KEPT_CONTROLS = {"\n", "\t"}
 # Bidirectional overrides can make displayed text read differently from its real content.
 _BIDI_CONTROLS = set("‪‫‬‭‮⁦⁧⁨⁩")

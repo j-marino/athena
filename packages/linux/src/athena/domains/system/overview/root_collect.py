@@ -60,6 +60,10 @@ def _keys_of(account: pwd.struct_passwd) -> list[dict] | None:
 def gather() -> dict:
     sshd = probe.run_as_root(("sshd", "-T"))
     ports = probe.run_as_root(("ss", "-H", "-tulnp"))
+    nft = probe.run_as_root(("nft", "list", "ruleset"))
+    ufw = probe.run_as_root(("ufw", "status", "verbose"))
+    # Only kept when they answered, so "no rules" and "couldn't ask" stay different.
+    firewalls = {name: result.stdout for name, result in (("nft", nft), ("ufw", ufw)) if result.ok}
     accounts = login_accounts()
     sudo_rules = {}
     for account in accounts:
@@ -74,6 +78,7 @@ def gather() -> dict:
         "sudo_rules": sudo_rules,
         "keys": {account.pw_name: _keys_of(account) for account in accounts},
         "empty_passwords": empty_password_accounts(),
+        **firewalls,
     }
 
 

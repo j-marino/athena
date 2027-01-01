@@ -1,14 +1,5 @@
 {
  "_about": "Athena's own parts, so a command can say what to install when one is missing.",
- "sidebar_groups": {
-  "dev-games": {
-   "title": "Dev games",
-   "parts": [
-    "games",
-    "systems"
-   ]
-  }
- },
  "parts": {
   "ctf": {
    "title": "CTF",
@@ -97,35 +88,6 @@
     "updates"
    ]
   },
-  "games": {
-   "title": "Games",
-   "summary": "Learn git and more by fixing real problems with real commands, in a sandbox.",
-   "tools": [
-    "games"
-   ],
-   "topics": [
-    "game",
-    "games",
-    "practice git",
-    "learn git"
-   ]
-  },
-  "systems": {
-   "title": "Systems",
-   "summary": "Learn systems programming by writing real Rust, with pictures of memory.",
-   "tools": [
-    "systems"
-   ],
-   "topics": [
-    "rust",
-    "cargo",
-    "rustc",
-    "borrow checker",
-    "ownership",
-    "lifetime",
-    "systems programming"
-   ]
-  },
   "recon": {
    "title": "Recon",
    "summary": "What's plugged in, what this machine talks to, and what's around you.",
@@ -142,6 +104,32 @@
     "public ip",
     "vpn leak",
     "recon"
+   ]
+  },
+  "library": {
+   "title": "Library",
+   "summary": "Dual personal and project agent memory, conflict-free and verified locally.",
+   "tools": [
+    "lib"
+   ],
+   "topics": [
+    "library",
+    "memory",
+    "notes",
+    "dead end"
+   ]
+  },
+  "fleet": {
+   "title": "Fleet",
+   "summary": "Your own machines on your tailnet: which are up, and how each is doing.",
+   "tools": [
+    "fleet"
+   ],
+   "topics": [
+    "fleet",
+    "tailscale",
+    "tailnet",
+    "my machines"
    ]
   }
  }

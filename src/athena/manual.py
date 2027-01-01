@@ -48,10 +48,13 @@ FILES = (
     ("~/.local/share/athena/ctf/", "saved progress and write-ups"),
     ("~/.local/share/athena/learn/", "shapes and counts, if you turned on tips"),
     ("~/.local/share/athena/collected/", "what athena collect saved"),
-    ("~/.local/share/athena/games/", "which game levels you've solved"),
-    ("~/.cache/athena/games/run/", "your work on game levels"),
-    ("~/.local/share/athena/systems/", "your code for systems levels, and which you solved"),
-    ("~/.cache/athena/systems", "build folders for systems levels. Safe to delete"),
+    (
+        "~/.local/share/athena/library/",
+        "notes your agents keep. A project's are in .athena/library",
+    ),
+    ("~/.config/athena/fleet.json", "the machines you enrolled, and where check-ins go"),
+    ("~/.local/state/athena/fleet/", "the newest check-in of each of your machines"),
+    ("~/.local/share/athena/fleet/", "files you took from Taildrop"),
     (
         "~/.cache/athena/flag-notes/",
         "meanings read from manual pages, never commands. Safe to delete",

@@ -93,7 +93,7 @@ def case(name: str) -> Path:
 
 
 def test_this_laptop_has_one_built_in_bluetooth_radio_and_nothing_odd(machine, sys_root):
-    findings, checks = hardware.judge(machine(sys_root, usb_ids.PATHS))
+    findings, checks = hardware.judge(machine(sys_root))
     assert rules(findings) == [
         "recon.usb.attached",
         "recon.usb.guard_off",

@@ -1,0 +1,201 @@
+{
+  "_about": "Synthetic Debian 13 (trixie) x86-64-v1 probe fixture with placeholder packages and addresses.",
+  "cpuinfo_head": "vendor_id\t: GenuineIntel\nmodel name\t: Example x86-64-v1 Dual CPU\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 syscall nx lm constant_tsc ssse3 cx16 sse4_1 lahf_lm\n",
+  "os_release": "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nVERSION=\"13 (trixie)\"\nVERSION_CODENAME=trixie\nID=debian\n",
+  "uname_r": "6.12.9-amd64",
+  "probes": {
+    "apt_autoremove": {
+      "argv": [
+        "apt-get",
+        "-s",
+        "-o",
+        "Debug::NoLocking=1",
+        "autoremove"
+      ],
+      "exit_code": 0,
+      "failure": "",
+      "stderr_head": "",
+      "stdout": "NOTE: This is only a simulation!\nReading package lists...\nBuilding dependency tree...\nThe following packages will be REMOVED:\n  libexample-old1 demo-unused\n0 upgraded, 0 newly installed, 2 to remove and 0 not upgraded.\nRemv libexample-old1 [1.0-1]\nRemv demo-unused [2.3-4]\n"
+    },
+    "apt_check": {
+      "argv": [
+        "apt-get",
+        "-s",
+        "-o",
+        "Debug::NoLocking=1",
+        "check"
+      ],
+      "exit_code": 0,
+      "failure": "",
+      "stderr_head": "",
+      "stdout": "NOTE: This is only a simulation!\nReading package lists...\n"
+    },
+    "apt_upgrade": {
+      "argv": [
+        "apt-get",
+        "-s",
+        "-o",
+        "Debug::NoLocking=1",
+        "upgrade"
+      ],
+      "exit_code": 0,
+      "failure": "",
+      "stderr_head": "",
+      "stdout": "NOTE: This is only a simulation!\nReading package lists...\nCalculating upgrade...\nThe following packages have been kept back:\n  demo-kernel-meta\nThe following packages will be upgraded:\n  libssl3t64 curl\n2 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.\nInst libssl3t64 [3.0.14-1] (3.0.15-1+deb13u1 Debian-Security:13/stable-security [amd64])\nInst curl [8.5.0-2] (8.5.0-3 Debian:13/stable [amd64])\n"
+    },
+    "apt_upgrade_new_pkgs": {
+      "argv": [
+        "apt-get",
+        "-s",
+        "-o",
+        "Debug::NoLocking=1",
+        "--with-new-pkgs",
+        "upgrade"
+      ],
+      "exit_code": 0,
+      "failure": "",
+      "stderr_head": "",
+      "stdout": "NOTE: This is only a simulation!\nReading package lists...\nCalculating upgrade...\nThe following NEW packages will be installed:\n  linux-image-6.12.10-amd64\nThe following packages will be upgraded:\n  demo-kernel-meta libssl3t64 curl\n3 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.\nInst linux-image-6.12.10-amd64 (6.12.10-1 Debian:13/stable [amd64])\nInst demo-kernel-meta [6.12.9-1] (6.12.10-1 Debian:13/stable [amd64])\nInst libssl3t64 [3.0.14-1] (3.0.15-1+deb13u1 Debian-Security:13/stable-security [amd64])\nInst curl [8.5.0-2] (8.5.0-3 Debian:13/stable [amd64])\n"
+    },
+    "blame_json_unsupported": {
+      "argv": [
+        "systemd-analyze",
+        "blame",
+        "--no-pager",
+        "--json=short"
+      ],
+      "exit_code": 1,
+      "failure": "failed",
+      "stderr_head": "Option --json= is only supported for security, inspect-elf, plot, fdstore, pcrs, architectures, capability, exit-status",
+      "stdout": ""
+    },
+    "blame_text": {
+      "argv": [
+        "systemd-analyze",
+        "blame",
+        "--no-pager"
+      ],
+      "exit_code": 0,
+      "failure": "",
+      "stderr_head": "",
+      "stdout": "6.245s systemd-networkd-wait-online.service\n1.102s ssh.service\n 412ms systemd-journald.service\n"
+    },
+    "dpkg_audit": {
+      "argv": [
+        "dpkg",
+        "--audit"
+      ],
+      "exit_code": 0,
+      "failure": "",
+      "stderr_head": "",
+      "stdout": ""
+    },
+    "dpkg_kernels": {
+      "argv": [
+        "dpkg-query",
+        "--show",
+        "--showformat=${db:Status-Abbrev}\t${Package}\t${Version}\n",
+        "linux-image-[0-9]*"
+      ],
+      "exit_code": 0,
+      "failure": "",
+      "stderr_head": "",
+      "stdout": "ii \tlinux-image-6.12.10-amd64\t6.12.10-1\nii \tlinux-image-6.12.9-amd64\t6.12.9-1\nii \tlinux-image-6.12.8-amd64-unsigned\t6.12.8-1\nrc \tlinux-image-6.12.7-amd64\t6.12.7-1\nun \tlinux-image-6.12.6-amd64\t\n"
+    },
+    "nft_nonroot": {
+      "argv": [
+        "nft",
+        "list",
+        "ruleset"
+      ],
+      "exit_code": 1,
+      "failure": "permission_denied",
+      "stderr_head": "Operation not permitted (you must be root)\nnetlink: Error: cache initialization failed: Operation not permitted\n",
+      "stdout": ""
+    },
+    "ssh_active": {
+      "argv": [
+        "systemctl",
+        "is-active",
+        "ssh"
+      ],
+      "exit_code": 0,
+      "failure": "",
+      "stderr_head": "",
+      "stdout": "active\n"
+    },
+    "sshd_enabled_alias": {
+      "argv": [
+        "systemctl",
+        "is-enabled",
+        "sshd"
+      ],
+      "exit_code": 0,
+      "failure": "",
+      "stderr_head": "",
+      "stdout": "alias\n"
+    },
+    "ufw_nonroot": {
+      "argv": [
+        "ufw",
+        "status"
+      ],
+      "exit_code": null,
+      "failure": "missing_program",
+      "stderr_head": "",
+      "stdout": ""
+    }
+  },
+  "sysfs": {
+    "apparmor_enabled": "Y\n",
+    "rfkill": [
+      {
+        "name": "hci0",
+        "type": "bluetooth",
+        "soft": "0",
+        "hard": "0"
+      }
+    ],
+    "wireless_ifaces": [
+      "wlan0"
+    ]
+  },
+  "tailscale_status_synthetic": {
+    "BackendState": "Running",
+    "Self": {
+      "ID": "node-self",
+      "UserID": 1001,
+      "HostName": "node-a",
+      "DNSName": "node-a.example.ts.net.",
+      "OS": "linux",
+      "TailscaleIPs": [
+        "100.64.0.10"
+      ],
+      "Online": true
+    },
+    "Peer": {
+      "peer-own": {
+        "ID": "node-own",
+        "UserID": 1001,
+        "HostName": "node-b",
+        "DNSName": "node-b.example.ts.net.",
+        "OS": "linux",
+        "TailscaleIPs": [
+          "100.64.0.11"
+        ],
+        "Online": true
+      },
+      "peer-foreign": {
+        "ID": "node-foreign",
+        "UserID": 2002,
+        "HostName": "shared-host",
+        "DNSName": "shared-host.other.ts.net.",
+        "OS": "linux",
+        "TailscaleIPs": [
+          "100.64.0.99"
+        ],
+        "Online": true
+      }
+    }
+  }
+}

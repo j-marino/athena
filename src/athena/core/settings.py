@@ -16,6 +16,18 @@ def data_dir() -> Path:
     return Path(base) / "athena"
 
 
+def state_dir() -> Path:
+    """Where Athena keeps what it records about its own runs, like the agent output log."""
+    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(base) / "athena"
+
+
+def cache_dir() -> Path:
+    """What can be rebuilt, and is safe to delete."""
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "athena"
+
+
 def settings_file() -> Path:
     return config_dir() / "settings.json"
 

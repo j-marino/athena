@@ -165,10 +165,3 @@ def test_parts_that_share_a_heading_are_listed_under_it():
         "Dev games",
         ["games", "systems"],
     )
-
-
-def test_the_installed_games_and_rust_practice_share_the_dev_games_heading():
-    owners = {owner.name: owner for owner in installed_owners()}
-    assert "games" not in owners and "systems" not in owners
-    assert owners["dev-games"].title == "Dev games"
-    assert owners["dev-games"].tools == ("games", "systems")

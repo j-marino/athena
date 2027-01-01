@@ -9,7 +9,15 @@ from rich.console import Console
 from rich.text import Text
 
 from athena import __version__, contract
-from athena.core import practice
+from athena.core import agent_output, practice
+from athena.core.agent_options import (
+    AgentOptions,
+    Detail,
+    DetailOption,
+    FindingOption,
+    FormatOption,
+    MaxBytesOption,
+)
 from athena.core.sanitize import sanitize
 from athena.domains.system.overview import collect, rules
 from athena.domains.system.overview.render import renderables
@@ -52,7 +60,12 @@ FromOption = Annotated[
 ]
 
 
-def _show(sections, as_json, stable, details, save_snapshot, from_snapshot, brief=False) -> None:
+def _show(
+    sections, as_json, stable, details, save_snapshot, from_snapshot, brief=False, options=None
+) -> None:
+    options = options or AgentOptions()
+    chosen = options.format(as_json)
+    as_json = chosen == "json"
     try:
         if from_snapshot:
             raw = json.loads(from_snapshot.expanduser().read_text(encoding="utf-8"))
@@ -61,7 +74,9 @@ def _show(sections, as_json, stable, details, save_snapshot, from_snapshot, brie
             snapshot = collect.collect()
     except (OSError, ValueError, collect.BadSnapshot) as exc:
         message = f"Couldn't read the snapshot: {exc}"
-        if as_json:
+        if chosen == "agent":
+            typer.echo(agent_output.error("overview", "read", message), nl=False)
+        elif as_json:
             typer.echo(
                 json.dumps({"schema": contract.SCHEMA, "status": "error", "errors": [message]})
             )
@@ -73,6 +88,9 @@ def _show(sections, as_json, stable, details, save_snapshot, from_snapshot, brie
         path.touch(mode=0o600, exist_ok=True)
         path.write_text(json.dumps(snapshot, indent=1), encoding="utf-8")
     report = practice.added_to(rules.report(snapshot, sections, __version__))
+    if chosen == "agent":
+        options.emit(report)
+        return
     if as_json:
         typer.echo(report.to_json(stable))
         return
@@ -89,10 +107,23 @@ def main(
     brief: BriefOption = False,
     save_snapshot: SaveOption = None,
     from_snapshot: FromOption = None,
+    fmt: FormatOption = None,
+    detail: DetailOption = Detail.normal,
+    max_bytes: MaxBytesOption = None,
+    finding: FindingOption = None,
 ) -> None:
     """See what this machine is, who can get in, and what's worth improving. It changes nothing."""
     if ctx.invoked_subcommand is None:
-        _show((), as_json, stable, details, save_snapshot, from_snapshot, brief)
+        _show(
+            (),
+            as_json,
+            stable,
+            details,
+            save_snapshot,
+            from_snapshot,
+            brief,
+            AgentOptions(fmt, detail, max_bytes, finding),
+        )
 
 
 def _add_section(name: str, title: str) -> None:
@@ -102,8 +133,13 @@ def _add_section(name: str, title: str) -> None:
         details: DetailsOption = True,
         brief: BriefOption = False,
         from_snapshot: FromOption = None,
+        fmt: FormatOption = None,
+        detail: DetailOption = Detail.normal,
+        max_bytes: MaxBytesOption = None,
+        finding: FindingOption = None,
     ) -> None:
-        _show((name,), as_json, stable, details, None, from_snapshot, brief)
+        options = AgentOptions(fmt, detail, max_bytes, finding)
+        _show((name,), as_json, stable, details, None, from_snapshot, brief, options)
 
     show_section.__doc__ = f"{title}: just this part of the overview."
     app.command(name)(show_section)

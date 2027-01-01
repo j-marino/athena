@@ -6,8 +6,10 @@ lock you out, and addresses in logs can be forged to make it block the wrong one
 
 import ipaddress
 import re
+from collections import Counter
 
 from athena.contract import Action, Check, Evidence, Finding
+from athena.core import distro
 
 DOMAIN = "system"
 MANY_FAILURES = 20
@@ -78,8 +80,50 @@ def _finding(rule, subject, severity, confidence, basis, title, detail, *actions
     )
 
 
+def ssh_log(snapshot: dict) -> str:
+    """The SSH server's log, whether its unit is called sshd or ssh.
+
+    Where one name is an alias of the other, both return the same lines, so each is counted once.
+    """
+    first, second = (
+        snapshot["sources"].get(name, {}).get("stdout", "").splitlines()
+        for name in ("log_ssh", "log_ssh_deb")
+    )
+    extra = Counter(second) - Counter(first)
+    for line in second:
+        if extra[line] > 0:
+            first.append(line)
+            extra[line] -= 1
+    return "\n".join(first)
+
+
+def _fail2ban(host: dict) -> tuple[Action, ...]:
+    """How to install it on the system the snapshot is from. Nothing if that's unknown."""
+    found = distro.parse(f"ID={host.get('os_id', '')}\nID_LIKE={host.get('os_like', '')}")
+    commands = {
+        "dnf": ("dnf", "install", "remove"),
+        "apt": ("apt", "install", "remove"),
+        "pacman": ("pacman", "-S", "-R"),
+        "zypper": ("zypper", "install", "remove"),
+    }.get(found.manager)
+    if not commands:
+        return ()
+    program, install, remove = commands
+    return (
+        Action(
+            "install",
+            "To block repeat guessers",
+            ("sudo", program, install, "fail2ban"),
+            "system_change",
+            needs_root=True,
+            needs_network=True,
+            undo=("sudo", program, remove, "fail2ban"),
+        ),
+    )
+
+
 def _ssh(snapshot: dict) -> list[Finding]:
-    failures, names, accepted = ssh_attempts(snapshot["sources"]["log_ssh"]["stdout"])
+    failures, names, accepted = ssh_attempts(ssh_log(snapshot))
     found = []
     total = sum(failures.values())
     basis = "Read from the SSH server's log for the last 7 days."
@@ -103,15 +147,7 @@ def _ssh(snapshot: dict) -> list[Finding]:
                 f"{total} failed SSH logins from {len(failures)} addresses",
                 f"From: {where}. Names tried: {tried or 'unknown'}. A few could be you mistyping. "
                 f"Many, or from outside your network, means someone is guessing. {DEFENCE}",
-                Action(
-                    "install",
-                    "To block repeat guessers",
-                    ("sudo", "dnf", "install", "fail2ban"),
-                    "system_change",
-                    needs_root=True,
-                    needs_network=True,
-                    undo=("sudo", "dnf", "remove", "fail2ban"),
-                ),
+                *_fail2ban(snapshot.get("host", {})),
                 evidence=(Evidence("log_ssh", "metric", "failed_logins", total),),
             )
         )

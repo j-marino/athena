@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from athena.contract import Action, Check, Finding
-from athena.core import isolated, parts, recipe_scan, recipes, sandbox
+from athena.core import distro, isolated, parts, recipe_scan, recipes, sandbox
 from athena.core.findings import Finding as FileFinding
 from athena.core.sanitize import sanitize, strip_ansi
 from athena.domains.recon import image, section
@@ -57,8 +57,10 @@ class ImageResult:
 
 
 def _install_hint(missing: list[str]) -> str:
-    packages = sorted({PACKAGES.get(program, program) for program in missing})
-    return f"sudo dnf install {' '.join(packages)}"
+    system = distro.current()
+    names = PACKAGES if system.family in (None, "fedora") else PACKAGES | {"7z": "7zip"}
+    packages = sorted({names.get(program, program) for program in missing})
+    return distro.install_hint(" ".join(packages), system)
 
 
 def read(path: Path, extract: bool = False, stop: threading.Event | None = None) -> ImageResult:
@@ -187,7 +189,7 @@ def _convert(item: FileFinding, path: Path, extract: bool = False) -> Finding | 
             "Athena's checks ran without a sandbox",
             "Saw: bubblewrap isn't installed or can't run here.\nMeans: Athena's own checks read "
             "the image with your normal access. They only parse it as data, but a sandbox keeps "
-            "a bug in that from reaching your files.\nDo: sudo dnf install bubblewrap",
+            f"a bug in that from reaching your files.\nDo: {distro.install_hint('bubblewrap')}",
         )
     if item.rule not in image.RULES:
         return None

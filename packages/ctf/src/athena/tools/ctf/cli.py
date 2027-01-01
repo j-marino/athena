@@ -7,8 +7,17 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
+from athena.core import agent_output
+from athena.core.agent_options import (
+    Detail,
+    DetailOption,
+    FindingOption,
+    FormatOption,
+    MaxBytesOption,
+    flags,
+)
 from athena.core.recipe_scan import RecipeScanError, collect
-from athena.core.report import DetailsOption, print_findings, print_json
+from athena.core.report import DetailsOption, contract_finding, print_findings, print_json
 from athena.domains.ctf.progress import Progress, ProgressError, save
 from athena.tools.ctf.scan import ScanError, analyze_path
 
@@ -48,16 +57,24 @@ def analyze(
     recursive: RecursiveOption = False,
     no_recipes: NoRecipesOption = False,
     details: DetailsOption = False,
+    fmt: FormatOption = None,
+    detail: DetailOption = Detail.normal,
+    max_bytes: MaxBytesOption = None,
+    finding: FindingOption = None,
 ) -> None:
     """Read challenge files for flags, clues and what to try next.
 
     The challenge files are never run. The CTF recipes run tools on them in a sandbox.
     """
+    chosen = agent_output.resolve_format(fmt, as_json)
     try:
         findings = collect(
             "ctf", path, flag_prefix, analyze_path, recursive, with_recipes=not no_recipes
         )
     except (ScanError, RecipeScanError) as exc:
+        if chosen == "agent":
+            typer.echo(agent_output.error("ctf", "analyze", str(exc)), nl=False)
+            raise typer.Exit(1) from exc
         err_console.print(Text(f"Error: {exc}", style="red"))
         raise typer.Exit(1) from exc
     if save_to is not None:
@@ -66,7 +83,19 @@ def analyze(
         except ProgressError as exc:
             err_console.print(Text(f"Error: {exc}", style="red"))
             raise typer.Exit(1) from exc
-    if as_json:
+    if chosen == "agent":
+        text = agent_output.emit_findings(
+            "ctf",
+            "analyze",
+            [contract_finding(item, "ctf") for item in findings],
+            detail=str(detail),
+            max_bytes=max_bytes,
+            finding_id=finding,
+            flags=flags(),
+        )
+        typer.echo(text, nl=False)
+        return
+    if chosen == "json":
         print_json(console, findings, "ctf", "analyze")
         return
     print_findings(console, findings, details=details)

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from athena.core import sandbox
+from athena.core.distro import install_hint
 from athena.core.findings import KIND_ORDER, Finding, valid_rule
 
 _YIELD, _ERROR, _DONE = "yield", "error", "done"
@@ -127,7 +128,7 @@ def stream(
             NO_SANDBOX_TITLE,
             "bubblewrap isn't installed or can't run here, so Athena read these files with your "
             "normal access. A crafted file could exploit a bug in an image decoder. Install it "
-            "with: sudo dnf install bubblewrap",
+            f"with: {install_hint('bubblewrap')}",
         )
     else:
         command = [*prefix, *command]

@@ -18,6 +18,7 @@ def describe() -> dict:
     return {
         "os_id": fields.get("ID", "unknown"),
         "os_version": fields.get("VERSION_ID", ""),
+        "os_like": fields.get("ID_LIKE", ""),
         "arch": platform.machine(),
         "init": "systemd" if shutil.which("systemctl") else "unknown",
     }

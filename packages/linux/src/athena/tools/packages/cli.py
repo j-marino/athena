@@ -11,7 +11,15 @@ from rich.text import Text
 
 from athena import __version__, contract
 from athena.contract import Report
-from athena.core import report_view
+from athena.core import agent_output, report_view
+from athena.core.agent_options import (
+    AgentOptions,
+    Detail,
+    DetailOption,
+    FindingOption,
+    FormatOption,
+    MaxBytesOption,
+)
 from athena.core.sanitize import sanitize
 from athena.domains.system import packages, wording
 
@@ -21,9 +29,9 @@ athena packages               updates, security fixes and leftovers
 athena packages --deep        also look for broken dependencies, which takes about a minute
 athena packages --json        the same, for a script or an AI to read
 
-It only uses what dnf has already downloaded, so nothing goes over the network, and it says how old
-that is. It changes nothing. Any command it suggests is yours to run, and dnf asks before changing
-anything. Only dnf is understood so far."""
+It only uses what your package manager has already downloaded, so nothing goes over the network,
+and it says how old that is. It changes nothing. Any command it suggests is yours to run, and it
+asks before changing anything. dnf and apt are understood so far."""
 app = typer.Typer(epilog=EXAMPLES)
 console = Console()
 err_console = Console(stderr=True)
@@ -41,8 +49,9 @@ WORDS = replace(
     reasons={
         **wording.REASONS,
         "slow_add_deep": "it's slow, so add --deep to include it",
-        "missing_program": "dnf isn't on this system",
-        "failed": "dnf couldn't answer, maybe because its data hasn't been downloaded yet",
+        "missing_program": "the package manager isn't on this system",
+        "failed": "the package manager couldn't answer, maybe because its data hasn't been "
+        "downloaded yet",
     },
     # dnf's history undo can't always put things back as they were, so it's only "may".
     undo_label="Later, this may undo it: ",
@@ -84,19 +93,28 @@ def main(
     save_snapshot: Annotated[
         Path | None, typer.Option("--save-snapshot", help="Save what was read to this file.")
     ] = None,
+    fmt: FormatOption = None,
+    detail: DetailOption = Detail.normal,
+    max_bytes: MaxBytesOption = None,
+    finding: FindingOption = None,
 ) -> None:
     """See updates, leftovers and broken packages. It changes nothing."""
+    options = AgentOptions(fmt, detail, max_bytes, finding)
+    chosen = options.format(as_json)
+    as_json = chosen == "json"
     try:
         if from_snapshot:
             raw = json.loads(from_snapshot.expanduser().read_text(encoding="utf-8"))
             snapshot = packages.check_snapshot(raw)
         else:
-            if deep and not as_json:
+            if deep and chosen == "text":
                 err_console.print(Text("Checking dependencies. This takes about a minute.", "dim"))
             snapshot = packages.collect(deep)
     except (OSError, ValueError, packages.BadSnapshot) as exc:
         message = f"Couldn't read the snapshot: {exc}"
-        if as_json:
+        if chosen == "agent":
+            print(agent_output.error("packages", "check", message), end="")
+        elif as_json:
             print(json.dumps({"schema": contract.SCHEMA, "status": "error", "errors": [message]}))
         else:
             err_console.print(Text(message, style="red"))
@@ -104,7 +122,9 @@ def main(
     if save_snapshot:
         save_snapshot.expanduser().write_text(json.dumps(snapshot, indent=1), encoding="utf-8")
     report = packages.report(snapshot, __version__)
-    if as_json:
+    if chosen == "agent":
+        options.emit(report)
+    elif as_json:
         print(report.to_json(stable))
     else:
         _print(report)

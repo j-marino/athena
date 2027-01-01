@@ -14,6 +14,8 @@ from rich.console import Console
 from rich.text import Text
 
 from athena import __version__, contract
+from athena.core import agent_output
+from athena.core.agent_options import AgentOptions
 from athena.domains.recon import render, report
 
 console = Console()
@@ -55,12 +57,16 @@ def show(
     options: dict[str, dict] | None = None,
     details: bool | None = None,
     brief: bool = False,
+    agent: AgentOptions | None = None,
 ) -> None:
     """Read (or load) the chosen sections, judge them, and print the report.
 
     `details` left as None means: in full for one section, and short for all of them, as the
     overview does. Neither it nor `brief` changes the JSON.
     """
+    agent = agent or AgentOptions()
+    chosen_format = agent.format(as_json)
+    as_json = chosen_format == "json"
     try:
         if from_snapshot:
             raw = json.loads(from_snapshot.expanduser().read_text(encoding="utf-8"))
@@ -74,12 +80,19 @@ def show(
         else:
             snapshot = report.collect(chosen, options)
     except (OSError, ValueError) as exc:
-        fail(f"Couldn't read the snapshot: {exc}", as_json)
+        message = f"Couldn't read the snapshot: {exc}"
+        if chosen_format == "agent":
+            typer.echo(agent_output.error("recon", command, message), nl=False)
+            raise typer.Exit(contract.EXIT_FAILED) from exc
+        fail(message, as_json)
     if save_snapshot:
         path = save_snapshot.expanduser()
         path.touch(mode=0o600, exist_ok=True)
         path.write_text(json.dumps(snapshot, indent=1), encoding="utf-8")
     result = report.build(snapshot, command, __version__)
+    if chosen_format == "agent":
+        agent.emit(result)
+        return
     if as_json:
         typer.echo(result.to_json(stable))
         return

@@ -17,6 +17,7 @@ SNAPSHOT_SCHEMA = "athena.snapshot/0"
 DOMAIN = "system"
 TIME_COMMAND = ("systemd-analyze", "time", "--no-pager")
 BLAME_COMMAND = ("systemd-analyze", "blame", "--no-pager", "--json=short")
+BLAME_TEXT_COMMAND = ("systemd-analyze", "blame", "--no-pager")
 CHAIN_COMMAND = ("systemd-analyze", "critical-chain", "--no-pager")
 # A boot under this has nothing worth digging into, so nothing is flagged.
 SLOW_BOOT_SECONDS = 20.0
@@ -26,8 +27,9 @@ MAX_SLOW_UNITS = 3
 _CHAIN_UNIT = re.compile(r"([A-Za-z0-9][A-Za-z0-9:_.@\\-]*\.[a-z]+)\s+[@+]")
 _SAFE_UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.@-]{0,200}")
 _PHASE = re.compile(r"((?:\d+(?:\.\d+)?(?:min|ms|s)\s*)+)\((\w+)\)")
-_PART = re.compile(r"(\d+(?:\.\d+)?)(min|ms|s)")
-_UNITS = {"min": 60.0, "s": 1.0, "ms": 0.001}
+_PART = re.compile(r"(\d+(?:\.\d+)?)(h|min|ms|us|s)")
+_UNITS = {"h": 3600.0, "min": 60.0, "s": 1.0, "ms": 0.001, "us": 0.000001}
+_BLAME_ROW = re.compile(r"^\s*((?:\d+(?:\.\d+)?(?:h|min|ms|us|s)\s+)+)(\S+)\s*$", re.M)
 PHASES = {
     "firmware": (
         "Firmware",
@@ -62,6 +64,10 @@ def collect() -> dict:
         "blame": probe.run(BLAME_COMMAND),
         "chain": probe.run(CHAIN_COMMAND),
     }
+    blame = sources["blame"]
+    # Older systemd, like Debian 13's, has no JSON output for blame.
+    if blame.failure != "missing_program" and (not blame.ok or not blame.stdout.strip()):
+        sources["blame"] = probe.run(BLAME_TEXT_COMMAND)
     return {
         "schema": SNAPSHOT_SCHEMA,
         "kind": "boot",
@@ -114,15 +120,14 @@ def parse_blame(text: str) -> list[tuple[str, float]]:
     try:
         rows = json.loads(text)
     except ValueError:
-        return []
-    if not isinstance(rows, list):
-        return []
-    units = []
-    for row in rows:
-        if isinstance(row, dict) and isinstance(row.get("unit"), str):
-            microseconds = row.get("time")
-            if isinstance(microseconds, int | float):
-                units.append((row["unit"], round(microseconds / 1_000_000, 3)))
+        units = [(unit, seconds_of(value)) for value, unit in _BLAME_ROW.findall(text)]
+    else:
+        units = []
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict) and isinstance(row.get("unit"), str):
+                microseconds = row.get("time")
+                if isinstance(microseconds, int | float):
+                    units.append((row["unit"], round(microseconds / 1_000_000, 3)))
     return sorted(units, key=lambda unit: (-unit[1], unit[0]))
 
 

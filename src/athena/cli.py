@@ -12,6 +12,7 @@ from rich.text import Text
 import athena.contract as contract_module
 from athena.contract import EXIT_FAILED, EXIT_MISSING_CAPABILITY, SCHEMA, data_envelope
 from athena.core import parts, root_guard
+from athena.core.distro import install_hint
 from athena.core.registry import Discovery, discover
 from athena.core.sanitize import sanitize
 
@@ -32,6 +33,7 @@ A opens the assistant. Every command has its own --help, like: athena ctf analyz
 
 # Commands that live here rather than in a tool's folder.
 _OWN_COMMANDS = (
+    "agent",
     "assist",
     "collect",
     "debug-bundle",
@@ -168,6 +170,13 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
             help="Suggest commands for what you run in your other terminals.",
         )
 
+    if only in (None, "agent"):
+        from athena.core import agent_typer
+
+        root.add_typer(
+            agent_typer.build(), name="agent", help="Short setup notes and figures for AI agents."
+        )
+
     @root.command()
     def explain(
         topic: Annotated[
@@ -233,7 +242,7 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
                 "working"
                 if data["sandbox"]
                 else "not available. Without it, "
-                + "recipes and game levels can't run: sudo dnf install bubblewrap"
+                + f"recipes and game levels can't run: {install_hint('bubblewrap')}"
             )
         )
         print(f"Shell hook: {', '.join(data['shell_hook']) or 'not installed'}")

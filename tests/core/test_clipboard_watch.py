@@ -75,6 +75,19 @@ async def test_oversized_text_is_skipped(fake):
     assert "too long" in change.skipped
 
 
+async def test_text_arriving_in_several_chunks_is_read_whole(fake):
+    script = fake / "wl-paste"
+    body = script.read_text().replace(
+        'cat "$dir/content"', 'cat "$dir/content"; sleep 0.2; cat "$dir/content"'
+    )
+    script.write_text(body)
+    (fake / "content").write_text("x" * 40_000)
+    change = await read_change()
+    assert change.text is None and "too long" in change.skipped
+    (fake / "content").write_text("ab")
+    assert (await read_change()).text == "abab"
+
+
 async def test_blank_or_empty_clipboard(fake):
     (fake / "content").write_text("  \n")
     assert (await read_change()).text is None

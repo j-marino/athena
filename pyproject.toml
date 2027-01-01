@@ -17,41 +17,41 @@ ctf = ["athena-ctf==0.1.0"]
 osint = ["athena-osint==0.1.0"]
 screen = ["athena-screen==0.1.0"]
 linux = ["athena-linux==0.1.0"]
-games = ["athena-games==0.1.0"]
-systems = ["athena-systems==0.1.0"]
 recon = ["athena-recon==0.1.0"]
+library = ["athena-library==0.1.0"]
+fleet = ["athena-fleet==0.1.0"]
 all = [
     "athena-ctf==0.1.0",
-    "athena-games==0.1.0",
+    "athena-fleet==0.1.0",
+    "athena-library==0.1.0",
     "athena-linux==0.1.0",
     "athena-osint==0.1.0",
     "athena-recon==0.1.0",
     "athena-screen==0.1.0",
-    "athena-systems==0.1.0",
 ]
 # Older installs asked for snip alone and had every part, so it still gives them all.
 snip = [
     "athena-ctf==0.1.0",
-    "athena-games==0.1.0",
+    "athena-fleet==0.1.0",
+    "athena-library==0.1.0",
     "athena-linux==0.1.0",
     "athena-osint==0.1.0",
     "athena-recon==0.1.0",
     "athena-screen[snip]==0.1.0",
-    "athena-systems==0.1.0",
 ]
 
 [project.scripts]
-athena = "athena.cli:app"
+athena = "athena.fast_cli:main"
 
 [dependency-groups]
 dev = [
     "athena-ctf",
-    "athena-games",
+    "athena-fleet",
+    "athena-library",
     "athena-linux",
     "athena-osint",
     "athena-recon",
     "athena-screen",
-    "athena-systems",
     "pytest>=8",
     "pytest-asyncio>=0.25",
     "pytest-xdist>=3.6",
@@ -64,12 +64,12 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 athena-ctf = { workspace = true }
-athena-games = { workspace = true }
+athena-fleet = { workspace = true }
+athena-library = { workspace = true }
 athena-linux = { workspace = true }
 athena-osint = { workspace = true }
 athena-recon = { workspace = true }
 athena-screen = { workspace = true }
-athena-systems = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

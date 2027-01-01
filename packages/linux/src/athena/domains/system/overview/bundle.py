@@ -34,6 +34,9 @@ _LEFT_OUT = frozenset(
         "group",
         "who",
         "log_ssh",
+        "log_ssh_deb",
+        # Firewall rules can carry comments naming people and places.
+        "nft_ruleset",
         "log_sudo",
         "log_firewall",
         "connections",
@@ -53,7 +56,7 @@ def _personal_words(snapshot: dict) -> list[str]:
         name = parsing.nmcli_unescape(parsing.nmcli_fields(line)[0])
         words.add(name)
     words.update(snapshot.get("trusted_networks", []))
-    tried = attempts.ssh_attempts(snapshot["sources"].get("log_ssh", {}).get("stdout", ""))
+    tried = attempts.ssh_attempts(attempts.ssh_log(snapshot))
     words.update(tried[1])
     words.update(user for _method, user, _address in tried[2])
     for key in snapshot.get("authorized_keys") or []:

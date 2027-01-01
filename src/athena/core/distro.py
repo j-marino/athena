@@ -89,6 +89,12 @@ def install_command(package: str, distro: Distro) -> str:
     return ""
 
 
+def install_hint(package: str, distro: Distro | None = None) -> str:
+    """How to install a package on this system, in words if its package manager is unknown."""
+    command = install_command(package, distro or current())
+    return command or f"install {package} with your package manager"
+
+
 def find_package(program: str, distro: Distro) -> tuple[str, str]:
     """A command that finds which package has this program, and what to know before running it.
 

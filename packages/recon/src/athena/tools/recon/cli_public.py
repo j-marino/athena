@@ -13,6 +13,14 @@ import typer
 from rich.text import Text
 
 from athena import contract
+from athena.core.agent_options import (
+    AgentOptions,
+    Detail,
+    DetailOption,
+    FindingOption,
+    FormatOption,
+    MaxBytesOption,
+)
 from athena.domains.recon.public import COMMERCIAL, HOST
 from athena.tools.recon import output
 
@@ -57,6 +65,10 @@ def register(app: typer.Typer) -> None:
         stable: output.StableOption = False,
         yes: YesOption = False,
         brief: output.BriefOption = False,
+        fmt: FormatOption = None,
+        detail: DetailOption = Detail.normal,
+        max_bytes: MaxBytesOption = None,
+        finding: FindingOption = None,
     ) -> None:
         """What the internet sees of this connection. Asks stat.ripe.net, after you say yes."""
         if not agreed(yes, as_json):
@@ -67,4 +79,12 @@ def register(app: typer.Typer) -> None:
         output.err_console.print(Text(f"Asking {HOST}...", style="dim"))
         fetched = lookup.lookup()
         options = {"public": {"fetched": fetched}}
-        output.show(("public",), "public", as_json, stable, options=options, brief=brief)
+        output.show(
+            ("public",),
+            "public",
+            as_json,
+            stable,
+            options=options,
+            brief=brief,
+            agent=AgentOptions(fmt, detail, max_bytes, finding),
+        )

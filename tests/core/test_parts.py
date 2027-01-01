@@ -96,7 +96,7 @@ def test_nothing_is_missing_when_everything_is_installed():
 def test_the_command_lists_them(arguments):
     result = runner.invoke(build_app(discover()), arguments)
     assert result.exit_code == 0
-    assert "games" in result.stdout
+    assert "linux" in result.stdout
     if "--json" in arguments:
         data = json.loads(result.stdout)
         assert all(row["installed"] for row in data["parts"]) and data["failures"] == {}
