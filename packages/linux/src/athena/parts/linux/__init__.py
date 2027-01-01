@@ -17,6 +17,7 @@ PART = Part(
         "command_help": "athena.domains.shell.command_help",
         "commands": "athena.domains.system.commands",
         "overview_judge": "athena.domains.system.overview.rules",
+        "overview_remote": "athena.domains.system.overview.remote",
     },
     help="""
 athena overview               your machine on one screen: who can get in, what to improve

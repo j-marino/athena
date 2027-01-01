@@ -12,6 +12,7 @@ PART = Part(
     tools=("lib",),
     provides={
         "fast_cli": "athena.tools.lib.fast",
+        "inbox": "athena.tools.lib.ops",
         "dead_end_hints": "athena.domains.library.hints",
     },
     help="""

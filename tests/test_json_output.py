@@ -37,6 +37,8 @@ NO_JSON = {
     "osint update-sites": "one change",
     "overview trust add": "one change",
     "overview trust remove": "one change",
+    "fleet enroll": "one change",
+    "fleet unenroll": "one change",
     "recipes copy": "prints a path",
     "recon radio forget": "one change",
     "recon network forget": "one change",

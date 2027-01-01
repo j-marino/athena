@@ -110,6 +110,38 @@
   "--json",
   "topic"
  ],
+ "fleet": [],
+ "fleet enroll": [
+  "machine"
+ ],
+ "fleet publish": [
+  "--dry-run",
+  "--json",
+  "--remote"
+ ],
+ "fleet status": [
+  "--detail",
+  "--details",
+  "--finding",
+  "--format",
+  "--json",
+  "--live",
+  "--max-bytes",
+  "--refresh",
+  "--user"
+ ],
+ "fleet taildrop": [
+  "--json"
+ ],
+ "fleet timer": [
+  "--json",
+  "--yes",
+  "-y",
+  "state"
+ ],
+ "fleet unenroll": [
+  "machine"
+ ],
  "indicators": [],
  "indicators scan": [
   "--json",

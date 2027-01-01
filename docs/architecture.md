@@ -42,8 +42,9 @@ Athena is a deterministic Linux & CTF toolkit (Python 3.13+, Typer CLI + Textual
 2. **General Linux Admin (`packages/linux`):**
    - Tier-1 support for Debian/Ubuntu (`apt`/`dpkg`, plain-text `systemd-analyze blame` fallback, `ssh.service`/`ssh.socket`, sysfs `rfkill`/`apparmor`, `/usr/sbin` PATH) alongside Fedora (`dnf5`), plus `athena system journal` Drain-style clustering and `/proc/cpuinfo` `x86-64-v1..v4` detection.
 3. **Privacy-Safe Tailscale Fleet (`packages/fleet`):**
-   - Passive topology via `tailscale status --json` (same-owner `UserID` + enrolled-node filter; automatic `mode=solo` fallback when offline).
-   - Nodes publish PII-free scalar `FleetProjection` check-ins onto an isolated Tailnet-only `fleet-state` orphan branch (never uploaded to GitHub, and scheduled via `athena fleet timer`, separate from local-only `athena background`).
-   - Windows uses passive Tailnet status + native Python/Git `athena lib`; Android uses passive status + human-invoked `0700` Taildrop staging (`athena fleet taildrop`).
+   - Passive topology via `tailscale status --json` (same-owner `UserID` + enrolled-node filter; automatic `mode=solo` fallback when offline). Addresses, users and keys are dropped on read.
+   - `athena fleet publish` writes an allowlisted scalar check-in (`domains/fleet/projection.py`) to the `fleet-state` branch of a bare repo, as one parentless commit replaced with `--force-with-lease`. The repo must be local or on an enrolled tailnet node, so never GitHub. `athena fleet timer` schedules it, separately from local-only `athena background`.
+   - `athena fleet status --live <node>` pipes a fixed read-only script over SSH to an enrolled node's tailnet address and judges the output locally (`overview_remote` provider). Athena needn't be installed there, nothing is saved, and suggested commands are rewritten to run on that node.
+   - Windows uses passive Tailnet status + native Python/Git `athena lib`; Android uses passive status + human-invoked `0700` Taildrop staging (`athena fleet taildrop`), saved as unverified `inbox` notes that `preflight` never shows.
 4. **Fast CLI First; MCP Gated Behind Benchmark:**
    - `src/athena/fast_cli.py` dispatches `athena lib` and `athena agent` via stdlib `argparse` (after `root_guard.refusal()`) without importing Typer, Rich, or Textual. Stdlib `athena mcp` over `stdio` remains gated until `scripts/agent_bench/` demonstrates net end-to-end token savings over the fast CLI.

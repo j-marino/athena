@@ -70,6 +70,7 @@ REASONS = {
     "failed": "the command for it failed",
     "unreadable": "the answer couldn't be read",
     "not_in_this_kernel": "this kernel doesn't report it",
+    "not_over_ssh": "Athena doesn't ask another machine for it",
     "not_asked": "it wasn't read this time",
     "no_ssd_or_unknown": "there's no SSD, or Athena couldn't tell",
     "empty": "nothing came back",

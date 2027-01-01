@@ -31,7 +31,7 @@ class Overview(view.View):
     needs_root: bool = False
 
 
-def _section_of_check(check_id: str) -> str:
+def section_of_check(check_id: str) -> str:
     name = check_id.split(".")[0]
     return name if name in SECTIONS else "health"
 
@@ -42,7 +42,7 @@ def build(report: Report) -> Overview:
     grouped = view.build(
         SECTIONS,
         ((section_of(finding.rule), finding) for finding in report.ordered_findings()),
-        ((_section_of_check(check.id), check) for check in checks),
+        ((section_of_check(check.id), check) for check in checks),
         wording.WORDS,
         MERGED,
     )

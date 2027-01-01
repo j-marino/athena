@@ -52,6 +52,9 @@ FILES = (
         "~/.local/share/athena/library/",
         "notes your agents keep. A project's are in .athena/library",
     ),
+    ("~/.config/athena/fleet.json", "the machines you enrolled, and where check-ins go"),
+    ("~/.local/state/athena/fleet/", "the newest check-in of each of your machines"),
+    ("~/.local/share/athena/fleet/", "files you took from Taildrop"),
     (
         "~/.cache/athena/flag-notes/",
         "meanings read from manual pages, never commands. Safe to delete",

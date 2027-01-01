@@ -260,10 +260,14 @@ def _run_probe(argv: tuple[str, ...]) -> dict | None:
     return {"ran": not result.failure, "reason": result.failure, "exit_code": result.exit_code}
 
 
-def verify(entry_id: str, repo: str | None = None, sign: str | None = None) -> dict:
-    """A person says this entry is right, as it reads now."""
+def verify(
+    entry_id: str, repo: str | None = None, sign: str | None = None, sha: str | None = None
+) -> dict:
+    """A person says this entry is right, as it reads now, or as it read when `sha` was shown."""
     view = _view(_start(repo))
     item = _find(view, entry_id)
+    if sha is not None and item.sha != sha:
+        raise LibError("This entry changed after it was shown. Read it again first.")
     probed = _run_probe(item.entry.probe_argv)
     if sign:
         signed = ssh_sign.sign(item.entry.id, item.sha, sign)
@@ -314,6 +318,18 @@ def trust_project(path: str | None = None) -> dict:
     trust.trust_repo(repo)
     entries = sum(1 for _ in store.entry_files(inside))
     return {"project": str(repo), "entries": entries}
+
+
+def browse(repo: str | None = None) -> tuple[list[state.Item], str]:
+    """Every usable entry, newest first, and the project whose library is hidden, if one is."""
+    start = _start(repo)
+    libraries, hidden = state.visible(start)
+    view = _view(start, libraries)
+    try:
+        items = sorted(view.items(), key=lambda item: item.entry.created_at, reverse=True)
+    finally:
+        view.close()
+    return items, str(hidden) if hidden else ""
 
 
 def gc(purge: bool = False, scope=None, repo: str | None = None) -> dict:

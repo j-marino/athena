@@ -118,6 +118,19 @@
     "notes",
     "dead end"
    ]
+  },
+  "fleet": {
+   "title": "Fleet",
+   "summary": "Your own machines on your tailnet: which are up, and how each is doing.",
+   "tools": [
+    "fleet"
+   ],
+   "topics": [
+    "fleet",
+    "tailscale",
+    "tailnet",
+    "my machines"
+   ]
   }
  }
 }

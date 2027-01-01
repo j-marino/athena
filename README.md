@@ -61,6 +61,7 @@ uv tool install '.[all]'
 | `screen` | Screen capture, QR codes and reading text. `.[all,snip]` adds screen snipping |
 | `recon` | What's plugged in, what your machine talks to, and what's around you. Early: see [Recon](#recon) |
 | `library` | Notes your AI agents keep, per person and per project, which you check before they count: `athena lib` |
+| `fleet` | Your own machines on your Tailscale network, and how each is doing: `athena fleet status` |
 
 ```sh
 uv tool install '.[linux,recon]'    # Linux and recon

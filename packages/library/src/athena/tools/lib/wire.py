@@ -27,7 +27,7 @@ def _size(text: str) -> int:
     return len(text.encode("utf-8"))
 
 
-def _label(item: state.Item) -> str:
+def entry_label(item: state.Item) -> str:
     entry = item.entry
     return "dead_end" if entry.outcome == "dead_end" else entry.kind
 
@@ -106,8 +106,8 @@ def _listing_block(item: state.Item, detail: str) -> tuple[list[str], list[str]]
     if not item.trusted:
         said = entry.prose("Avoid") or entry.prose("Summary")
         value = _one_line(f"{entry.title} — {said}" if said else entry.title, short)
-        return [f"[unverified {_label(item)}] {entry.id}{flags} {{}}"], [value]
-    lines = [f"[{_label(item)}] {entry.id} {_one_line(entry.title, 160)}{flags}"]
+        return [f"[unverified {entry_label(item)}] {entry.id}{flags} {{}}"], [value]
+    lines = [f"[{entry_label(item)}] {entry.id} {_one_line(entry.title, 160)}{flags}"]
     avoid = entry.prose("Avoid")
     wanted = (("Avoid", "avoid"),) if avoid else (("Summary", "summary"),)
     if detail != "brief":
@@ -127,7 +127,7 @@ def _show_blocks(item: state.Item, links: list) -> list:
     about = f"  scope={item.library.scope} trust={trust_word} flags={flags}"
     blocks = []
     if item.trusted:
-        head = [f"[{_label(item)}] {entry.id} {_one_line(entry.title, 200)}", about]
+        head = [f"[{entry_label(item)}] {entry.id} {_one_line(entry.title, 200)}", about]
         blocks.append((head, []))
         for name, label in _SECTIONS:
             if text := _one_line(entry.prose(name), 900):
@@ -136,7 +136,7 @@ def _show_blocks(item: state.Item, links: list) -> list:
             blocks.append(([_command_line(command)], []))
     else:
         title = _one_line(entry.title, 200)
-        blocks.append(([f"[unverified {_label(item)}] {entry.id} {{}}", about], [title]))
+        blocks.append(([f"[unverified {entry_label(item)}] {entry.id} {{}}", about], [title]))
         for name, label in _SECTIONS:
             if text := _one_line(entry.prose(name), 900):
                 blocks.append(([f"  {label}: {{}}"], [text]))
@@ -146,7 +146,7 @@ def _show_blocks(item: state.Item, links: list) -> list:
     return blocks
 
 
-def _entry_text(item: state.Item, links=()) -> str:
+def entry_text(item: state.Item, links=()) -> str:
     entry = item.entry
     trusted = "trusted" if item.trusted else "UNVERIFIED: nobody has checked this"
     lines = [
@@ -172,7 +172,7 @@ def _listing_text(items: list, empty: str) -> str:
     for item in items:
         word = "trusted" if item.trusted else "unverified"
         flags = f" ({', '.join(item.flags)})" if item.flags else ""
-        lines.append(f"{item.entry.id}  [{word}] {_label(item)}: {item.entry.title}{flags}")
+        lines.append(f"{item.entry.id}  [{word}] {entry_label(item)}: {item.entry.title}{flags}")
     return sanitize("\n".join(lines)) + "\n"
 
 
@@ -197,7 +197,7 @@ def _result(command: str, args: dict, fmt_name: str, detail: str, cap: int):
         data = item_dict(item, full=True) | {"links": [list(link) for link in links]}
         if fmt_name == "agent":
             return _fit(header, _show_blocks(item, links), cap), data
-        return _entry_text(item, links), data
+        return entry_text(item, links), data
     if command == "record":
         data = ops.record(**args)
         lines = [f"recorded {data['id']} ({data['scope']}, unverified)"]
@@ -216,7 +216,7 @@ def _result(command: str, args: dict, fmt_name: str, detail: str, cap: int):
         if done["superseded"]:
             lines.append(f"superseded {' '.join(done['superseded'])}")
         if fmt_name == "text":
-            return _entry_text(item) + "\n" + sanitize("\n".join(lines)) + "\n", data
+            return entry_text(item) + "\n" + sanitize("\n".join(lines)) + "\n", data
     elif command == "demote":
         data = ops.demote(**args)
         lines = [f"demoted {data['id']} ({data['demotes']} so far)"]

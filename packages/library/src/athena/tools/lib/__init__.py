@@ -9,9 +9,16 @@ def _cli():
     return app
 
 
+def _pane():
+    from athena.tools.lib.pane import LibraryPane
+
+    return LibraryPane()
+
+
 TOOL = Tool(
     name="lib",
     title="Agent memory",
     description="Notes your agents keep: what worked, what didn't, and what you've checked.",
     cli=_cli,
+    pane=_pane,
 )

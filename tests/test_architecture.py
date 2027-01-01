@@ -138,6 +138,16 @@ def test_library_domain_cannot_reach_network_or_start_programs():
             assert not module.startswith(("athena.tools", "athena.tui")), f"{path}: {module}"
 
 
+def test_fleet_checks_cannot_reach_the_network_or_start_programs_themselves():
+    """Git goes through core, and SSH and Taildrop live in tools/fleet. Judging only reads."""
+    files = list(source_files("domains", "fleet"))
+    assert files
+    for path in files:
+        for module in imported_modules(path):
+            assert module.split(".")[0] not in NETWORK_MODULES, f"{path}: {module}"
+            assert not module.startswith(("athena.tools", "athena.tui")), f"{path}: {module}"
+
+
 NETWORK_IN_RECON = {
     # The public lookup: HTTPS to stat.ripe.net only, when a person asks.
     "public.py",
@@ -321,6 +331,34 @@ def test_library_works_with_no_other_part_installed():
     assert blocked != WITHOUT_OTHER_PARTS
     done = subprocess.run(
         [sys.executable, "-c", blocked + LIBRARY_ALONE], capture_output=True, text=True, timeout=60
+    )
+    assert done.stdout.strip().endswith("ok"), done.stdout[-500:] + done.stderr[-1500:]
+
+
+FLEET_ALONE = r"""
+import json
+from typer.testing import CliRunner
+from athena.cli import build_app
+from athena.core import parts
+from athena.core.registry import discover
+
+assert [part.name for part in parts.installed().parts] == ["fleet"]
+found = discover()
+assert sorted(tool.name for tool in found.tools) == ["ask", "fleet", "recipes"], found.failures
+result = CliRunner().invoke(build_app(found), ["fleet", "status", "--json"])
+assert result.exit_code == 0, result.output
+assert json.loads(result.stdout)["command"]["tool"] == "fleet"
+print("ok")
+"""
+
+
+def test_fleet_works_with_no_other_part_installed():
+    blocked = WITHOUT_OTHER_PARTS.replace(
+        '"athena.parts.fleet", "athena.tools.fleet", "athena.domains.fleet",', ""
+    )
+    assert blocked != WITHOUT_OTHER_PARTS
+    done = subprocess.run(
+        [sys.executable, "-c", blocked + FLEET_ALONE], capture_output=True, text=True, timeout=60
     )
     assert done.stdout.strip().endswith("ok"), done.stdout[-500:] + done.stderr[-1500:]
 

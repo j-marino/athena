@@ -18,7 +18,7 @@ Commit only on the test command's exit code (`0`), never by grepping output for 
 ## Workspace Layout
 
 - `src/athena/` holds core (`contract/`, `safety/probe.py`, `core/`, `tui/`). Core must run with zero parts installed (`tests/test_architecture.py`).
-- `packages/<part>/src/athena/` holds installable parts (`ctf`, `osint`, `screen`, `linux`, `recon`, `library`, plus planned `fleet`), sharing namespace folders `parts/`, `domains/`, and `tools/` (parts must never ship `__init__.py` in those three roots). Interactive practice games (`games`, `systems`) live on the `games` branch.
+- `packages/<part>/src/athena/` holds installable parts (`ctf`, `osint`, `screen`, `linux`, `recon`, `library`, `fleet`), sharing namespace folders `parts/`, `domains/`, and `tools/` (parts must never ship `__init__.py` in those three roots). Interactive practice games (`games`, `systems`) live on the `games` branch.
 - Each tool folder `.../tools/<name>/` defines `TOOL = Tool(name="<name>", ...)` matching its folder name (`core/registry.py`). Note `.gitignore` ignores `parts/` and `lib/` globally; negate new Athena package paths explicitly.
 
 ## Non-Negotiable Rules (`tests/test_architecture.py`)
