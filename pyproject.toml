@@ -18,8 +18,10 @@ osint = ["athena-osint==0.1.0"]
 screen = ["athena-screen==0.1.0"]
 linux = ["athena-linux==0.1.0"]
 recon = ["athena-recon==0.1.0"]
+library = ["athena-library==0.1.0"]
 all = [
     "athena-ctf==0.1.0",
+    "athena-library==0.1.0",
     "athena-linux==0.1.0",
     "athena-osint==0.1.0",
     "athena-recon==0.1.0",
@@ -28,6 +30,7 @@ all = [
 # Older installs asked for snip alone and had every part, so it still gives them all.
 snip = [
     "athena-ctf==0.1.0",
+    "athena-library==0.1.0",
     "athena-linux==0.1.0",
     "athena-osint==0.1.0",
     "athena-recon==0.1.0",
@@ -40,6 +43,7 @@ athena = "athena.fast_cli:main"
 [dependency-groups]
 dev = [
     "athena-ctf",
+    "athena-library",
     "athena-linux",
     "athena-osint",
     "athena-recon",
@@ -56,6 +60,7 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 athena-ctf = { workspace = true }
+athena-library = { workspace = true }
 athena-linux = { workspace = true }
 athena-osint = { workspace = true }
 athena-recon = { workspace = true }

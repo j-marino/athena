@@ -120,6 +120,109 @@
   "-y",
   "names"
  ],
+ "lib": [],
+ "lib demote": [
+  "--detail",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--reason",
+  "--repo",
+  "--sign",
+  "entry_id"
+ ],
+ "lib gc": [
+  "--detail",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--purge",
+  "--repo",
+  "--scope"
+ ],
+ "lib preflight": [
+  "--detail",
+  "--format",
+  "--json",
+  "--limit",
+  "--max-bytes",
+  "--repo",
+  "--scope",
+  "task"
+ ],
+ "lib query": [
+  "--detail",
+  "--format",
+  "--json",
+  "--limit",
+  "--max-bytes",
+  "--repo",
+  "--scope",
+  "terms"
+ ],
+ "lib record": [
+  "--alternative",
+  "--anchor",
+  "--applies-to",
+  "--avoid",
+  "--body-file",
+  "--by",
+  "--command",
+  "--detail",
+  "--external",
+  "--force",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--outcome",
+  "--probe",
+  "--related",
+  "--repo",
+  "--scope",
+  "--summary",
+  "--supersedes",
+  "--tag",
+  "kind",
+  "title"
+ ],
+ "lib show": [
+  "--detail",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--repo",
+  "entry_id"
+ ],
+ "lib status": [
+  "--detail",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--repo"
+ ],
+ "lib sync": [
+  "--detail",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--remote"
+ ],
+ "lib trust": [
+  "--detail",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "path"
+ ],
+ "lib verify": [
+  "--detail",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--repo",
+  "--sign",
+  "entry_id"
+ ],
  "osint": [],
  "osint name": [
   "--clues",

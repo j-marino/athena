@@ -6,6 +6,7 @@ requires-python = ">=3.13"
 members = [
     "athena",
     "athena-ctf",
+    "athena-library",
     "athena-linux",
     "athena-osint",
     "athena-recon",
@@ -47,6 +48,7 @@ dependencies = [
 [package.optional-dependencies]
 all = [
     { name = "athena-ctf" },
+    { name = "athena-library" },
     { name = "athena-linux" },
     { name = "athena-osint" },
     { name = "athena-recon" },
@@ -54,6 +56,9 @@ all = [
 ]
 ctf = [
     { name = "athena-ctf" },
+]
+library = [
+    { name = "athena-library" },
 ]
 linux = [
     { name = "athena-linux" },
@@ -69,6 +74,7 @@ screen = [
 ]
 snip = [
     { name = "athena-ctf" },
+    { name = "athena-library" },
     { name = "athena-linux" },
     { name = "athena-osint" },
     { name = "athena-recon" },
@@ -78,6 +84,7 @@ snip = [
 [package.dev-dependencies]
 dev = [
     { name = "athena-ctf" },
+    { name = "athena-library" },
     { name = "athena-linux" },
     { name = "athena-osint" },
     { name = "athena-recon" },
@@ -94,6 +101,9 @@ requires-dist = [
     { name = "athena-ctf", marker = "extra == 'all'", editable = "packages/ctf" },
     { name = "athena-ctf", marker = "extra == 'ctf'", editable = "packages/ctf" },
     { name = "athena-ctf", marker = "extra == 'snip'", editable = "packages/ctf" },
+    { name = "athena-library", marker = "extra == 'all'", editable = "packages/library" },
+    { name = "athena-library", marker = "extra == 'library'", editable = "packages/library" },
+    { name = "athena-library", marker = "extra == 'snip'", editable = "packages/library" },
     { name = "athena-linux", marker = "extra == 'all'", editable = "packages/linux" },
     { name = "athena-linux", marker = "extra == 'linux'", editable = "packages/linux" },
     { name = "athena-linux", marker = "extra == 'snip'", editable = "packages/linux" },
@@ -110,11 +120,12 @@ requires-dist = [
     { name = "textual", specifier = ">=1.0" },
     { name = "typer", specifier = ">=0.28,<0.29" },
 ]
-provides-extras = ["ctf", "osint", "screen", "linux", "recon", "all", "snip"]
+provides-extras = ["ctf", "osint", "screen", "linux", "recon", "library", "all", "snip"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "athena-ctf", editable = "packages/ctf" },
+    { name = "athena-library", editable = "packages/library" },
     { name = "athena-linux", editable = "packages/linux" },
     { name = "athena-osint", editable = "packages/osint" },
     { name = "athena-recon", editable = "packages/recon" },
@@ -144,6 +155,17 @@ requires-dist = [
     { name = "pillow", specifier = ">=11" },
     { name = "pyyaml", specifier = ">=6" },
 ]
+
+[[package]]
+name = "athena-library"
+version = "0.1.0"
+source = { editable = "packages/library" }
+dependencies = [
+    { name = "athena" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "athena", editable = "." }]
 
 [[package]]
 name = "athena-linux"

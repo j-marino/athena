@@ -49,6 +49,10 @@ FILES = (
     ("~/.local/share/athena/learn/", "shapes and counts, if you turned on tips"),
     ("~/.local/share/athena/collected/", "what athena collect saved"),
     (
+        "~/.local/share/athena/library/",
+        "notes your agents keep. A project's are in .athena/library",
+    ),
+    (
         "~/.cache/athena/flag-notes/",
         "meanings read from manual pages, never commands. Safe to delete",
     ),

@@ -105,6 +105,19 @@
     "vpn leak",
     "recon"
    ]
+  },
+  "library": {
+   "title": "Library",
+   "summary": "Dual personal and project agent memory, conflict-free and verified locally.",
+   "tools": [
+    "lib"
+   ],
+   "topics": [
+    "library",
+    "memory",
+    "notes",
+    "dead end"
+   ]
   }
  }
 }

@@ -60,6 +60,7 @@ uv tool install '.[all]'
 | `osint` | OSINT, and Links & IPs |
 | `screen` | Screen capture, QR codes and reading text. `.[all,snip]` adds screen snipping |
 | `recon` | What's plugged in, what your machine talks to, and what's around you. Early: see [Recon](#recon) |
+| `library` | Notes your AI agents keep, per person and per project, which you check before they count: `athena lib` |
 
 ```sh
 uv tool install '.[linux,recon]'    # Linux and recon
