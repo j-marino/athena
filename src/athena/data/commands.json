@@ -1,4 +1,5 @@
 {
+"agent crew": {"help": "Start agents on the board's tasks. Off until you turn it on, with limits.", "usage": "ACTION TASKS...", "formats": ["agent", "json"], "access": "person", "words": "start launch spawn run agents workers team parallel limits harness", "no_baseline": "It starts agents and says what came of each."},
 "agent find": {"help": "Which command does a job, in up to five lines.", "usage": "WORDS...", "formats": ["agent", "json"], "access": "read", "words": "which search tool", "no_baseline": "It searches Athena's own commands."},
 "agent hook": {"help": "Tell an agent when it repeats a failing command. Its own tools run this, not you.", "formats": [], "access": "person", "words": "loop repeat stuck circles failing again claude settings"},
 "agent instructions": {"help": "A short note to give an AI agent about using Athena.", "formats": ["agent", "json"], "access": "read", "words": "setup claude codex cursor copilot agents.md skill", "no_baseline": "It prints a note for agents."},

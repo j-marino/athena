@@ -7,6 +7,19 @@
   "-h"
  ],
  "agent": [],
+ "agent crew": [
+  "--allow",
+  "--dollars",
+  "--format",
+  "--hours",
+  "--json",
+  "--minutes",
+  "--model",
+  "--runs",
+  "--workers",
+  "action",
+  "tasks"
+ ],
  "agent find": [
   "--format",
   "--json",

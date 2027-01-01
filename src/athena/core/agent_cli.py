@@ -11,7 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from athena.contract import agent, data_envelope
-from athena.core import agent_output, board
+from athena.core import agent_output, board, crew_cli
 
 MAX_BOARD = 3800
 MAX_PLAN = 128 * 1024
@@ -69,7 +69,9 @@ def _parser() -> argparse.ArgumentParser:
     task.add_argument("--as", dest="who", default="", help="Your name on the board.")
     hook = commands.add_parser("hook", help="Tell an agent when it's repeating itself.")
     hook.add_argument("--setup", action="store_true", help="Print the settings that turn it on.")
-    for command in (notes, find, stats, task, hook):
+    started = commands.add_parser("crew", help="Start agents on the board's tasks, with limits.")
+    crew_cli.add_options(started)
+    for command in (notes, find, stats, task, hook, started):
         command.add_argument("--json", action="store_true", help="Print the result as JSON.")
         command.add_argument("--format", choices=agent_output.FORMATS)
     return parser
@@ -286,6 +288,10 @@ def run_agent(argv: list[str]) -> int:
         return _find(options.words, fmt)
     if options.command == "stats":
         return _stats(fmt)
+    if options.command == "crew":
+        if not (options.format or options.json) and board.known_agent():
+            fmt = "agent"
+        return crew_cli.run(options, fmt)
     if options.command == "task":
         # Other agents' words are only marked as data in this format, so an agent always gets it.
         if not (options.format or options.json) and board.known_agent():

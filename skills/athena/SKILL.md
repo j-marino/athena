@@ -29,6 +29,8 @@ worktrees share the board.
    An agent sees only its task, so the detail must hold everything it needs.
 3. For each ready task, `athena agent task prompt tN --as <worker>` prints the prompt to give it.
    Give every worker its own name.
+   If the person turned it on (`athena agent crew`), `athena agent crew run` starts Claude agents on
+   every ready task instead, each on its own branch, and waits for them.
 4. When a worker reports, read its changes and run the checks yourself. Answer a blocked task with
    `athena agent task note tN "..." --as lead`. A task given up three times is held back until
    you add a note: split it or rethink it first.

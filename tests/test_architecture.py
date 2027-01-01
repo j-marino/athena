@@ -382,6 +382,7 @@ def test_core_works_with_no_parts_installed():
 MAY_START_PROGRAMS = {
     "core/browser.py",  # Opens a link a person chose.
     "core/clipboard.py",
+    "core/crew.py",  # AI agents, once a person turned that on, with limits. Fixed options.
     "core/git_sync.py",  # Git with fixed options and hooks off.
     "core/isolated.py",  # Athena's own readers, in the sandbox.
     "core/sandbox.py",
