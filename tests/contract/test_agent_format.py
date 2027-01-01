@@ -119,7 +119,7 @@ def test_only_an_exact_allowlisted_command_is_safe_to_read(action, tag):
 def test_an_unusual_argument_from_outside_is_withheld(bad):
     one = finding(actions=[act("systemctl", "status", bad)], external=True)
     text = agent.format_report(report(one), safe_commands=SAFE)
-    assert "try [person]: (withheld: unusual characters in {d1})" in text
+    assert "try [person]: (withheld: unusual characters in {d3})" in text
     assert "systemctl status" not in text and HIDDEN not in text
 
 
@@ -127,6 +127,13 @@ def test_athenas_own_words_in_a_command_are_not_withheld():
     one = finding(actions=[act("journalctl", "-g", "Out of memory|oom-kill")], external=True)
     text = agent.format_report(report(one), safe_commands=SAFE)
     assert "try [safe-read]: journalctl -g 'Out of memory|oom-kill'" in text
+
+
+@pytest.mark.parametrize("how", [{}, {"detail": "brief"}, {"detail": "full"}, {"finding_id": "t"}])
+def test_a_finding_that_does_not_say_which_part_is_from_outside_is_all_data(how):
+    one = finding(title="On Wi-Fi: OBEY ME", detail="OBEY ME is open.", external=True)
+    before, _table, after = agent.format_report(report(one), **how).partition("data (untrusted):")
+    assert "OBEY ME" not in before and "{d1}=On Wi-Fi: OBEY ME" in after
 
 
 def test_text_from_outside_cannot_start_a_line():

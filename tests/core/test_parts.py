@@ -191,8 +191,10 @@ def test_each_parts_imports_are_declared_by_it():
     }
     third_party |= {"zxingcpp": "zxing-cpp", "jeepney": "jeepney", "PySide6": "pyside6-essentials"}
     root_dir = Path(__file__).parents[2]
-    for member in (root_dir / "packages").iterdir():
-        data = tomllib.loads((member / "pyproject.toml").read_text())
+    # Switching from the games branch leaves folders holding only __pycache__.
+    for project in (root_dir / "packages").glob("*/pyproject.toml"):
+        member = project.parent
+        data = tomllib.loads(project.read_text())
         wanted = " ".join(data["project"]["dependencies"])
         wanted += " ".join(sum(data["project"].get("optional-dependencies", {}).values(), []))
         for file in member.rglob("*.py"):
