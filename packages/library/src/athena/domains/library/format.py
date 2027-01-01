@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 SCHEMA = "athena.entry/1"
-KINDS = ("attempt", "finding", "decision", "playbook", "inbox")
+KINDS = ("attempt", "finding", "decision", "playbook", "inbox", "handoff")
 PREFIXES = {kind: kind[0].upper() for kind in KINDS}
 OUTCOMES = ("", "dead_end", "worked")
-ID_PATTERN = re.compile(r"[AFDPI]-[0-9a-f]{12}")
+ID_PATTERN = re.compile(r"[AFDPIH]-[0-9a-f]{12}")
 _TOKEN = re.compile(r"[A-Za-z0-9_]{2,64}")
 _FENCE = re.compile(r"(?ms)^```.*?(?:^```|\Z)")
 

@@ -24,6 +24,7 @@ def _parser() -> argparse.ArgumentParser:
         ("preflight", "What to know before a task."),
         ("query", "Search the library."),
         ("show", "One entry in full."),
+        ("handoff", "Leave the next session what it needs, or read what the last one left."),
         ("record", "Save a new, unverified entry."),
         ("verify", "Say an entry is right, after reading it."),
         ("demote", "Say an entry didn't hold up."),
@@ -37,7 +38,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--format", choices=agent_output.FORMATS)
         command.add_argument("--detail", choices=("brief", "normal", "full"))
         command.add_argument("--max-bytes", type=int)
-    for name in ("preflight", "query", "show", "record", "verify", "demote", "gc", "status"):
+    for name in made.keys() - {"trust", "sync"}:
         made[name].add_argument("--repo", help="The project folder. Default: this one.")
     made["preflight"].add_argument("task", nargs="*")
     made["query"].add_argument("terms", nargs="+")
@@ -65,6 +66,16 @@ def _parser() -> argparse.ArgumentParser:
     record.add_argument("--scope", choices=("personal", "project"), default="personal")
     record.add_argument("--external", action="store_true", help="Keep it outside the project.")
     record.add_argument("--force", action="store_true", help="Save even if nearly a duplicate.")
+
+    made["handoff"].add_argument("title", nargs="?", default="", help="What was being done.")
+    for name, text in (
+        ("--next", "What to do next. Repeat for more, most important first."),
+        ("--watch", "What could go wrong."),
+        ("--read", "A file or an entry's id to read first."),
+        ("--did", "What's finished."),
+    ):
+        made["handoff"].add_argument(name, action="append", default=[], help=text)
+    made["handoff"].add_argument("--by", default="", help="Who wrote it.")
 
     made["trust"].add_argument("path", nargs="?")
     made["gc"].add_argument("--purge", action="store_true", help="Delete archived files.")
@@ -102,6 +113,11 @@ def arguments(command: str, options: dict) -> dict:
         if command in ("preflight", "query") and options.get("limit") is not None:
             found["limit"] = options["limit"]
         return found
+    if command == "handoff":
+        points = {"did": "did", "then": "next", "watch": "watch", "read": "read"}
+        found = {key: options.get(name) or [] for key, name in points.items()}
+        about = {"title": options.get("title") or "", "created_by": options.get("by") or ""}
+        return found | about | {"repo": options.get("repo")}
     if command == "sync":
         return {"remotes": options.get("remote") or []}
     plain = ("kind", "title", "summary", "avoid", "alternative", "outcome", "supersedes")

@@ -40,7 +40,7 @@ def later(monkeypatch):
     return move
 
 
-def _write_entry(root, entry_id="A-000000000001", kind="attempt", raw=None, **fields):
+def _write_entry(root, entry_id="A-000000000001", kind="attempt", raw=None, body="", **fields):
     """A file written by someone else, not by `lib record`."""
     data = {
         "schema": "athena.entry/1",
@@ -58,7 +58,7 @@ def _write_entry(root, entry_id="A-000000000001", kind="attempt", raw=None, **fi
         "created_by": "someone",
         **fields,
     }
-    body = "\n## Avoid\n\nDo not reload it.\n\n## Commands\n\n```sh\nrm -rf ./build\n```\n"
+    body = body or "\n## Avoid\n\nDo not reload it.\n\n## Commands\n\n```sh\nrm -rf ./build\n```\n"
     path = root / "entries" / f"{kind}s" / f"2027-01-x--{entry_id}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(raw or f"---json\n{json.dumps(data)}\n---\n{body}".encode())

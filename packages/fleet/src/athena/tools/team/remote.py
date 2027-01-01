@@ -1,0 +1,258 @@
+"""A team's board as its members see it: each look or change is one short SSH request to the hub.
+
+What the hub says is other people's text, so it's checked and cleaned here like a file's. If the
+hub can't be reached, nothing is claimed: notes wait on this machine, and everything else says no.
+"""
+
+import fcntl
+import json
+import os
+import re
+import secrets
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from athena.contract.agent import agent_clean
+from athena.core import board, parts, settings
+from athena.core.board import BoardError, Task
+from athena.domains.fleet import team
+from athena.tools.team import hub
+
+_TASK = re.compile(r"t[0-9]{1,4}")
+_WHO = re.compile(r"[A-Za-z0-9._-]{0,60}")
+STATES = ("open", "claimed", "blocked", "done")
+MAX_WAITING = 200
+
+
+class Unreachable(BoardError):
+    """The hub didn't answer, so nobody knows whether it's up."""
+
+
+def key_file() -> Path:
+    return settings.config_dir() / "team" / "id_ed25519"
+
+
+def hosts_file(project_id: str) -> Path:
+    return settings.config_dir() / "team" / f"{team.project(project_id)}.known_hosts"
+
+
+def destination(entry: dict) -> list[str]:
+    options = {
+        "IdentitiesOnly": "yes",
+        "IdentityAgent": "none",
+        "PreferredAuthentications": "publickey",
+        "UserKnownHostsFile": str(hosts_file(entry["id"])),
+        "GlobalKnownHostsFile": "/dev/null",
+        "HostKeyAlgorithms": "ssh-ed25519",
+    }
+    flags = [word for name, value in options.items() for word in ("-o", f"{name}={value}")]
+    where = ("-p", str(int(entry["port"])), "-l", str(entry["user"]))
+    return [*flags, "-i", str(key_file()), *where, "--", str(entry["host"])]
+
+
+def ask(entry: dict, text: str, command: str = "") -> tuple[int | None, str, str]:
+    return parts.provider("team_ssh").exchange(destination(entry), command, text)
+
+
+def _why(code: int | None, errors: str) -> BoardError:
+    low = errors.casefold()
+    if "host key" in low or "host identification" in low:
+        return BoardError(
+            "The hub's key isn't the one in your invite, so Athena didn't connect. Ask the owner."
+        )
+    if "permission denied" in low:
+        return BoardError("The hub refused your key. Your invite may have ended. Ask the owner.")
+    if code == 255 or code is None:
+        return Unreachable("The hub didn't answer. Finish what you hold, and try again later.")
+    return BoardError("The hub answered with something that isn't a board.")
+
+
+def _task(data: dict) -> Task:
+    """A task as the hub sent it, or an error. Its text is cleaned, as it's other people's."""
+    if not _TASK.fullmatch(str(data["id"])) or data["state"] not in STATES:
+        raise ValueError("not a task")
+    people = (str(data["who"]), str(data["added_by"]))
+    notes = [tuple(str(part) for part in note) for note in data["notes"]][:1000]
+    if not all(_WHO.fullmatch(who) for who in (*people, *(note[1] for note in notes))):
+        raise ValueError("not a name")
+    return Task(
+        data["id"],
+        agent_clean(str(data["title"]), board.MAX_TITLE).replace("\n", " "),
+        agent_clean(str(data["detail"]), board.MAX_TEXT),
+        people[1],
+        tuple(str(name) for name in data["after"] if _TASK.fullmatch(str(name))),
+        data["state"],
+        people[0],
+        int(data["changed"]),
+        [
+            (kind, who, agent_clean(text, board.MAX_TEXT))
+            for kind, who, text in notes
+            if kind in ("claim", "note", "done", "block", "release")
+        ],
+    )
+
+
+class TeamBoard(board.Board):
+    shared = True
+
+    def __init__(self, project: Path, entry: dict) -> None:
+        self.project, self.entry = project, entry
+        place = settings.state_dir() / "team"
+        name = team.project(str(entry.get("id")))
+        self.file = place / f"{name}.json"  # What the hub last said, for the Agent tasks page.
+        self.waiting = place / f"{name}.notes.jsonl"
+        self._latest: dict[str, Task] = {}
+        self.changed = ""
+
+    def _request(self, asked: dict) -> dict[str, Task]:
+        code, output, errors = ask(self.entry, json.dumps(asked))
+        # A lost answer may still have been done. Asking again with the same id changes nothing.
+        if code is None or (code and "connection" in errors.casefold() and "refused" not in errors):
+            code, output, errors = ask(self.entry, json.dumps(asked))
+        if code != 0:
+            raise _why(code, errors)
+        try:
+            said = json.loads(output)
+            if said["ok"] is not True:
+                raise BoardError(agent_clean(str(said["error"]), 300))
+            tasks = {task.id: task for task in map(_task, said["tasks"][: board.MAX_TASKS])}
+            self.changed = str(said["changed"])
+            if self.changed and self.changed not in tasks:
+                raise ValueError("not a task")
+        except (ValueError, KeyError, TypeError, RecursionError) as exc:
+            raise BoardError("The hub answered with something that isn't a board.") from exc
+        hub.write(self.file, json.dumps(said["tasks"]))
+        self._latest = tasks
+        return tasks
+
+    def latest(self) -> dict[str, Task]:
+        return self._latest
+
+    def _send(self, action: str, **words) -> dict[str, Task]:
+        """Send what's waiting first, in order, so a note never arrives after what it's about."""
+        self._deliver()
+        return self._request({"action": action, "agent": board.known_agent(), **words})
+
+    @contextmanager
+    def _notes(self) -> Iterator[None]:
+        """Hold off other agents here, so none adds a note while the file is being replaced."""
+        self.waiting.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        lock = os.open(self.waiting.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        with os.fdopen(lock, "w") as opened:
+            fcntl.flock(opened, fcntl.LOCK_EX)
+            yield
+
+    def _deliver(self) -> None:
+        if self.waiting.exists():
+            with self._notes():
+                self._deliver_all()
+
+    def _deliver_all(self) -> None:
+        try:
+            rows = self.waiting.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            return
+        refused = []
+        while rows:
+            try:
+                self._request(json.loads(rows[0]))
+            except Unreachable:
+                raise
+            except (BoardError, ValueError) as exc:
+                refused.append(json.dumps({"note": rows[0], "why": str(exc)}))
+            rows.pop(0)
+            hub.write(self.waiting, "".join(row + "\n" for row in rows))
+        self.waiting.unlink(missing_ok=True)
+        if refused:
+            kept = self.waiting.with_suffix(".refused.jsonl")
+            flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
+            with os.fdopen(os.open(kept, flags, 0o600), "a") as out:
+                out.writelines(row + "\n" for row in refused)
+            raise BoardError(f"The hub refused {len(refused)} waiting notes. They're in {kept}.")
+
+    def known(self) -> dict[str, Task]:
+        try:
+            said = json.loads(self.file.read_text(encoding="utf-8"))
+            return {task.id: task for task in map(_task, said)}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+
+    def tasks(self) -> dict[str, Task]:
+        return self._send("list")
+
+    def show(self, name: str) -> dict[str, Task]:
+        return self._send("show", task=name)
+
+    def add(self, title, detail="", after=(), who="", request="") -> Task:
+        request = request or secrets.token_hex(16)
+        words = {"title": title, "text": detail, "after": list(after), "request": request}
+        return self._send("add", **words)[self.changed]
+
+    def change(self, kind, name="", text="", who="", request="") -> Task:
+        request = request or secrets.token_hex(16)
+        words = {"task": name, "text": text, "request": request}
+        try:
+            return self._send(kind, **words)[self.changed]
+        except Unreachable as exc:
+            if kind != "note" or not text.strip():
+                raise
+            self._keep({"action": kind, "agent": board.known_agent(), **words})
+            raise board.Queued(
+                "The hub didn't answer. Your note is kept here, and goes with your next request."
+            ) from exc
+
+    def _keep(self, asked: dict) -> None:
+        with self._notes():
+            self._add_waiting(asked)
+
+    def _add_waiting(self, asked: dict) -> None:
+        try:
+            rows = self.waiting.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            rows = []
+        if len(rows) >= MAX_WAITING:
+            raise BoardError(f"{MAX_WAITING} notes are already waiting for the hub.")
+        hub.write(self.waiting, "".join(row + "\n" for row in [*rows, json.dumps(asked)]))
+
+    def count_waiting(self) -> int:
+        try:
+            return len(self.waiting.read_text(encoding="utf-8").splitlines())
+        except OSError:
+            return 0
+
+
+def open_board(project: Path, entry: dict) -> board.Board:
+    try:
+        if entry.get("hub") == "here":
+            return hub.hub_board(str(entry.get("id")), project)
+        return TeamBoard(project, entry)
+    except team.TeamError as exc:
+        raise BoardError(str(exc)) from exc
+
+
+def join(project: Path, invite: team.Invite) -> dict[str, Task]:
+    """Pin the hub's key, make sure it gives no shell, and read the board once."""
+    entry = {
+        "id": invite.project,
+        "hub": "ssh",
+        "host": invite.host,
+        "port": invite.port,
+        "user": invite.user,
+        "name": invite.name,
+        "until": team.stamp(invite.until),
+    }
+    known = invite.host if invite.port == 22 else f"[{invite.host}]:{invite.port}"
+    hub.write(hosts_file(invite.project), f"{known} {invite.hostkey}\n")
+    word = f"shell-{secrets.token_hex(8)}"
+    code, output, errors = ask(entry, "", f"echo {word}")
+    if word in output or code == 0:
+        raise BoardError(
+            "The hub gave you a shell, so your key isn't limited to the board. Nothing was "
+            "joined. Tell the owner: Tailscale SSH may be answering on this port."
+        )
+    if hub.NO_SHELL not in errors:
+        raise _why(code, errors)
+    tasks = TeamBoard(project, entry).tasks()
+    hub.remember(project, entry)
+    return tasks

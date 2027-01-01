@@ -38,6 +38,7 @@ NO_JSON = {
     "overview trust add": "one change",
     "overview trust remove": "one change",
     "fleet enroll": "one change",
+    "team serve-one": "sshd runs it, and it always answers in JSON",
     "fleet unenroll": "one change",
     "recipes copy": "prints a path",
     "recon radio forget": "one change",

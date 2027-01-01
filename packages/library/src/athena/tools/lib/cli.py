@@ -12,6 +12,7 @@ EXAMPLES = """\
 Examples:
 athena lib preflight fix the wifi driver    what to know before starting
 athena lib record attempt "Reloading iwlwifi" --outcome dead_end --avoid "It hangs"
+athena lib handoff                          what the last session left for you
 athena lib show A-0123456789ab              read an entry before trusting it
 athena lib verify A-0123456789ab            a person says it's right
 athena lib trust                            read the library a cloned project came with
@@ -76,6 +77,30 @@ def show(
 ) -> None:
     """One entry in full."""
     _run("show", dict(locals()))
+
+
+@app.command()
+def handoff(
+    title: Annotated[
+        str, typer.Argument(help="What was being done. With none, it shows the last one.")
+    ] = "",
+    next: Annotated[
+        list[str] | None, typer.Option("--next", help="What to do next. Repeat for more.")
+    ] = None,
+    watch: Annotated[list[str] | None, typer.Option("--watch", help="What could go wrong.")] = None,
+    read: Annotated[
+        list[str] | None, typer.Option("--read", help="A file or an entry's id to read first.")
+    ] = None,
+    did: Annotated[list[str] | None, typer.Option("--did", help="What's finished.")] = None,
+    by: Annotated[str, typer.Option("--by", help="Who wrote it.")] = "",
+    repo: RepoOption = None,
+    as_json: JsonOption = False,
+    fmt: FormatOption = None,
+    detail: DetailOption = None,
+    max_bytes: BytesOption = None,
+) -> None:
+    """Leave the next session what it needs, or read what the last one left."""
+    _run("handoff", dict(locals()))
 
 
 @app.command()

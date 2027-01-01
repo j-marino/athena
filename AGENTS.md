@@ -11,6 +11,13 @@ uv run python scripts/trial.py  # CTF regression check
 
 Commit only when the tests exit with `0`. Don't judge by the word "passed".
 
+## Work with Athena itself
+
+- Start: `athena lib handoff`, then `athena lib preflight <task>`. Find other commands with `athena agent find <words>`.
+- Take work with `athena agent task next`, and end it with `athena agent task done <ID> "what changed"`.
+- Save what didn't work: `athena lib record attempt "..." --outcome dead_end --avoid "..." --scope project`.
+- End: `athena lib handoff "what this was" --next "..." --watch "..."`. It replaces the last one.
+
 ## Layout
 
 - `src/athena/`: core. It works with no part installed.

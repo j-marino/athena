@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from rich.text import Text
-from textual import on
+from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import OptionList
@@ -14,6 +14,7 @@ from athena.tui.pane import ToolPane
 from athena.tui.report_view import Selectable, copy_text
 from athena.tui.widgets import PromptDialog
 
+HUB_SECONDS = 15  # How often a team's board is asked for, while this page is open.
 EMPTY = (
     "No tasks for this project yet.\n\nPress a to add one, then give each agent its prompt with c. "
     "Every agent claims its own task, so no two do the same one, and hands over what it did.\n\n"
@@ -27,6 +28,28 @@ LANES = {
     "waiting": ("·", "dim", "Waiting for others"),
     "done": ("✓", "dim", "Done"),
 }
+
+
+class Unopened(board.Board):
+    """A team's board that couldn't be opened. It's empty, and every change says why."""
+
+    def __init__(self, start: Path | None, problem: str) -> None:
+        super().__init__(start)
+        self.problem = problem
+
+    def tasks(self) -> dict[str, board.Task]:
+        return {}
+
+    def _locked(self):
+        raise board.BoardError(self.problem)
+
+
+def _open(start: Path | None) -> board.Board:
+    """The project's board. If its team's can't be opened, its own is never shown in its place."""
+    try:
+        return board.open_board(start)
+    except board.BoardError as exc:
+        return Unopened(start, str(exc))
 
 
 def lane(task: board.Task, tasks: dict[str, board.Task]) -> str:
@@ -53,13 +76,14 @@ class AgentsPane(ToolPane):
 
     def __init__(self, start: Path | None = None) -> None:
         super().__init__()
-        self._board = board.Board(start)
+        self._board = _open(start)
         known = board.boards()
         if start is None and known and self._board.project not in known:
             # Started outside any project with tasks, so show the one last worked on.
-            self._board = board.Board(known[0])
+            self._board = _open(known[0])
         self._tasks: dict[str, board.Task] = {}
         self._seen = -1
+        self._told = ""
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="agents-body"):
@@ -71,11 +95,34 @@ class AgentsPane(ToolPane):
     def on_mount(self) -> None:
         self._reload()
         self.set_interval(1, self._watch)
+        self.set_interval(HUB_SECONDS, self._ask_hub)
+        self._ask_hub()
 
     def _watch(self) -> None:
         # Only while someone can see it. A hidden page reads nothing.
         if self.is_on_screen and self._changed() != self._seen:
             self._reload()
+
+    def _ask_hub(self) -> None:
+        """Ask a team's hub for its board, which may take a moment. Only while the page is open."""
+        if isinstance(self._board, Unopened):
+            self._say_once(self._board.problem)
+        if self._board.shared and self.is_on_screen:
+            self._from_hub(self._board)
+
+    @work(thread=True, exclusive=True, group="hub", exit_on_error=False)
+    def _from_hub(self, shared: board.Board) -> None:
+        problem = ""
+        try:
+            shared.tasks()
+        except (board.BoardError, OSError) as exc:
+            problem = str(exc)
+        self.app.call_from_thread(self._say_once, problem)
+
+    def _say_once(self, problem: str) -> None:
+        if problem and problem != self._told:
+            self.app.notify(problem, markup=False)
+        self._told = problem
 
     def _changed(self) -> int:
         try:
@@ -86,7 +133,7 @@ class AgentsPane(ToolPane):
     def _reload(self, keep: str | None = None) -> None:
         self._seen = self._changed()
         keep = keep or self._current_id()
-        self._tasks = self._board.tasks()
+        self._tasks = self._board.known()
         lanes: dict[str, list[board.Task]] = {name: [] for name in LANES}
         for task in self._tasks.values():
             lanes[lane(task, self._tasks)].append(task)
@@ -134,12 +181,24 @@ class AgentsPane(ToolPane):
         self.query_one("#agents-text", Selectable).update(Text(text))
 
     def _change(self, action, *args) -> None:
+        if self._board.shared:
+            self._change_there(action, *args)
+            return
         try:
             task = action(*args)
         except (board.BoardError, OSError) as exc:
             self.app.notify(str(exc), markup=False)
             return
         self._reload(task.id)
+
+    @work(thread=True, group="hub-change", exit_on_error=False)
+    def _change_there(self, action, *args) -> None:
+        try:
+            task = action(*args)
+        except (board.BoardError, board.Queued, OSError) as exc:
+            self.app.call_from_thread(self.app.notify, str(exc), markup=False)
+            return
+        self.app.call_from_thread(self._reload, task.id)
 
     def _edit(self, kind: str, name: str, text: str = "") -> board.Task:
         # Whoever presses a key here is a person, even in a terminal an agent's tools opened.
@@ -175,8 +234,9 @@ class AgentsPane(ToolPane):
             self.app.notify("No other project has tasks yet.")
             return
         here = known.index(self._board.project) if self._board.project in known else -1
-        self._board = board.Board(known[(here + 1) % len(known)])
+        self._board = _open(known[(here + 1) % len(known)])
         self._reload()
+        self._ask_hub()
 
     def action_copy_prompt(self) -> None:
         if task := self._current():

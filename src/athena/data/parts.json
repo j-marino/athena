@@ -123,10 +123,14 @@
    "title": "Fleet",
    "summary": "Your own machines on your tailnet: which are up, and how each is doing.",
    "tools": [
-    "fleet"
+    "fleet",
+    "team"
    ],
    "topics": [
     "fleet",
+    "team",
+    "teammate",
+    "hackathon",
     "tailscale",
     "tailnet",
     "my machines"

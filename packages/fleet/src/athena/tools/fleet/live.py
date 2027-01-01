@@ -48,14 +48,16 @@ def arguments(address: str, user: str | None, known_hosts: str | None) -> list[s
     return ["ssh", "-T", *flags, *(["-l", user] if user else []), "--", address, "sh -s"]
 
 
-def _run(argv: list[str], script: str) -> tuple[int | None, str, str]:
+def _run(
+    argv: list[str], script: str, seconds: float = TOTAL_SECONDS
+) -> tuple[int | None, str, str]:
     """Exit code (None if it took too long or said too much), output and errors."""
     with tempfile.TemporaryFile() as source:
         source.write(script.encode())
         source.seek(0)
         child = subprocess.Popen(argv, stdin=source, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     output, errors = bytearray(), bytearray()
-    deadline = time.monotonic() + TOTAL_SECONDS
+    deadline = time.monotonic() + seconds
     code = None
     try:
         with selectors.DefaultSelector() as selector:
@@ -84,6 +86,17 @@ def _run(argv: list[str], script: str) -> tuple[int | None, str, str]:
         child.stdout.close()
         child.stderr.close()
     return code, output.decode("utf-8", "replace"), errors[-4096:].decode("utf-8", "replace")
+
+
+def exchange(destination: list[str], command: str, text: str) -> tuple[int | None, str, str]:
+    """Send text to a team's hub, and get its answer. For the team tool, through `team_ssh`.
+
+    `destination` is that tool's options and address. Nothing in your own SSH settings applies, so
+    what it connects to is only what the invite said and a person agreed to.
+    """
+    flags = arguments("", None, None)[2:-3]
+    argv = ["ssh", "-F", "/dev/null", "-T", *flags, *destination, *([command] if command else [])]
+    return _run(argv, text, 20)
 
 
 def _why(code: int | None, errors: str, address: str) -> str:
