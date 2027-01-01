@@ -12,6 +12,7 @@ from rich.text import Text
 import athena.contract as contract_module
 from athena.contract import EXIT_FAILED, EXIT_MISSING_CAPABILITY, SCHEMA, data_envelope
 from athena.core import parts, root_guard
+from athena.core.distro import install_hint
 from athena.core.registry import Discovery, discover
 from athena.core.sanitize import sanitize
 
@@ -241,7 +242,7 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
                 "working"
                 if data["sandbox"]
                 else "not available. Without it, "
-                + "recipes and game levels can't run: sudo dnf install bubblewrap"
+                + f"recipes and game levels can't run: {install_hint('bubblewrap')}"
             )
         )
         print(f"Shell hook: {', '.join(data['shell_hook']) or 'not installed'}")

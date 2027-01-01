@@ -35,6 +35,7 @@ from http.cookiejar import CookieJar, DefaultCookiePolicy
 
 import httpx
 
+from athena.core.distro import install_hint
 from athena.domains.recon import network
 from athena.tools.recon import lan_wire
 
@@ -643,6 +644,6 @@ def _finish(data: dict, neighbours, makers, network_) -> None:
         if not macs or any(found.values())
         else {
             "status": "failed",
-            "reason": "No maker could be named. Is hwdata installed? sudo dnf install hwdata",
+            "reason": f"No maker could be named. Is hwdata installed? {install_hint('hwdata')}",
         }
     )

@@ -109,6 +109,34 @@ COMMANDS = {
         "(REJECT|DROP).*SRC=",
     ),
 }
+# Newer than some saved snapshots, so a snapshot without them is still accepted.
+OPTIONAL_COMMANDS = {
+    "ssh_deb_active": ("systemctl", "is-active", "ssh"),
+    "ssh_deb_enabled": ("systemctl", "is-enabled", "ssh"),
+    "ssh_socket_active": ("systemctl", "is-active", "ssh.socket"),
+    "ssh_socket_enabled": ("systemctl", "is-enabled", "ssh.socket"),
+    "log_ssh_deb": (
+        "journalctl",
+        "-u",
+        "ssh",
+        "--since",
+        "-7d",
+        "-o",
+        "cat",
+        "--no-pager",
+        "-g",
+        "Failed |Invalid user|Accepted ",
+    ),
+    "nft_ruleset": ("nft", "list", "ruleset"),
+    "dpkg_kernels": (
+        "dpkg-query",
+        "--show",
+        "--showformat=${db:Status-Abbrev}\t${Package}\t${Version}\n",
+        "linux-image-[0-9]*",
+    ),
+    "ip_addrs": ("ip", "-j", "addr", "show"),
+}
+CPUINFO_BYTES = 64 * 1024
 # Some can wait on a daemon that isn't there. A slow one shouldn't hold up the rest.
 _TIMEOUTS = {"bluetooth": 5, "wifi": 5, "firewall_services": 5}
 PROC_FILES = {
@@ -166,6 +194,48 @@ def _read_small(path: str) -> str:
         return ""
 
 
+def _read_head(path: str, limit: int) -> str:
+    try:
+        with open(path, "rb") as source:
+            return source.read(limit).decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def _wireless_ifaces(root: Path = Path("/sys/class/net")) -> str | None:
+    """Names of the Wi-Fi interfaces, one a line. None if sysfs can't be listed."""
+    try:
+        return "\n".join(sorted(p.name for p in root.iterdir() if (p / "wireless").is_dir()))
+    except OSError:
+        return None
+
+
+def _rfkill_sysfs(root: Path = Path("/sys/class/rfkill")) -> str | None:
+    """The radios and whether each is blocked, as JSON. None if the kernel doesn't list them."""
+    try:
+        folders = sorted(root.glob("rfkill*")) if root.is_dir() else None
+    except OSError:
+        return None
+    if folders is None:
+        return None
+    radios = [
+        {key: _read_small(str(folder / key)).strip() for key in ("name", "type", "soft", "hard")}
+        for folder in folders
+    ]
+    return json.dumps(radios)
+
+
+def _system_files() -> dict[str, str]:
+    files = {name: _read_small(path) for name, path in PROC_FILES.items()}
+    files["cpuinfo"] = _read_head("/proc/cpuinfo", CPUINFO_BYTES)
+    files["apparmor_sysfs"] = _read_small("/sys/module/apparmor/parameters/enabled")
+    # Left out when they can't be read, so "none there" and "couldn't look" stay different.
+    for name, value in (("wireless_ifaces", _wireless_ifaces()), ("rfkill_sysfs", _rfkill_sysfs())):
+        if value is not None:
+            files[name] = value
+    return files
+
+
 def trusted_file() -> Path:
     return settings.config_dir() / "trusted-networks.json"
 
@@ -208,13 +278,14 @@ def read_collected() -> dict | None:
 
 def collect() -> dict:
     """Read everything once. Slow commands run side by side, and none of them change anything."""
+    host = system_host.describe()
     with ThreadPoolExecutor(max_workers=8) as pool:
         futures = {
             name: pool.submit(probe.run, argv, _TIMEOUTS.get(name, probe.DEFAULT_TIMEOUT))
-            for name, argv in COMMANDS.items()
+            for name, argv in (COMMANDS | OPTIONAL_COMMANDS).items()
         }
-        # dnf is the slowest thing here, so it shouldn't wait for the rest to finish first.
-        packages = pool.submit(package_checks.collect_sources, package_checks.FAST)
+        # The package manager is the slowest, so it shouldn't wait for the rest to finish first.
+        packages = pool.submit(package_checks.collect_sources, package_checks.FAST, host)
     sources = {}
     for name, future in futures.items():
         result = future.result()
@@ -231,14 +302,14 @@ def collect() -> dict:
         "schema": SNAPSHOT_SCHEMA,
         "kind": "overview",
         "collected_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "host": system_host.describe(),
+        "host": host,
         "user": _user_name(sources),
         "sources": sources,
         "packages": {
-            "cache_updated": package_checks.cache_updated(),
+            "cache_updated": package_checks.cache_updated(host),
             "sources": packages.result(),
         },
-        "files": {name: _read_small(path) for name, path in PROC_FILES.items()},
+        "files": _system_files(),
         "authorized_keys": keys,
         "screen_lock": _read_small(str(home / ".config" / "kscreenlockerrc")),
         "backup_tools": [tool for tool in BACKUP_TOOLS if shutil.which(tool)],
@@ -271,6 +342,14 @@ def check_snapshot(data: object) -> dict:
         source = sources.get(name)
         if not isinstance(source, dict) or not isinstance(source.get("stdout"), str):
             raise BadSnapshot(f"This snapshot is missing {name}.")
+    for name in OPTIONAL_COMMANDS:
+        source = sources.get(name)
+        if source is not None and not (
+            isinstance(source, dict) and isinstance(source.get("stdout"), str)
+        ):
+            raise BadSnapshot(f"This snapshot has unreadable data for {name}.")
+    if not all(isinstance(text, str) for text in data["files"].values()):
+        raise BadSnapshot("This snapshot has unreadable files.")
     if not isinstance(data.get("host"), dict):
         raise BadSnapshot("This snapshot doesn't say which system it's from.")
     return data

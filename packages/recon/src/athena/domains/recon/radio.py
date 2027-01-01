@@ -215,7 +215,7 @@ def _kept_scan(scan: dict, names: bool) -> dict:
 def _failure(result: probe.ProbeResult) -> str:
     if result.ok:
         return ""
-    if result.failure == "failed" and result.exit_code is not None:
+    if result.failure in ("failed", "permission_denied") and result.exit_code is not None:
         return f"failed (exit {result.exit_code})"
     return result.failure or "failed"
 

@@ -7,13 +7,31 @@ time and output limits. A check can never run a command built from text it read 
 
 import os
 import re
+import selectors
 import shutil
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 DEFAULT_TIMEOUT = 30
+_CHUNK = 64 * 1024
+_STDERR_KEPT = 4096
+# Admin tools like sshd, nft and ufw live in sbin, which a normal user's PATH may not have.
+_SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+_PERMISSION = re.compile(
+    rb"permission denied|operation not permitted|must be root|need to be root|are you root"
+    rb"|insufficient privileges",
+    re.IGNORECASE,
+)
+
+
+def _search_path(current: str) -> str:
+    parts = [*current.split(os.pathsep), *_SYSTEM_PATH.split(os.pathsep)]
+    return os.pathsep.join(dict.fromkeys(part for part in parts if part))
+
+
 # Plain and fixed, so results don't depend on the language or a pager.
 # The newest warnings and errors of this boot, as JSON, for `athena system journal`.
 JOURNAL_WARNINGS_ARGV = (
@@ -38,6 +56,7 @@ _ENVIRONMENT = {
     "PAGER": "cat",
     "SYSTEMD_PAGER": "",
     "MANWIDTH": "200",
+    "PATH": _search_path(os.environ.get("PATH", "")),
 }
 ALLOWED: frozenset[tuple[str, ...]] = frozenset(
     {
@@ -121,6 +140,38 @@ ALLOWED: frozenset[tuple[str, ...]] = frozenset(
             "(REJECT|DROP).*SRC=",
         ),
         JOURNAL_WARNINGS_ARGV,
+        ("systemd-analyze", "blame", "--no-pager"),
+        # Simulations only (-s), without locking, so nothing is installed, removed or downloaded.
+        ("apt-get", "-s", "-o", "Debug::NoLocking=1", "upgrade"),
+        ("apt-get", "-s", "-o", "Debug::NoLocking=1", "--with-new-pkgs", "upgrade"),
+        ("apt-get", "-s", "-o", "Debug::NoLocking=1", "autoremove"),
+        ("apt-get", "-s", "-o", "Debug::NoLocking=1", "check"),
+        ("dpkg", "--audit"),
+        (
+            "dpkg-query",
+            "--show",
+            "--showformat=${db:Status-Abbrev}\t${Package}\t${Version}\n",
+            "linux-image-[0-9]*",
+        ),
+        ("systemctl", "is-active", "ssh"),
+        ("systemctl", "is-enabled", "ssh"),
+        ("systemctl", "is-active", "ssh.socket"),
+        ("systemctl", "is-enabled", "ssh.socket"),
+        (
+            "journalctl",
+            "-u",
+            "ssh",
+            "--since",
+            "-7d",
+            "-o",
+            "cat",
+            "--no-pager",
+            "-g",
+            "Failed |Invalid user|Accepted ",
+        ),
+        ("nft", "list", "ruleset"),
+        ("tailscale", "status", "--json"),
+        ("tailscale", "debug", "prefs"),
     }
 )
 # Recon's commands (docs/recon-plan.md, 9.4), each with how long it may take. Each only reads what
@@ -207,6 +258,8 @@ ROOT_ALLOWED: frozenset[tuple[str, ...]] = frozenset(
         # USBGuard's devices and rules, which only root may read (docs/recon-plan.md, 3.1).
         ("usbguard", "list-devices"),
         ("usbguard", "list-rules"),
+        ("nft", "list", "ruleset"),
+        ("ufw", "status", "verbose"),
     }
 )
 _PROGRAM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,60}")
@@ -281,23 +334,76 @@ def run_as_root(argv: tuple[str, ...], timeout: int = DEFAULT_TIMEOUT) -> ProbeR
 
 
 def _execute(argv: tuple[str, ...], timeout: int) -> ProbeResult:
-    if shutil.which(argv[0]) is None:
+    env = {**os.environ, **_ENVIRONMENT}
+    env["PATH"] = _search_path(os.environ.get("PATH", ""))
+    if shutil.which(argv[0], path=env["PATH"]) is None:
         return ProbeResult(argv, failure="missing_program")
+    cap = OUTPUT_CAPS.get(argv, MAX_OUTPUT_BYTES)
     try:
-        done = subprocess.run(
+        child = subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=timeout,
-            env={**os.environ, **_ENVIRONMENT},
-            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
         )
+    except OSError:
+        return ProbeResult(argv, failure="failed")
+    try:
+        output, errors, truncated = _drain(child, cap, time.monotonic() + timeout)
+        if truncated:
+            _stop(child)
     except subprocess.TimeoutExpired:
         return ProbeResult(argv, failure="timeout")
     except OSError:
         return ProbeResult(argv, failure="failed")
-    cap = OUTPUT_CAPS.get(argv, MAX_OUTPUT_BYTES)
-    text = done.stdout[:cap].decode("utf-8", "replace")
-    truncated = len(done.stdout) > cap
-    failure = "" if done.returncode == 0 else "failed"
-    return ProbeResult(argv, text, done.returncode, failure, truncated)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        child.stdout.close()
+        child.stderr.close()
+    text = output[:cap].decode("utf-8", "replace")
+    if truncated:
+        # It was stopped for saying too much, so its exit code says nothing.
+        return ProbeResult(argv, text, None, "", True)
+    failure = ""
+    if child.returncode != 0:
+        failure = "permission_denied" if _PERMISSION.search(errors) else "failed"
+    return ProbeResult(argv, text, child.returncode, failure)
+
+
+def _drain(child: subprocess.Popen, cap: int, deadline: float) -> tuple[bytes, bytes, bool]:
+    """Read both pipes as they fill, keeping no more than `cap` of stdout and a little of stderr.
+
+    Stops as soon as stdout is over the cap. Raises TimeoutExpired at the deadline.
+    """
+    output, errors = bytearray(), bytearray()
+    with selectors.DefaultSelector() as selector:
+        selector.register(child.stdout, selectors.EVENT_READ, output)
+        selector.register(child.stderr, selectors.EVENT_READ, errors)
+        while selector.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired(child.args, 0)
+            for key, _events in selector.select(left):
+                chunk = os.read(key.fd, _CHUNK)
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                elif key.data is errors:
+                    errors += chunk[: _STDERR_KEPT - len(errors)]
+                else:
+                    output += chunk[: cap + 1 - len(output)]
+                    if len(output) > cap:
+                        return bytes(output), bytes(errors), True
+    child.wait(max(0.0, deadline - time.monotonic()))
+    return bytes(output), bytes(errors), False
+
+
+def _stop(child: subprocess.Popen) -> None:
+    child.terminate()
+    try:
+        child.wait(1)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()

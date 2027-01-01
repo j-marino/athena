@@ -3,6 +3,7 @@
 import pytesseract
 from PIL import Image
 
+from athena.core import distro
 from athena.core.sanitize import sanitize
 
 # Screen text is small for Tesseract, so anything up to about 1080p gets enlarged first.
@@ -11,6 +12,12 @@ UPSCALE_BELOW = 2000
 # separate them from text, since Tesseract can score real words far lower than this.
 SHORT_WORD_LENGTH = 2
 SHORT_WORD_MIN_CONFIDENCE = 80
+
+
+def _tesseract_hint() -> str:
+    system = distro.current()
+    package = "tesseract-ocr" if system.family in ("debian", "suse") else "tesseract"
+    return distro.install_hint(package, system)
 
 
 class OCRError(Exception):
@@ -23,7 +30,7 @@ def extract_text(image: Image.Image, lang: str = "eng") -> str:
             _prepare(image), lang=lang, output_type=pytesseract.Output.DICT
         )
     except pytesseract.TesseractNotFoundError as exc:
-        raise OCRError("Tesseract isn't installed. Try: sudo dnf install tesseract") from exc
+        raise OCRError(f"Tesseract isn't installed. Try: {_tesseract_hint()}") from exc
     except (pytesseract.TesseractError, RuntimeError, OSError) as exc:
         raise OCRError(f"Tesseract failed: {exc}") from exc
     return sanitize(_rebuild_text(data))

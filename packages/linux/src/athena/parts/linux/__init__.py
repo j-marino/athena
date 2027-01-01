@@ -16,6 +16,7 @@ PART = Part(
         "assist": "athena.domains.shell.assist",
         "command_help": "athena.domains.shell.command_help",
         "commands": "athena.domains.system.commands",
+        "overview_judge": "athena.domains.system.overview.rules",
     },
     help="""
 athena overview               your machine on one screen: who can get in, what to improve

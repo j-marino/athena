@@ -21,6 +21,7 @@ CHECK_NAMES = {
     "accounts.sudo_self": "whether you can use sudo without a password",
     "accounts.empty_passwords": "whether any account has no password",
     "network.wifi": "the Wi-Fi network you're on",
+    "network.route": "how this machine reaches the internet",
     "ports.listening": "which ports are open",
     "bluetooth.state": "whether Bluetooth is on",
     "bluetooth.devices": "what's connected over Bluetooth",
@@ -33,6 +34,7 @@ CHECK_NAMES = {
     "updates.security": "which security updates are waiting",
     "updates.upgrades": "which ordinary updates are waiting",
     "recovery.tools": "which backup tools are set up",
+    "health.cpu_isa": "which instructions your processor has",
     "health.memory": "how much memory is free",
     "health.pressure_cpu": "how often programs wait for the processor",
     "health.pressure_memory": "how often programs wait for memory",
@@ -56,6 +58,7 @@ CHECK_NAMES = {
 # Why a check didn't run, finishing "because ...".
 REASONS = {
     "needs_root": "it needs root",
+    "permission_denied": "it needs more permission than your account has",
     "output_truncated": "there was too much to read",
     "entry_limit": "only the newest 4000 lines are read",
     "too_many_kinds": "only 100 kinds are listed",

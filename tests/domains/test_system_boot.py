@@ -184,7 +184,7 @@ def test_the_probe_refuses_anything_not_on_its_list():
 
 
 def test_the_probe_reports_a_missing_program(monkeypatch):
-    monkeypatch.setattr(probe.shutil, "which", lambda name: None)
+    monkeypatch.setattr(probe.shutil, "which", lambda name, path=None: None)
     assert probe.run(boot.TIME_COMMAND).failure == "missing_program"
 
 

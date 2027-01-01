@@ -29,9 +29,9 @@ athena packages               updates, security fixes and leftovers
 athena packages --deep        also look for broken dependencies, which takes about a minute
 athena packages --json        the same, for a script or an AI to read
 
-It only uses what dnf has already downloaded, so nothing goes over the network, and it says how old
-that is. It changes nothing. Any command it suggests is yours to run, and dnf asks before changing
-anything. Only dnf is understood so far."""
+It only uses what your package manager has already downloaded, so nothing goes over the network,
+and it says how old that is. It changes nothing. Any command it suggests is yours to run, and it
+asks before changing anything. dnf and apt are understood so far."""
 app = typer.Typer(epilog=EXAMPLES)
 console = Console()
 err_console = Console(stderr=True)
@@ -49,8 +49,9 @@ WORDS = replace(
     reasons={
         **wording.REASONS,
         "slow_add_deep": "it's slow, so add --deep to include it",
-        "missing_program": "dnf isn't on this system",
-        "failed": "dnf couldn't answer, maybe because its data hasn't been downloaded yet",
+        "missing_program": "the package manager isn't on this system",
+        "failed": "the package manager couldn't answer, maybe because its data hasn't been "
+        "downloaded yet",
     },
     # dnf's history undo can't always put things back as they were, so it's only "may".
     undo_label="Later, this may undo it: ",

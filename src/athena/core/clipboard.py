@@ -5,6 +5,8 @@ import subprocess
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
+from athena.core.distro import install_hint
+
 MAX_WATCHED_BYTES = 64 * 1024
 READ_TIMEOUT = 3.0
 # Set by password managers such as KeePassXC on anything secret.
@@ -41,7 +43,9 @@ def copy(text: str) -> None:
             timeout=5,
         )
     except FileNotFoundError as exc:
-        raise ClipboardError("wl-copy isn't installed. Try: sudo dnf install wl-clipboard") from exc
+        raise ClipboardError(
+            f"wl-copy isn't installed. Try: {install_hint('wl-clipboard')}"
+        ) from exc
     except (subprocess.SubprocessError, OSError) as exc:
         raise ClipboardError(f"Couldn't copy to the clipboard: {exc}") from exc
     _last_copied = text
@@ -63,7 +67,7 @@ async def watch_clipboard() -> AsyncIterator[ClipboardChange]:
         )
     except OSError as exc:
         raise ClipboardError(
-            "wl-paste isn't installed. Try: sudo dnf install wl-clipboard"
+            f"wl-paste isn't installed. Try: {install_hint('wl-clipboard')}"
         ) from exc
     try:
         while await process.stdout.readline():

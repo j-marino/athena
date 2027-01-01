@@ -7,6 +7,8 @@ it yet, so it refuses, and says how to override that.
 
 import os
 
+from athena.core.distro import install_hint
+
 ALLOW_FLAG = "--allow-root"
 _HELP_FLAGS = {"-h", "--help"}
 # These read challenge files, including any section you've added, as the TUI can too. With root, a
@@ -34,7 +36,7 @@ REFUSED = (
 )
 NEEDS_SANDBOX = (
     "Athena won't read files as root without its sandbox, because a crafted file could then take "
-    "over your machine. Install bubblewrap (sudo dnf install bubblewrap), or run it without sudo."
+    f"over your machine. Install bubblewrap ({install_hint('bubblewrap')}), or run it without sudo."
 )
 
 
