@@ -4,6 +4,8 @@
 
 A Linux toolkit for you and your AI agents: check a machine's health and security, share tasks and notes between agents, and look things up. It has a terminal interface and a command line, and there's no AI inside. Answers come from written rules, so anyone can check them.
 
+This is **athena-lite**: Athena without its CTF and recon parts. The full version is on [`main`](https://github.com/j-marino/athena/tree/main).
+
 > **Early development.** Expect bugs and false positives, and check anything important yourself.
 
 ## Install
@@ -14,7 +16,7 @@ Athena needs Linux, [uv](https://docs.astral.sh/uv/getting-started/installation/
 sudo dnf install bubblewrap wl-clipboard tesseract        # Fedora
 sudo apt install bubblewrap wl-clipboard tesseract-ocr    # Debian, Ubuntu
 
-git clone https://github.com/j-marino/athena.git && cd athena
+git clone -b athena-lite https://github.com/j-marino/athena.git athena-lite && cd athena-lite
 uv tool install '.[all]'
 ```
 

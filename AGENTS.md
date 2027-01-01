@@ -1,6 +1,6 @@
 # Athena: rules for agents and developers
 
-Rules-based Linux admin and agent-memory toolkit. This is the `personal` branch: `main` without the CTF and recon parts, never pushed. Python 3.13+, Typer CLI, Textual TUI, `uv`. Design: `docs/architecture.md`.
+Rules-based Linux admin and agent-memory toolkit. This is the `athena-lite` branch: `main` without the CTF and recon parts. Python 3.13+, Typer CLI, Textual TUI, `uv`. Design: `docs/architecture.md`.
 
 ```sh
 uv sync                         # core and all parts (--extra snip on Wayland desktops)
