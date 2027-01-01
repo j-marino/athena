@@ -7,14 +7,14 @@ from textual import on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, VerticalScroll
-from textual.widgets import Input, OptionList
+from textual.widgets import Input, OptionList, Static, Tree
 from textual.widgets.option_list import Option
 
 from athena.core import git_sync
 from athena.core.sanitize import sanitize
 from athena.domains.library import format as fmt
 from athena.domains.library import state, store
-from athena.tools.lib import ops, wire
+from athena.tools.lib import ops, visual, wire
 from athena.tui.pane import ToolPane
 from athena.tui.report_view import Selectable, copy_text
 from athena.tui.widgets import ConfirmDialog, PromptDialog
@@ -60,12 +60,19 @@ class LibraryPane(ToolPane):
     LibraryPane #lib-search { display: none; }
     LibraryPane #lib-search.shown { display: block; }
     LibraryPane #lib-body { height: 1fr; }
-    LibraryPane #lib-list { width: 2fr; height: 1fr; }
+    LibraryPane #lib-strip { height: 5; }
+    LibraryPane #lib-list, LibraryPane #lib-map { width: 2fr; height: 1fr; }
+    LibraryPane #lib-list { text-wrap: nowrap; text-overflow: ellipsis; }
+    LibraryPane #lib-map { display: none; background: transparent; overflow-x: hidden; }
+    LibraryPane.map #lib-map { display: block; width: 3fr; }
+    LibraryPane.map #lib-detail { width: 2fr; }
+    LibraryPane.map #lib-list { display: none; }
     LibraryPane #lib-detail { width: 3fr; height: 1fr; }
     """
     BINDINGS = [
         ("slash", "search", "Search"),
         ("f", "filter", "Filter"),
+        ("m", "map", "Map"),
         ("v", "verify", "Trust"),
         ("d", "demote", "Demote"),
         ("g", "linked", "Linked"),
@@ -84,8 +91,14 @@ class LibraryPane(ToolPane):
 
     def compose(self) -> ComposeResult:
         yield Input(placeholder="Words to look for, Esc to clear", id="lib-search", compact=True)
+        strip = Static("", id="lib-strip", classes="panel", markup=False)
+        strip.border_title = "At a glance"
+        yield strip
         with Horizontal(id="lib-body"):
             yield OptionList(id="lib-list", classes="panel", markup=False)
+            notes = Tree("Library", id="lib-map", classes="panel")
+            notes.border_title = "Map"
+            yield notes
             with VerticalScroll(id="lib-detail", classes="panel") as box:
                 box.border_title = "Note"
                 yield Selectable("Reading...", id="lib-text")
@@ -119,6 +132,8 @@ class LibraryPane(ToolPane):
 
     def _loaded(self, items: list[state.Item], hidden: str) -> None:
         self._items, self._hidden = items, hidden
+        strip = visual.strip(items, fmt.now()) if items else "Nothing here yet."
+        self.query_one("#lib-strip", Static).update(strip)
         self._fill()
 
     def _fill(self, keep: str | None = None) -> None:
@@ -130,13 +145,17 @@ class LibraryPane(ToolPane):
             for item in self._items
             if FILTERS[self._filter](item) and matches(item, self._words)
         ]
-        self._shown = {f"{item.library.scope}:{item.entry.id}": item for item in chosen}
+        self._shown = {visual.key(item): item for item in chosen}
         options.clear_options()
         options.add_options([Option(row(item), id=key) for key, item in self._shown.items()])
         options.border_title = f"{self._filter} ({len(chosen)})"
         if chosen:
             keys = list(self._shown)
             options.highlighted = keys.index(current) if current in keys else 0
+        notes = self.query_one("#lib-map", Tree)
+        with self.prevent(Tree.NodeHighlighted):
+            visual.draw(notes, chosen, self._links)
+        notes.border_title = f"Map: {self._filter} ({len(chosen)})"
         self._show_detail()
 
     def _current_key(self) -> str | None:
@@ -150,6 +169,22 @@ class LibraryPane(ToolPane):
         if item is None:
             self.app.notify("No note is selected.")
         return item
+
+    @on(Tree.NodeHighlighted, "#lib-map")
+    def _map_moved(self, event: Tree.NodeHighlighted) -> None:
+        # The list follows the map, so every key works on the same note in both.
+        if event.node.data in self._shown:
+            self.query_one("#lib-list", OptionList).highlighted = list(self._shown).index(
+                event.node.data
+            )
+
+    def action_map(self) -> None:
+        """Switch between the list and the map."""
+        self.toggle_class("map")
+        self._focus_notes()
+
+    def _focus_notes(self) -> None:
+        self.query_one("#lib-map" if self.has_class("map") else "#lib-list").focus()
 
     @on(OptionList.OptionHighlighted, "#lib-list")
     def _highlighted(self) -> None:
@@ -191,7 +226,7 @@ class LibraryPane(ToolPane):
 
     def _close_search(self) -> None:
         self.query_one("#lib-search").remove_class("shown")
-        self.query_one("#lib-list").focus()
+        self._focus_notes()
 
     @on(Input.Changed, "#lib-search")
     def _searching(self, event: Input.Changed) -> None:
@@ -221,7 +256,7 @@ class LibraryPane(ToolPane):
             return
         self._filter, self._words = "All", ""
         self.query_one("#lib-search", Input).value = ""
-        self._fill(f"{linked.library.scope}:{linked.entry.id}")
+        self._fill(visual.key(linked))
 
     def action_verify(self) -> None:
         item = self._current()

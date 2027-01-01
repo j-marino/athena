@@ -1,32 +1,31 @@
-# Athena — Agent & Developer Rules
+# Athena: rules for agents and developers
 
-Deterministic Linux admin, CTF/OSINT, and agent-memory toolkit (Python 3.13+, Typer CLI + Textual TUI, managed with `uv`). Architecture: `docs/architecture.md`.
-
-## Commands
+Rules-based Linux admin, recon, CTF and agent-memory toolkit. Python 3.13+, Typer CLI, Textual TUI, `uv`. Design: `docs/architecture.md`.
 
 ```sh
-uv sync                         # core + all parts (add --extra snip on Wayland desktops)
-uv run athena                   # Textual TUI
-uv run athena overview          # any CLI tool: athena <tool> --help
-uv run pytest -q                # test suite
-uv run ruff check . && uv run ruff format --check .
-uv run python scripts/trial.py  # CTF challenge regression check
+uv sync                         # core and all parts (--extra snip on Wayland desktops)
+uv run athena                   # the TUI; any command: athena <tool> --help
+uv run pytest -q                # behaviour, layout, lint and format
+uv run python scripts/trial.py  # CTF regression check
 ```
 
-Commit only on the test command's exit code (`0`), never by grepping output for `"passed"`.
+Commit only when the tests exit with `0`. Don't judge by the word "passed".
 
-## Workspace Layout
+## Layout
 
-- `src/athena/` holds core (`contract/`, `safety/probe.py`, `core/`, `tui/`). Core must run with zero parts installed (`tests/test_architecture.py`).
-- `packages/<part>/src/athena/` holds installable parts (`ctf`, `osint`, `screen`, `linux`, `recon`, `library`, `fleet`), sharing namespace folders `parts/`, `domains/`, and `tools/` (parts must never ship `__init__.py` in those three roots). Interactive practice games (`games`, `systems`) live on the `games` branch.
-- Each tool folder `.../tools/<name>/` defines `TOOL = Tool(name="<name>", ...)` matching its folder name (`core/registry.py`). Note `.gitignore` ignores `parts/` and `lib/` globally; negate new Athena package paths explicitly.
+- `src/athena/`: core. It works with no part installed.
+- `packages/<part>/src/athena/{parts,domains,tools}/`: a part. No `__init__.py` in those three folders. `.gitignore` ignores `parts/` and `lib/`, so add an exception for a new one.
+- `tools/<name>/` holds `TOOL = Tool(name="<name>", ...)`. Domains are pure: `collect` takes a snapshot, and `judge` reads only that.
+- Games live on the `games` branch.
 
-## Non-Negotiable Rules (`tests/test_architecture.py`)
+## Rules the tests can't check
 
-- **Strict import boundaries:** Tools never import each other. Domains never import other domains, `tools`, `tui`, `subprocess`, or network modules (`collect` snapshot -> pure `judge`). `core/`, `tui/`, `contract/`, and `safety/` never import `athena.tools`, `athena.domains`, or `athena.parts` (use `core.parts.providers(...)`). `contract/` uses Python stdlib only.
-- **Zero AI inside & zero resident daemons:** No LLM/ML/vector-DB packages anywhere. Nothing stays running in the background; optional timers are one-shot `systemd --user` units. Respect `x86-64-v1` (no AVX/AVX2) and low-RAM constraints.
-- **Zero context-window pollution:** Keep agent instructions, CLI outputs (`--format agent`), and repo Markdown concise and high-signal. Never bloat prompts with banners, unrequested `info` dumps, or dead documentation.
-- **Containment & host safety:** Never execute challenge or untrusted files. External file tools run exclusively through `core/sandbox.py` (`bubblewrap`, `--expand-environment=no` on `systemd-run`). System/recon checks read the host solely through `safety/probe.py` allowlists and `/proc` or `/sys` reads. State-changing commands are always copy-only; nothing runs a suggested command without an explicit human Run action in the sandbox.
-- **Scopes, root, & privacy:** Web requests (`tools/web/scope.py`), LAN scans (`athena recon network scope`), and fleet peers (`athena fleet`) only touch targets a human explicitly enrolled. `core/root_guard.py` refuses root except `--help`, `schema`, `explain`, and `collect`. Never claim unchecked items are fine (`skipped`/`failed`/`unsupported`). Never store Wi-Fi history or other people's device/network names (except opt-in `0600` Bluetooth memory).
-- **Untrusted text & UI responsiveness:** Sanitize external text (`core.sanitize.sanitize`, `contract.agent.agent_clean`, `markup=False` in Textual, `Text(...)` in Rich). Every finding must explain what it means and what to try (`tests/test_no_empty_findings.py`). Keep slow work in workers/isolated JSON subprocesses (never `pickle`), reuse `core/report_view.py` + `tui/report_view.py`, and keep `q Quit` visible at 100 columns (`tests/test_shell.py`).
-- **Style:** Ruff line length `100` (`uv run ruff format` before finishing). Plain, direct English without hype or unexplained jargon. Never overwrite user config, recipes, themes, or libraries.
+`tests/test_architecture.py` and Ruff enforce imports, no AI libraries, which files may start programs, no background processes, plain-text widgets and style. If one fails, fix the code, not the list. The rest is yours:
+
+- Never run challenge or untrusted files. Their tools run only through `core/sandbox.py`, and system checks only through the lists in `safety/probe.py`. Suggested commands are for a person to copy or confirm.
+- Contact only what a person enrolled: web scope, LAN scope, fleet.
+- Never call something fine if it wasn't checked. Say `skipped`, `failed` or `unsupported`.
+- Never store Wi-Fi history or other people's device or network names, except the opt-in Bluetooth memory.
+- Never overwrite a person's config, recipes, themes or notes.
+- It must run on old `x86-64-v1` machines with little memory.
+- Write plain, direct English. Keep agent output and these notes short.

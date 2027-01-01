@@ -5,98 +5,45 @@ same way, and none needs to edit another's file. The text is core's report layou
 (`athena.core.report_view`, through `domains/recon/render.py`).
 """
 
-import json
-from pathlib import Path
-from typing import Annotated
+from collections.abc import Sequence
+from typing import NoReturn
 
-import typer
 from rich.console import Console
-from rich.text import Text
 
 from athena import __version__, contract
-from athena.core import agent_output
-from athena.core.agent_options import AgentOptions
+from athena.core import agent_options
+from athena.core.agent_options import Options
 from athena.domains.recon import render, report
 
 console = Console()
 err_console = Console(stderr=True)
-JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
-StableOption = Annotated[
-    bool, typer.Option("--stable", help="With --json, leave out what differs between runs.")
-]
-SaveOption = Annotated[
-    Path | None, typer.Option("--save-snapshot", help="Save what was read to this file.")
-]
-FromOption = Annotated[
-    Path | None, typer.Option("--from-snapshot", help="Use a saved snapshot, reading nothing.")
-]
-DetailsOption = Annotated[bool, typer.Option("--details", help="Every explanation and command.")]
-BriefOption = Annotated[
-    bool,
-    typer.Option(
-        "--brief", help="Only what needs attention. What couldn't be checked still shows."
-    ),
-]
 
 
-def fail(message: str, as_json: bool, code: int = contract.EXIT_FAILED) -> None:
-    if as_json:
-        typer.echo(json.dumps({"schema": contract.SCHEMA, "status": "error", "errors": [message]}))
-    else:
-        err_console.print(Text(message, style="red"))
-    raise typer.Exit(code)
+def fail(message: str, as_json: bool, code: int = contract.EXIT_FAILED) -> NoReturn:
+    agent_options.fail("recon", "", message, "json" if as_json else "text", code)
 
 
 def show(
-    chosen: tuple[str, ...],
+    chosen: Sequence[str],
     command: str,
-    as_json: bool = False,
-    stable: bool = False,
-    save_snapshot: Path | None = None,
-    from_snapshot: Path | None = None,
-    options: dict[str, dict] | None = None,
+    options: Options,
+    sections: dict[str, dict] | None = None,
     details: bool | None = None,
-    brief: bool = False,
-    agent: AgentOptions | None = None,
 ) -> None:
     """Read (or load) the chosen sections, judge them, and print the report.
 
-    `details` left as None means: in full for one section, and short for all of them, as the
-    overview does. Neither it nor `brief` changes the JSON.
+    `sections` holds what each section needs to collect, like the radio's names. `details` left as
+    None means: in full for one section, and short for all of them, as the overview does.
     """
-    agent = agent or AgentOptions()
-    chosen_format = agent.format(as_json)
-    as_json = chosen_format == "json"
-    try:
-        if from_snapshot:
-            raw = json.loads(from_snapshot.expanduser().read_text(encoding="utf-8"))
-            snapshot = report.check_snapshot(raw)
-            snapshot = {
-                **snapshot,
-                "sections": {
-                    name: data for name, data in snapshot["sections"].items() if name in chosen
-                },
-            }
-        else:
-            snapshot = report.collect(chosen, options)
-    except (OSError, ValueError) as exc:
-        message = f"Couldn't read the snapshot: {exc}"
-        if chosen_format == "agent":
-            typer.echo(agent_output.error("recon", command, message), nl=False)
-            raise typer.Exit(contract.EXIT_FAILED) from exc
-        fail(message, as_json)
-    if save_snapshot:
-        path = save_snapshot.expanduser()
-        path.touch(mode=0o600, exist_ok=True)
-        path.write_text(json.dumps(snapshot, indent=1), encoding="utf-8")
-    result = report.build(snapshot, command, __version__)
-    if chosen_format == "agent":
-        agent.emit(result)
-        return
-    if as_json:
-        typer.echo(result.to_json(stable))
-        return
-    if details is None:
-        details = len(chosen) == 1
-    for part in render.renderables(report.judge(snapshot), details, brief):
-        console.print(part)
+
+    def check(raw: dict) -> dict:
+        found = report.check_snapshot(raw)
+        kept = {name: data for name, data in found["sections"].items() if name in chosen}
+        return {**found, "sections": kept}
+
+    def text():
+        full = len(chosen) == 1 if details is None else details
+        return render.renderables(report.judge(snapshot), full, options.brief)
+
+    snapshot = options.snapshot("recon", command, check, lambda: report.collect(chosen, sections))
+    options.show(report.build(snapshot, command, __version__), text, console)

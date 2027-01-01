@@ -93,9 +93,6 @@
     "type": "string"
    }
   },
-  "practice": {
-   "type": "array"
-  },
   "data": {
    "description": "For commands that list things rather than find things."
   },

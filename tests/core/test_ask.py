@@ -103,7 +103,7 @@ def test_a_part_that_is_not_installed_is_named_not_answered(monkeypatch):
 
 
 def _snapshot():
-    base = {name: "" for name in collect_module().COMMANDS}
+    base = dict.fromkeys(collect_module().COMMANDS, "")
     base.update(firewall_state="running\n", firewall_services="ssh\n", failed_system="[]")
     return {
         "schema": collect_module().SNAPSHOT_SCHEMA,

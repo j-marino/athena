@@ -9,6 +9,7 @@ from rich.console import Console
 from rich.text import Text
 
 from athena.contract import data_envelope
+from athena.core.agent_options import JsonOption
 from athena.core.report import DetailsOption, print_findings, print_json
 from athena.tools.web import scope
 from athena.tools.web.client import DEFAULT_RATE
@@ -33,7 +34,6 @@ InsecureOption = Annotated[
     bool, typer.Option("--insecure", help="Accept any TLS certificate, as CTFs often self-sign.")
 ]
 RateOption = Annotated[float, typer.Option("--rate", help="Requests a second, at most.")]
-JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
 PREAMBLE = (
     "Only test sites you're allowed to, like a CTF's challenge servers or your own. Testing "
     "other sites can be illegal, even just looking for hidden pages."

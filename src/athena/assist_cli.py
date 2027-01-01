@@ -229,7 +229,7 @@ def _suggestions(
             continue
         try:
             found += [item for item in tool.suggest(command.text) if item.action == COPY]
-        except Exception:  # noqa: BLE001 - one tool's detector failing shouldn't stop the rest
+        except Exception:
             continue
     return found
 

@@ -1169,7 +1169,7 @@ def graph(data: dict) -> dict:
     found, devices join this machine directly.
     """
     found = devices(data)
-    own = [a for a in _strings(data.get("self"))][:1]
+    own = list(_strings(data.get("self")))[:1]
     nodes = [
         {
             "id": "self",

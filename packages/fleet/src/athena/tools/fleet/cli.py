@@ -9,16 +9,9 @@ from rich.console import Console
 from rich.text import Text
 
 from athena import __version__, contract
-from athena.core import agent_output, git_sync, parts
+from athena.core import agent_options, git_sync, parts
 from athena.core import report_view as rv
-from athena.core.agent_options import (
-    AgentOptions,
-    Detail,
-    DetailOption,
-    FindingOption,
-    FormatOption,
-    MaxBytesOption,
-)
+from athena.core.agent_options import JsonOption, Options, shared_options
 from athena.core.sanitize import sanitize
 from athena.domains.fleet import judge, projection, render
 from athena.tools.fleet import live, ops
@@ -36,25 +29,18 @@ A check-in is a few numbers, like how full the disk is. It holds no names, addre
 only goes to a machine of yours on your tailnet. Without Tailscale, this shows solo mode."""
 app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 console = Console()
-err_console = Console(stderr=True)
-JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
 MachineArgument = Annotated[str, typer.Argument(help="Its id or name, from fleet status.")]
 ERRORS = (ops.FleetError, git_sync.UnsafeRemote, OSError, subprocess.SubprocessError)
 
 
 def _fail(command: str, problem: Exception, chosen: str = "text") -> None:
-    message = str(problem)
-    if chosen == "agent":
-        typer.echo(agent_output.error("fleet", command, message), nl=False)
-    elif chosen == "json":
-        typer.echo(json.dumps({"schema": contract.SCHEMA, "status": "error", "errors": [message]}))
-    else:
-        err_console.print(Text(sanitize(message), style="red"))
-    raise typer.Exit(contract.EXIT_FAILED) from problem
+    agent_options.fail("fleet", command, str(problem), chosen, cause=problem)
 
 
 @app.command()
+@shared_options()
 def status(
+    options: Options,
     refresh: Annotated[
         bool, typer.Option("--refresh", help="Get the newest check-ins first.")
     ] = False,
@@ -65,15 +51,8 @@ def status(
         str | None, typer.Option("--user", help="With --live, the account to sign in to there.")
     ] = None,
     details: Annotated[bool, typer.Option("--details", help="Every explanation.")] = False,
-    as_json: JsonOption = False,
-    fmt: FormatOption = None,
-    detail: DetailOption = Detail.normal,
-    max_bytes: MaxBytesOption = None,
-    finding: FindingOption = None,
 ) -> None:
     """Your machines: which are online, and how each last said it was doing."""
-    options = AgentOptions(fmt, detail, max_bytes, finding)
-    chosen = options.format(as_json)
     try:
         if machine:
             node, report = live.read(machine, user)
@@ -83,14 +62,8 @@ def status(
             report = judge.judge(snapshot, __version__)
             view = render.build(snapshot, report)
     except ERRORS as exc:
-        _fail("status", exc, chosen)
-    if chosen == "agent":
-        options.emit(report)
-    elif chosen == "json":
-        typer.echo(report.to_json())
-    else:
-        for part in rv.renderables(view, details, False):
-            console.print(part)
+        _fail("status", exc, options.chosen)
+    options.show(report, lambda: rv.renderables(view, details, False), console)
 
 
 @app.command()

@@ -118,9 +118,13 @@ def _only_bare_folders(folder: str | Path, args: Sequence[str]) -> bool:
     found = []
     for arg in args:
         local = _local_path(arg)
-        if arg.startswith("file://"):
-            found.append(local)
-        elif local and os.path.isabs(local) and os.path.isdir(local) and os.listdir(local):
+        if (
+            arg.startswith("file://")
+            or local
+            and os.path.isabs(local)
+            and os.path.isdir(local)
+            and os.listdir(local)
+        ):
             found.append(local)
     listed = _run(
         command(["config", "--get-regexp", r"^remote\..*\.(url|pushurl)$"]), folder, None, 10

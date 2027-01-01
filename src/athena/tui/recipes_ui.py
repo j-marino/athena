@@ -276,7 +276,7 @@ class RecipesDialog(ModalScreen[None]):
         try:
             with self.app.suspend():
                 subprocess.run([*shlex.split(editor), str(file)], check=False)
-        except Exception:  # noqa: BLE001 - suspending isn't possible in every terminal
+        except Exception:
             self.notify(f"Couldn't open an editor. Edit {file} yourself.", markup=False)
         self.app.refresh()
         self._reload(name)

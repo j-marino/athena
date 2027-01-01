@@ -8,6 +8,7 @@ from rich.console import Console
 from rich.padding import Padding
 from rich.text import Text
 
+from athena.core.agent_options import JsonOption
 from athena.tools.ask.answering import respond
 
 EXAMPLES = """\
@@ -27,7 +28,7 @@ app = typer.Typer(epilog=EXAMPLES)
 @app.callback(invoke_without_command=True)
 def main(
     question: Annotated[list[str], typer.Argument(help="Your question, in plain English.")],
-    as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+    as_json: JsonOption = False,
 ) -> None:
     """Ask a question in plain English. It's matched to written answers, without AI."""
     lines, data, code = respond(" ".join(question))

@@ -11,13 +11,13 @@ from PIL import Image
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
-from PySide6.QtGui import QPixmap  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 
-from athena.tools.screen.snip.geometry import Rect  # noqa: E402
-from athena.tools.screen.snip.overlay import OverlayWindow, Session  # noqa: E402
+from athena.tools.screen.snip.geometry import Rect
+from athena.tools.screen.snip.overlay import OverlayWindow, Session
 
 LEFT = Qt.MouseButton.LeftButton
 SCREEN = Rect(0, 0, 800, 600)

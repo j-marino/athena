@@ -14,6 +14,8 @@ import tempfile
 import time
 from dataclasses import dataclass
 
+from athena.contract import argv
+
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 DEFAULT_TIMEOUT = 30
 _CHUNK = 64 * 1024
@@ -34,18 +36,9 @@ def _search_path(current: str) -> str:
 
 # Plain and fixed, so results don't depend on the language or a pager.
 # The newest warnings and errors of this boot, as JSON, for `athena system journal`.
-JOURNAL_WARNINGS_ARGV = (
-    "journalctl",
-    "-b",
-    "-p",
-    "warning",
-    "-r",
-    "-n",
-    "4000",
-    "-o",
-    "json",
-    "--output-fields=PRIORITY,SYSLOG_IDENTIFIER,_COMM,MESSAGE,__REALTIME_TIMESTAMP",
-    "--no-pager",
+JOURNAL_WARNINGS_ARGV = argv(
+    "journalctl -b -p warning -r -n 4000 -o json "
+    "--output-fields=PRIORITY,SYSLOG_IDENTIFIER,_COMM,MESSAGE,__REALTIME_TIMESTAMP --no-pager"
 )
 # Commands whose answer is bigger than usual. What goes over is cut, and marked as truncated.
 OUTPUT_CAPS: dict[tuple[str, ...], int] = {JOURNAL_WARNINGS_ARGV: 8 * 1024 * 1024}
@@ -80,14 +73,9 @@ ALLOWED: frozenset[tuple[str, ...]] = frozenset(
         ("nmcli", "-t", "-f", "IN-USE,SECURITY", "device", "wifi", "list", "--rescan", "no"),
         ("ip", "-j", "route", "show", "default"),
         ("resolvectl", "dns"),
-        (
-            "busctl",
-            "--json=short",
-            "call",
-            "org.bluez",
-            "/",
-            "org.freedesktop.DBus.ObjectManager",
-            "GetManagedObjects",
+        argv(
+            "busctl --json=short call org.bluez / org.freedesktop.DBus.ObjectManager "
+            "GetManagedObjects"
         ),
         ("rfkill", "-J"),
         ("getenforce",),
@@ -101,44 +89,18 @@ ALLOWED: frozenset[tuple[str, ...]] = frozenset(
         ("powerprofilesctl", "get"),
         ("ps", "-eo", "rss=,comm=", "--sort=-rss"),
         ("journalctl", "-k", "-b", "-o", "cat", "--no-pager", "-g", "Out of memory|oom-kill"),
-        (
-            "journalctl",
-            "-u",
-            "sshd",
-            "--since",
-            "-7d",
-            "-o",
-            "cat",
-            "--no-pager",
-            "-g",
-            "Failed |Invalid user|Accepted ",
+        argv(
+            "journalctl -u sshd --since -7d -o cat --no-pager -g 'Failed |Invalid user|Accepted '"
         ),
-        (
-            "journalctl",
-            "_COMM=sudo",
-            "--since",
-            "-7d",
-            "-o",
-            "cat",
-            "--no-pager",
-            "-g",
-            "authentication failure|incorrect password|NOT in sudoers",
+        argv(
+            "journalctl _COMM=sudo --since -7d -o cat --no-pager -g 'authentication "
+            "failure|incorrect password|NOT in sudoers'"
         ),
         ("firewall-cmd", "--get-log-denied"),
         ("journalctl", "--disk-usage"),
         ("systemctl", "is-enabled", "fstrim.timer"),
         ("lsblk", "-dno", "NAME,ROTA,TYPE"),
-        (
-            "journalctl",
-            "-k",
-            "--since",
-            "-7d",
-            "-o",
-            "cat",
-            "--no-pager",
-            "-g",
-            "(REJECT|DROP).*SRC=",
-        ),
+        argv("journalctl -k --since -7d -o cat --no-pager -g '(REJECT|DROP).*SRC='"),
         JOURNAL_WARNINGS_ARGV,
         ("systemd-analyze", "blame", "--no-pager"),
         # Simulations only (-s), without locking, so nothing is installed, removed or downloaded.
@@ -157,18 +119,7 @@ ALLOWED: frozenset[tuple[str, ...]] = frozenset(
         ("systemctl", "is-enabled", "ssh"),
         ("systemctl", "is-active", "ssh.socket"),
         ("systemctl", "is-enabled", "ssh.socket"),
-        (
-            "journalctl",
-            "-u",
-            "ssh",
-            "--since",
-            "-7d",
-            "-o",
-            "cat",
-            "--no-pager",
-            "-g",
-            "Failed |Invalid user|Accepted ",
-        ),
+        argv("journalctl -u ssh --since -7d -o cat --no-pager -g 'Failed |Invalid user|Accepted '"),
         ("nft", "list", "ruleset"),
         ("tailscale", "status", "--json"),
         ("tailscale", "debug", "prefs"),
@@ -186,16 +137,8 @@ RECON: dict[tuple[str, ...], int] = {
     ("ip", "-d", "-j", "link", "show"): RECON_TIMEOUT,
     ("ip", "-j", "neigh"): RECON_TIMEOUT,
     ("resolvectl", "status"): RECON_TIMEOUT,
-    (
-        "nmcli",
-        "-t",
-        "-f",
-        "IN-USE,SSID,BSSID,SECURITY,SIGNAL,CHAN,FREQ",
-        "device",
-        "wifi",
-        "list",
-        "--rescan",
-        "no",
+    argv(
+        "nmcli -t -f IN-USE,SSID,BSSID,SECURITY,SIGNAL,CHAN,FREQ device wifi list --rescan no"
     ): RECON_TIMEOUT,
     # Counts only. There's no NAME field, so the places you've been never reach Athena.
     ("nmcli", "-t", "-f", "TYPE,AUTOCONNECT", "connection", "show"): RECON_TIMEOUT,
@@ -207,15 +150,9 @@ RECON: dict[tuple[str, ...], int] = {
     ("gsettings", "get", "org.gnome.desktop.media-handling", "automount"): RECON_TIMEOUT,
     ("gsettings", "get", "org.gnome.desktop.media-handling", "automount-open"): RECON_TIMEOUT,
     ("gsettings", "get", "org.gnome.desktop.media-handling", "autorun-never"): RECON_TIMEOUT,
-    (
-        "journalctl",
-        "-k",
-        "-b",
-        "-o",
-        "cat",
-        "--no-pager",
-        "-g",
-        "usb [0-9.-]+: (New USB device found|new .*USB device)",
+    argv(
+        "journalctl -k -b -o cat --no-pager -g 'usb [0-9.-]+: (New USB device found|new .*USB "
+        "device)'"
     ): 15,
     # R3: listeners only, with their units, so the overview can name what owns an open port
     # without ever seeing a remote address. And the ports the firewall's default zone lets in,

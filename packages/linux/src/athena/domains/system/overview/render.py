@@ -3,8 +3,7 @@
 The layout is core's (`athena.core.report_view`): a count of what needs fixing, then each section
 with its own counts, worst first. What couldn't be checked is always said, even with --brief, so
 that a short list is never mistaken for a clean bill of health. This file only says how the
-overview groups its report, and adds what's its own: the practice list and the hint to collect as
-root.
+overview groups its report, and adds what's its own: the hint to collect as root.
 """
 
 from collections.abc import Iterator
@@ -14,7 +13,6 @@ from rich.text import Text
 
 from athena.contract import Report
 from athena.core import report_view as view
-from athena.core.sanitize import sanitize
 from athena.domains.system import wording
 from athena.domains.system.overview.rules import ROOT_HINT, SECTIONS, section_of
 
@@ -27,7 +25,6 @@ Section = view.Section
 
 @dataclass
 class Overview(view.View):
-    practice: tuple[dict, ...] = ()
     needs_root: bool = False
 
 
@@ -47,7 +44,7 @@ def build(report: Report) -> Overview:
         MERGED,
     )
     needs_root = any(c.status != "ran" and c.reason == "needs_root" for c in checks)
-    return Overview(grouped.sections, grouped.words, report.practice, needs_root)
+    return Overview(grouped.sections, grouped.words, needs_root)
 
 
 summary = view.summary
@@ -55,21 +52,6 @@ heading = view.heading
 is_full = view.is_full
 items = view.items
 lessons = view.lessons
-
-
-def practice(overview: Overview, unicode: bool | None = None) -> Iterator:
-    yield view.Heading("Practise this", "", unicode)
-    yield from view.spaced(_practice_item(item) for item in overview.practice)
-
-
-def _practice_item(item: dict) -> list:
-    title = Text(sanitize(item["title"]), style="bold")
-    because = f"Because: {sanitize(item['because'])}. {sanitize(item['why'])}"
-    return [
-        view.Hanging(title, view.BODY, view.label_text("TRY", "bold green")),
-        view.Hanging(Text(because, style="dim")),
-        view.command(sanitize(item["command"])),
-    ]
 
 
 def footer(overview: Overview, details: bool, brief: bool) -> Iterator:
@@ -85,9 +67,6 @@ def renderables(
     overview = build(report)
     yield from view.summary(overview)
     yield from view.body(overview, details, brief, unicode)
-    if overview.practice and not brief:
-        yield Text()
-        yield from practice(overview, unicode)
     yield Text()
     yield from footer(overview, details, brief)
 

@@ -35,7 +35,7 @@ def bluez(powered=True, discoverable=False, phone=True):
 
 
 def snapshot(**stdout):
-    base = {name: "" for name in collect.COMMANDS}
+    base = dict.fromkeys(collect.COMMANDS, "")
     base.update(
         ssh_active="active\n",
         ssh_enabled="enabled\n",

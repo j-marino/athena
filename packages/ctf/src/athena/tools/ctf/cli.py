@@ -5,19 +5,10 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
-from rich.text import Text
 
-from athena.core import agent_output
-from athena.core.agent_options import (
-    Detail,
-    DetailOption,
-    FindingOption,
-    FormatOption,
-    MaxBytesOption,
-    flags,
-)
+from athena.core.agent_options import Options, fail, shared_options
 from athena.core.recipe_scan import RecipeScanError, collect
-from athena.core.report import DetailsOption, contract_finding, print_findings, print_json
+from athena.core.report import DetailsOption
 from athena.domains.ctf.progress import Progress, ProgressError, save
 from athena.tools.ctf.scan import ScanError, analyze_path
 
@@ -33,7 +24,6 @@ Results are a short summary: the flags found, how Athena reached them, and where
 Challenge files are never run. Recipes run tools like binwalk in a sandbox."""
 app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 console = Console()
-err_console = Console(stderr=True)
 PathArgument = Annotated[str, typer.Argument(metavar="PATH", help="A challenge file or folder.")]
 PrefixOption = Annotated[
     str, typer.Option("--flag-prefix", help="This competition's flag prefix, like MYCTF.")
@@ -47,58 +37,34 @@ NoRecipesOption = Annotated[
 
 
 @app.command()
+@shared_options()
 def analyze(
+    options: Options,
     path: PathArgument,
     flag_prefix: PrefixOption = "",
-    as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
     save_to: Annotated[
         Path | None, typer.Option("--save", help="Also save progress to this Markdown file.")
     ] = None,
     recursive: RecursiveOption = False,
     no_recipes: NoRecipesOption = False,
     details: DetailsOption = False,
-    fmt: FormatOption = None,
-    detail: DetailOption = Detail.normal,
-    max_bytes: MaxBytesOption = None,
-    finding: FindingOption = None,
 ) -> None:
     """Read challenge files for flags, clues and what to try next.
 
     The challenge files are never run. The CTF recipes run tools on them in a sandbox.
     """
-    chosen = agent_output.resolve_format(fmt, as_json)
     try:
         findings = collect(
             "ctf", path, flag_prefix, analyze_path, recursive, with_recipes=not no_recipes
         )
     except (ScanError, RecipeScanError) as exc:
-        if chosen == "agent":
-            typer.echo(agent_output.error("ctf", "analyze", str(exc)), nl=False)
-            raise typer.Exit(1) from exc
-        err_console.print(Text(f"Error: {exc}", style="red"))
-        raise typer.Exit(1) from exc
+        fail("ctf", "analyze", f"Error: {exc}", options.chosen, 1, exc)
     if save_to is not None:
         try:
             save(Progress("ctf", path, flag_prefix, findings), save_to.expanduser())
         except ProgressError as exc:
-            err_console.print(Text(f"Error: {exc}", style="red"))
-            raise typer.Exit(1) from exc
-    if chosen == "agent":
-        text = agent_output.emit_findings(
-            "ctf",
-            "analyze",
-            [contract_finding(item, "ctf") for item in findings],
-            detail=str(detail),
-            max_bytes=max_bytes,
-            finding_id=finding,
-            flags=flags(),
-        )
-        typer.echo(text, nl=False)
-        return
-    if chosen == "json":
-        print_json(console, findings, "ctf", "analyze")
-        return
-    print_findings(console, findings, details=details)
+            fail("ctf", "analyze", f"Error: {exc}", options.chosen, 1, exc)
+    options.show_findings("ctf", findings, console, details=details)
 
 
 @app.command("open")

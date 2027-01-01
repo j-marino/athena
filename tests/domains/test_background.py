@@ -35,7 +35,7 @@ def machine(
     wifi="*:WPA2\n",
     keys=(),
 ):
-    text = {name: "" for name in collect.COMMANDS}
+    text = dict.fromkeys(collect.COMMANDS, "")
     text.update(
         passwd=passwd,
         group=group,
@@ -157,7 +157,7 @@ def test_a_later_run_warns_and_prepares_a_line_and_a_notification(no_boot):
     found = run_tick(machine(keys=["SHA256:new"]), sent=sent)
     assert rules_of(found) == ["watch.new_ssh_key"] and sent == [found]
     line = background.next_warning_file().read_text()
-    assert "new SSH key" in line and "athena background warnings" in line and "\n" == line[-1]
+    assert "new SSH key" in line and "athena background warnings" in line and line[-1] == "\n"
     assert line.count("\n") == 1
 
 

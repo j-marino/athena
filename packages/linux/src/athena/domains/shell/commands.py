@@ -14,7 +14,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from athena.contract import Action, Finding, Report
+from athena.contract import Finding, Report
 from athena.core import flag_notes
 from athena.safety import probe
 
@@ -341,7 +341,3 @@ def check(command: str) -> Report:
         if pattern.search(command)
     ]
     return Report("cmd", "check", "ok", {}, (), (), tuple(findings))
-
-
-def explain_action(program: str) -> Action:
-    return Action("manual", "Read its manual", ("man", program))

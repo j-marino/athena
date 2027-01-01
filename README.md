@@ -1,6 +1,6 @@
 # Athena
 
-![Athena](image.png)
+![The agent task board](docs/images/agents.svg)
 
 A Linux toolkit for you and your AI agents: check a machine's health and security, see what's on your network, and work through CTF and OSINT challenges. It has a terminal interface and a command line, and there's no AI inside. Answers come from written rules, so anyone can check them.
 
@@ -57,7 +57,16 @@ Three things stay off until you turn them on: hourly warnings (`athena backgroun
 athena agent instructions --write AGENTS.md    # a short note for your agent. Never overwrites
 athena overview --format agent                 # short, size-capped output
 athena lib preflight fix the wifi              # what was tried before
+athena agent task add "Fix the parser"         # a shared task list for several agents
+athena agent task next                         # each agent takes one, and no two get the same
+athena agent stats                             # how much shorter the output was
 ```
+
+In the terminal interface, **Agent tasks** shows who is doing what and copies a prompt for each agent. Athena never starts an agent itself. **Agent memory** maps your agents' notes, and **Tokens saved** charts what short output saved, estimated at 4 bytes a token.
+
+| Agent memory | Tokens saved |
+|---|---|
+| ![A map of notes and how they connect](docs/images/lib.svg) | ![Tokens saved by day, command and agent](docs/images/tokens.svg) |
 
 Text from logs, files and names is kept in a separate block marked as untrusted. New notes stay unverified, with their commands hidden from agents, until you check them. Scripts can use `--json`, described by `athena schema`.
 
@@ -86,9 +95,9 @@ What's stored and sent, in full, is in the [reference](docs/reference.md#privacy
 
 ```sh
 uv sync
-uv run pytest -q
-uv run ruff check . && uv run ruff format --check .
-uv run python scripts/trial.py    # solves the sample CTF challenges
+uv run pytest -q                       # includes lint and formatting
+uv run python scripts/trial.py         # solves the sample CTF challenges
+uv run python scripts/screenshots.py   # redraws the pictures here, from made-up data
 ```
 
 See [docs/architecture.md](docs/architecture.md) for the layout and rules. `athena doctor` checks an installation. Practice games are on the `games` branch.

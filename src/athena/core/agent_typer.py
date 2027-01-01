@@ -8,10 +8,8 @@ from typing import Annotated
 
 import typer
 
-from athena.core import agent_cli
-from athena.core.agent_options import Format, FormatOption
-
-JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
+from athena.core import agent_cli, board
+from athena.core.agent_options import Format, FormatOption, JsonOption
 
 
 def _run(argv: list[str], as_json: bool, fmt: Format | None) -> None:
@@ -43,5 +41,31 @@ def build() -> typer.Typer:
     def stats(as_json: JsonOption = False, fmt: FormatOption = None) -> None:
         """How much shorter agent output has been."""
         _run(["stats"], as_json, fmt)
+
+    @app.command()
+    def task(
+        action: Annotated[
+            str, typer.Argument(help=f"One of: {', '.join(board.ACTIONS)}.")
+        ] = "list",
+        words: Annotated[
+            list[str] | None,
+            typer.Argument(help="A task's id, like t3, and a note, or a new task's title."),
+        ] = None,
+        detail: Annotated[
+            str, typer.Option("--detail", help="With add, everything an agent needs to know.")
+        ] = "",
+        after: Annotated[
+            list[str] | None, typer.Option("--after", help="With add, a task that comes first.")
+        ] = None,
+        who: Annotated[str, typer.Option("--as", help="Your name on the board.")] = "",
+        as_json: JsonOption = False,
+        fmt: FormatOption = None,
+    ) -> None:
+        """A task board for agents sharing a project, so no two take the same task."""
+        argv = ["task", f"--detail={detail}", f"--as={who}"]
+        argv += [f"--after={name}" for name in after or []]
+        argv += ["--json"] if as_json else []
+        argv += ["--format", fmt.value] if fmt else []
+        raise typer.Exit(agent_cli.run_agent([*argv, "--", action, *(words or [])]))
 
     return app

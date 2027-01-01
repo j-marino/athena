@@ -81,7 +81,7 @@ def collect(window: float = DEFAULT_WINDOW, sleep=time.sleep) -> dict:
     }
 
 
-class BadSnapshot(Exception):
+class BadSnapshot(ValueError):
     """A saved snapshot can't be used."""
 
 

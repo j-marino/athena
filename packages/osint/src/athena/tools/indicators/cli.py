@@ -8,6 +8,7 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
+from athena.core.agent_options import JsonOption
 from athena.core.disclaimer import DISCLAIMER
 from athena.core.sanitize import sanitize
 from athena.tools.indicators.detect import suggest
@@ -28,7 +29,7 @@ def main() -> None:
 @app.command()
 def scan(
     text: Annotated[str, typer.Argument(help="The text to scan, or - to read from stdin.")],
-    as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+    as_json: JsonOption = False,
 ) -> None:
     """Recognise URLs, IPs, domains and CVE IDs. This contacts no sites."""
     text = sys.stdin.read() if text == "-" else text

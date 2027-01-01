@@ -332,7 +332,7 @@ class Fat:
             32,
             64,
             128,
-        )  # noqa: E501
+        )
         if not valid or not reserved or not fats or fats > 4:
             raise FatError("not FAT")
         fat_sectors = fat16_size or struct.unpack_from("<I", boot, 36)[0]

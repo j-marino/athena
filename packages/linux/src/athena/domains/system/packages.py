@@ -54,7 +54,7 @@ def collect(deep: bool = False) -> dict:
     }
 
 
-class BadSnapshot(Exception):
+class BadSnapshot(ValueError):
     """A saved snapshot can't be used."""
 
 

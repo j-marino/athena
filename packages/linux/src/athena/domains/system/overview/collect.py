@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
+from athena.contract import argv
 from athena.core import settings
 from athena.domains.system import host as system_host
 from athena.domains.system import packages as package_checks
@@ -37,26 +38,12 @@ COMMANDS = {
     "group": ("getent", "group"),
     "sudo_self": ("sudo", "-n", "-l"),
     "who": ("who",),
-    "connections": (
-        "nmcli",
-        "-t",
-        "-f",
-        "NAME,TYPE,DEVICE,STATE",
-        "connection",
-        "show",
-        "--active",
-    ),
+    "connections": argv("nmcli -t -f NAME,TYPE,DEVICE,STATE connection show --active"),
     "wifi": ("nmcli", "-t", "-f", "IN-USE,SECURITY", "device", "wifi", "list", "--rescan", "no"),
     "routes": ("ip", "-j", "route", "show", "default"),
     "dns": ("resolvectl", "dns"),
-    "bluetooth": (
-        "busctl",
-        "--json=short",
-        "call",
-        "org.bluez",
-        "/",
-        "org.freedesktop.DBus.ObjectManager",
-        "GetManagedObjects",
+    "bluetooth": argv(
+        "busctl --json=short call org.bluez / org.freedesktop.DBus.ObjectManager GetManagedObjects"
     ),
     "rfkill": ("rfkill", "-J"),
     "selinux": ("getenforce",),
@@ -70,44 +57,18 @@ COMMANDS = {
     "power": ("powerprofilesctl", "get"),
     "memory_by_program": ("ps", "-eo", "rss=,comm=", "--sort=-rss"),
     "oom": ("journalctl", "-k", "-b", "-o", "cat", "--no-pager", "-g", "Out of memory|oom-kill"),
-    "log_ssh": (
-        "journalctl",
-        "-u",
-        "sshd",
-        "--since",
-        "-7d",
-        "-o",
-        "cat",
-        "--no-pager",
-        "-g",
-        "Failed |Invalid user|Accepted ",
+    "log_ssh": argv(
+        "journalctl -u sshd --since -7d -o cat --no-pager -g 'Failed |Invalid user|Accepted '"
     ),
-    "log_sudo": (
-        "journalctl",
-        "_COMM=sudo",
-        "--since",
-        "-7d",
-        "-o",
-        "cat",
-        "--no-pager",
-        "-g",
-        "authentication failure|incorrect password|NOT in sudoers",
+    "log_sudo": argv(
+        "journalctl _COMM=sudo --since -7d -o cat --no-pager -g 'authentication "
+        "failure|incorrect password|NOT in sudoers'"
     ),
     "firewall_log": ("firewall-cmd", "--get-log-denied"),
     "journal_size": ("journalctl", "--disk-usage"),
     "fstrim": ("systemctl", "is-enabled", "fstrim.timer"),
     "disk_kinds": ("lsblk", "-dno", "NAME,ROTA,TYPE"),
-    "log_firewall": (
-        "journalctl",
-        "-k",
-        "--since",
-        "-7d",
-        "-o",
-        "cat",
-        "--no-pager",
-        "-g",
-        "(REJECT|DROP).*SRC=",
-    ),
+    "log_firewall": argv("journalctl -k --since -7d -o cat --no-pager -g '(REJECT|DROP).*SRC='"),
 }
 # Newer than some saved snapshots, so a snapshot without them is still accepted.
 OPTIONAL_COMMANDS = {
@@ -115,17 +76,8 @@ OPTIONAL_COMMANDS = {
     "ssh_deb_enabled": ("systemctl", "is-enabled", "ssh"),
     "ssh_socket_active": ("systemctl", "is-active", "ssh.socket"),
     "ssh_socket_enabled": ("systemctl", "is-enabled", "ssh.socket"),
-    "log_ssh_deb": (
-        "journalctl",
-        "-u",
-        "ssh",
-        "--since",
-        "-7d",
-        "-o",
-        "cat",
-        "--no-pager",
-        "-g",
-        "Failed |Invalid user|Accepted ",
+    "log_ssh_deb": argv(
+        "journalctl -u ssh --since -7d -o cat --no-pager -g 'Failed |Invalid user|Accepted '"
     ),
     "nft_ruleset": ("nft", "list", "ruleset"),
     "dpkg_kernels": (
@@ -327,7 +279,7 @@ def _user_name(sources: dict) -> str:
     return ""
 
 
-class BadSnapshot(Exception):
+class BadSnapshot(ValueError):
     """A saved snapshot can't be used."""
 
 

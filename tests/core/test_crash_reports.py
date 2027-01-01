@@ -17,16 +17,6 @@ def core_limit(output: str) -> tuple[str, str]:
     return match[1], match[2]
 
 
-@pytest.mark.parametrize("read_only", [False, True])
-@pytest.mark.parametrize("cgroup", [False, True])
-def test_a_lab_program_cannot_reach_the_crash_reporter(tmp_path, monkeypatch, read_only, cgroup):
-    """The kernel skips a piped crash reporter only for a limit of exactly 1 byte, not for 0."""
-    if not cgroup:
-        monkeypatch.setattr(sandbox, "lab_scope", lambda: [])
-    done = sandbox.run_in_lab(tmp_path, ["sh", "-c", LIMITS], read_only=read_only)
-    assert core_limit(done.output) == ("1", "1")
-
-
 def test_a_recipe_cannot_reach_the_crash_reporter(tmp_path):
     target = tmp_path / "file"
     target.write_text("x")

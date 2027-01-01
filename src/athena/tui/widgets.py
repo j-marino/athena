@@ -30,7 +30,7 @@ class Toggle(Checkbox):
         return super().get_content_width(container, viewport) - 1
 
     @property
-    def BUTTON_INNER(self) -> str:  # noqa: N802 - overrides Textual's class constant
+    def BUTTON_INNER(self) -> str:
         return "X" if self.value else " "
 
 

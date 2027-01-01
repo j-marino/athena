@@ -18,7 +18,7 @@ says how to name its checks in plain words:
 
 `athena.tui.report_view` puts the same view on a page. The pieces `renderables` is made of
 (`summary`, `body`, `footer` and so on) are there for a tool that adds something of its own, like
-the overview's practice list.
+the overview's hint to collect as root.
 
 What each item shows:
 

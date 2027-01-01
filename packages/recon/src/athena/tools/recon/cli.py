@@ -6,14 +6,7 @@ a new file and one `register` line at the bottom of this one.
 
 import typer
 
-from athena.core.agent_options import (
-    AgentOptions,
-    Detail,
-    DetailOption,
-    FindingOption,
-    FormatOption,
-    MaxBytesOption,
-)
+from athena.core.agent_options import Options, shared_options
 from athena.domains.recon.sections import DEFAULT
 from athena.tools.recon import (
     cli_connections,
@@ -55,33 +48,11 @@ app = typer.Typer(invoke_without_command=True, epilog=EXAMPLES)
 
 
 @app.callback()
-def main(
-    ctx: typer.Context,
-    as_json: output.JsonOption = False,
-    stable: output.StableOption = False,
-    save_snapshot: output.SaveOption = None,
-    from_snapshot: output.FromOption = None,
-    details: output.DetailsOption = False,
-    brief: output.BriefOption = False,
-    fmt: FormatOption = None,
-    detail: DetailOption = Detail.normal,
-    max_bytes: MaxBytesOption = None,
-    finding: FindingOption = None,
-) -> None:
+@shared_options("stable", "save_snapshot", "from_snapshot", "details", "brief")
+def main(ctx: typer.Context, options: Options) -> None:
     """What's plugged in, what this machine talks to, and what's around you."""
     if ctx.invoked_subcommand is None:
-        output.show(
-            DEFAULT,
-            "all",
-            as_json,
-            stable,
-            save_snapshot,
-            from_snapshot,
-            None,
-            details,
-            brief,
-            AgentOptions(fmt, detail, max_bytes, finding),
-        )
+        output.show(DEFAULT, "all", options, details=options.details)
 
 
 usb_app = cli_usb.register(app)

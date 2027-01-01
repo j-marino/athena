@@ -8,6 +8,7 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
+from athena.core.agent_options import JsonOption
 from athena.core.disclaimer import DISCLAIMER
 from athena.core.sanitize import sanitize
 from athena.tools.decode.detect import suggest
@@ -30,7 +31,7 @@ def main() -> None:
 @app.command()
 def auto(
     text: Annotated[str, typer.Argument(help="The text to decode, or - to read from stdin.")],
-    as_json: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+    as_json: JsonOption = False,
     flag_prefix: Annotated[
         str, typer.Option("--flag-prefix", help="This competition's flag prefix, like MYCTF.")
     ] = "",

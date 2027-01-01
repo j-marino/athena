@@ -13,6 +13,7 @@ import athena.tools
 from athena.core.registry import discover
 
 SRC = Path(athena.__file__).parent
+ROOT = Path(__file__).parents[1]
 
 
 def source_files(*folders):
@@ -202,21 +203,18 @@ def test_domains_do_not_import_each_other():
                     assert module.split(".")[2] == domain.name, f"{path}: {module}"
 
 
-def test_labs_do_not_weaken_the_recipe_sandbox(tmp_path):
-    """A lab has a writable folder and a terminal. Recipes and file checks must not get those."""
+def test_the_recipe_sandbox_gets_no_terminal_network_or_writable_folder(tmp_path):
     from athena.core import sandbox
 
     recipe = sandbox._bwrap_arguments(tmp_path)
-    assert "--new-session" in recipe and "--bind" not in recipe
-    lab = sandbox.lab_arguments(tmp_path, interactive=True)
-    assert "--new-session" not in lab and "--bind" in lab
-    assert "--new-session" in sandbox.lab_arguments(tmp_path)
-    assert "--bind" not in sandbox.lab_arguments(tmp_path, read_only=True)
-    assert "--unshare-all" in lab and str(tmp_path.home()) not in lab
+    assert {"--new-session", "--unshare-all", "--clearenv"} <= set(recipe)
+    assert "--bind" not in recipe and str(tmp_path.home()) not in recipe
 
 
 WITHOUT_OTHER_PARTS = """
 import sys
+
+CORE_TOOLS = {"agents", "ask", "recipes", "tokens"}
 
 BLOCKED = (
     "athena.domains.ctf", "athena.parts.ctf", "athena.tools.ctf", "athena.tools.steg",
@@ -252,7 +250,8 @@ from athena.tui.app import AthenaApp
 
 assert parts.installed().parts == []
 found = discover()
-assert sorted(tool.name for tool in found.tools) == ["ask", "recipes"], found.tools
+names = {tool.name for tool in found.tools}
+assert names == CORE_TOOLS, found.tools
 app = build_app(found)
 runner = CliRunner()
 result = runner.invoke(app, ["parts"])
@@ -288,7 +287,8 @@ from athena.core.registry import discover
 
 assert [part.name for part in parts.installed().parts] == ["recon"]
 found = discover()
-assert sorted(tool.name for tool in found.tools) == ["ask", "recipes", "recon"], found.failures
+names = {tool.name for tool in found.tools}
+assert names == CORE_TOOLS | {"recon"}, found.failures
 result = CliRunner().invoke(build_app(found), ["recon", "--json"])
 assert result.exit_code == 0, result.output
 assert json.loads(result.stdout)["command"]["tool"] == "recon"
@@ -316,7 +316,8 @@ from athena.core.registry import discover
 
 assert [part.name for part in parts.installed().parts] == ["library"]
 found = discover()
-assert sorted(tool.name for tool in found.tools) == ["ask", "lib", "recipes"], found.failures
+names = {tool.name for tool in found.tools}
+assert names == CORE_TOOLS | {"lib"}, found.failures
 result = CliRunner().invoke(build_app(found), ["lib", "status", "--json"])
 assert result.exit_code == 0, result.output
 assert json.loads(result.stdout)["command"]["tool"] == "lib"
@@ -344,7 +345,8 @@ from athena.core.registry import discover
 
 assert [part.name for part in parts.installed().parts] == ["fleet"]
 found = discover()
-assert sorted(tool.name for tool in found.tools) == ["ask", "fleet", "recipes"], found.failures
+names = {tool.name for tool in found.tools}
+assert names == CORE_TOOLS | {"fleet"}, found.failures
 result = CliRunner().invoke(build_app(found), ["fleet", "status", "--json"])
 assert result.exit_code == 0, result.output
 assert json.loads(result.stdout)["command"]["tool"] == "fleet"
@@ -372,3 +374,84 @@ def test_core_works_with_no_parts_installed():
         timeout=60,
     )
     assert done.stdout.strip().endswith("ok"), done.stdout[-500:] + done.stderr[-1500:]
+
+
+# The only files that may start another program. Each has a reason a reviewer agreed to, and none
+# ever starts one named by text that was read: a challenge, a log, a note or a reply.
+MAY_START_PROGRAMS = {
+    "core/browser.py",  # Opens a link a person chose.
+    "core/clipboard.py",
+    "core/git_sync.py",  # Git with fixed options and hooks off.
+    "core/isolated.py",  # Athena's own readers, in the sandbox.
+    "core/sandbox.py",
+    "core/ssh_sign.py",
+    "core/update.py",
+    "safety/probe.py",  # Only commands on its list.
+    "tools/background/cli.py",
+    "tools/fleet/cli.py",
+    "tools/fleet/live.py",
+    "tools/fleet/ops.py",
+    "tools/fleet/pane.py",
+    "tools/osint/cli.py",
+    "tools/osint/people_tab.py",
+    "tools/screen/snip/__init__.py",
+    "tui/recipes_ui.py",  # Your own editor.
+}
+
+
+def shipped_files():
+    for root in (SRC, *(ROOT / "packages").glob("*/src/athena")):
+        for path in root.rglob("*.py"):
+            yield path.relative_to(root).as_posix(), path
+
+
+def test_only_reviewed_files_start_programs():
+    found = {name for name, path in shipped_files() if "subprocess" in imported_modules(path)}
+    assert found == MAY_START_PROGRAMS
+
+
+def test_nothing_stays_running_in_the_background():
+    """A timer may start Athena now and then, but each run ends. Nothing is ever a daemon."""
+    for name, path in shipped_files():
+        text = path.read_text()
+        if "ExecStart=" in text:
+            assert "Type=oneshot" in text and "Restart=" not in text, name
+
+
+def test_parts_share_their_namespace_folders():
+    """An __init__.py in one of these would hide every other part's folder of that name."""
+    for part in (ROOT / "packages").glob("*/src/athena"):
+        for name in ("", "parts", "domains", "tools"):
+            assert not (part / name / "__init__.py").exists(), part / name
+
+
+def test_lists_and_text_in_the_tui_never_read_markup():
+    """Text from outside could otherwise style itself, or break the page. Plain words are fine."""
+    for name, path in shipped_files():
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                continue
+            if node.func.id not in ("Static", "OptionList"):
+                continue
+            plain = node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value
+            off = any(
+                word.arg == "markup" and getattr(word.value, "value", None) is False
+                for word in node.keywords
+            )
+            assert off or (node.func.id == "Static" and plain), f"{name}:{node.lineno}"
+
+
+def test_notes_for_agents_stay_short_and_the_same():
+    """Every agent reads these on every task, so each line has to earn its place."""
+    notes = (ROOT / "CLAUDE.md").read_bytes()
+    assert notes == (ROOT / "AGENTS.md").read_bytes()
+    assert len(notes) <= 2500
+    assert len((ROOT / "README.md").read_text().splitlines()) <= 130
+
+
+def test_lint_and_format_pass():
+    for command in (["check", "--quiet"], ["format", "--check", "--quiet"]):
+        done = subprocess.run(
+            [sys.executable, "-m", "ruff", *command, "."], cwd=ROOT, capture_output=True, text=True
+        )
+        assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-500:]

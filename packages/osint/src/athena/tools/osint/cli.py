@@ -12,6 +12,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
+from athena.core.agent_options import JsonOption
 from athena.core.browser import MAX_TABS, BrowserError, open_urls
 from athena.core.disclaimer import DISCLAIMER
 from athena.core.sanitize import sanitize
@@ -46,7 +47,6 @@ err_console = Console(stderr=True)
 
 SAME_NAME_NOTE = "An account with this name exists. It isn't necessarily the same person."
 LIKELY_NOTE = "Likely finds come from looser checks, so open them to be sure."
-JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
 
 
 def _fail(message: str) -> None:

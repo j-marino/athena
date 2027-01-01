@@ -10,6 +10,7 @@ from rich.padding import Padding
 from rich.text import Text
 
 from athena.contract import data_envelope
+from athena.core.agent_options import JsonOption
 from athena.core.sanitize import sanitize
 from athena.domains.shell import commands
 
@@ -23,7 +24,6 @@ patterns on the text, so no warning doesn't mean a command is safe."""
 app = typer.Typer(no_args_is_help=True, epilog=EXAMPLES)
 console = Console()
 CommandArgument = Annotated[str, typer.Argument(metavar="COMMAND", help="The command, in quotes.")]
-JsonOption = Annotated[bool, typer.Option("--json", help="Print the result as JSON.")]
 _STYLES = {"high": "bold red", "medium": "bold yellow", "low": "bold", "info": ""}
 
 

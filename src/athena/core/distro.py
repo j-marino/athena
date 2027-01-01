@@ -60,9 +60,12 @@ def parse(text: str) -> Distro:
         next((name for name, ids in _FAMILY_IDS.items() if set(like) & ids), None),
     )
     names = None
-    if family and own in _NAMES_FROM[family]:
-        names = family
-    elif family in _TRUST_LIKE and set(like) & _NAMES_FROM[family]:
+    if (
+        family
+        and own in _NAMES_FROM[family]
+        or family in _TRUST_LIKE
+        and set(like) & _NAMES_FROM[family]
+    ):
         names = family
     return Distro(values.get("PRETTY_NAME", own), family, names)
 

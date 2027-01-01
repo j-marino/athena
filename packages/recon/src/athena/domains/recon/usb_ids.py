@@ -56,7 +56,7 @@ def _names(
     for line in text.splitlines():
         if not line or line.startswith("#"):
             continue
-        if line.startswith("C ") or line.startswith("AT "):
+        if line.startswith(("C ", "AT ")):
             # The vendor list is over: the rest of the file is classes and other tables.
             break
         vendor = _VENDOR.match(line)

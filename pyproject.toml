@@ -82,12 +82,8 @@ packages = ["src/athena"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 # Workers: tests/conftest.py picks how many, and runs in one process when a single test is named.
-# loadgroup keeps tests marked xdist_group("stress") on one worker, one at a time.
-addopts = "--import-mode=importlib -n auto --dist loadgroup"
+addopts = "--import-mode=importlib -n auto"
 asyncio_default_fixture_loop_scope = "function"
-markers = [
-    "slow: plays a level for real. Left out unless --full or ATHENA_FULL_TESTS=1",
-]
 filterwarnings = [
     # A test worker has a thread for talking to the main process, so forking a terminal warns.
     # The child only formats a string and calls exec, which is safe on the usual (GIL) Python.
@@ -99,4 +95,15 @@ line-length = 100
 src = ["src", "packages/*/src"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
+select = [
+    "E", "F", "I", "B", "UP", "C4", "PIE", "SIM", "RUF100",
+    # Nothing read from a file or the network may ever run: no exec, eval, pickle or shell=True.
+    "S102", "S301", "S302", "S307", "S602", "S604", "S605", "TID251",
+]
+# A word list written as one string and split is easier to read, and much shorter.
+# The others are matters of taste that made the code no clearer here.
+ignore = ["SIM905", "SIM102", "SIM105", "SIM108", "SIM115", "SIM117"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pickle".msg = "Reading a pickle runs code. Use JSON."
+"marshal".msg = "Reading marshalled data can crash or run code. Use JSON."

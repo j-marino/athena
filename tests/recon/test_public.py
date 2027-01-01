@@ -355,8 +355,10 @@ def test_every_finding_has_saw_means_do_and_says_what_was_sent():
     fetched = fetch(reverse=lambda address: {"status": "ok", "name": "a.example.net"})
     findings, checks = judged(fetched, links(WG))
     for finding in findings:
-        assert ["Saw:", "Means:", "Do:"] == [
-            line.split(" ")[0] for line in finding.detail.split("\n")
+        assert [line.split(" ")[0] for line in finding.detail.split("\n")] == [
+            "Saw:",
+            "Means:",
+            "Do:",
         ]
     sent = next(f for f in findings if f.rule == "recon.public.sent")
     assert "6 HTTPS requests to stat.ripe.net" in sent.detail

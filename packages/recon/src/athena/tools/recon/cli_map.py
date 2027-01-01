@@ -14,6 +14,7 @@ import typer
 from rich.text import Text
 
 from athena import contract
+from athena.core.agent_options import JsonOption
 from athena.domains.recon import netmap, network
 from athena.tools.recon import map_data, output
 
@@ -83,7 +84,7 @@ def map_command(
     scan: ScanOption = False,
     names: NamesOption = False,
     yes: YesOption = False,
-    as_json: output.JsonOption = False,
+    as_json: JsonOption = False,
     plain: AsciiOption = False,
 ) -> None:
     """A map of your network, your Bluetooth and the internet, in the terminal.

@@ -164,7 +164,7 @@ class Redactor:
 
     def mac(self, text: str, separator: str = ":") -> str:
         plain = re.sub(r"\\?[:-]", ":", text).lower()
-        if plain in KEEP_MACS or plain.startswith("00:00:5e:00:53") or plain.startswith("02:00:5e"):
+        if plain in KEEP_MACS or plain.startswith(("00:00:5e:00:53", "02:00:5e")):
             return text
         if plain not in self.macs:
             local = int(plain[:2], 16) & 0x02

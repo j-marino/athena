@@ -22,7 +22,7 @@ from athena.tui.sidebar import Owner, Page, Sidebar, arrange, installed_owners
 from athena.tui.themes import ThemeDialog, apply_saved_theme
 from athena.tui.welcome import WelcomePane
 
-SIDEBAR_WIDTH = 24
+SIDEBAR_WIDTH = 25
 # The groups a person folded away, remembered between runs.
 FOLDED_SETTING = "sidebar_folded"
 SPACE_KEYS = ("space", "shift+space")
@@ -35,7 +35,8 @@ class AthenaApp(App[None]):
     TITLE = "Athena"
     ENABLE_COMMAND_PALETTE = False
     CSS = f"""
-    #tools {{ width: {SIDEBAR_WIDTH}; height: 1fr; border: round $primary; }}
+    #tools {{ width: {SIDEBAR_WIDTH}; height: 1fr; border: round $primary;
+        scrollbar-size-vertical: 1; }}
     #tools:focus {{ border: round $accent; }}
     #pages {{ width: 1fr; height: 1fr; }}
     #disclaimer {{ height: 1; padding: 0 1; color: $text-muted; text-align: center; }}
