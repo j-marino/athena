@@ -98,9 +98,7 @@ def list_recipes(
         for file, problem in loaded.problems.items():
             console.print(Text(sanitize(f"  [bad] {file}: {problem}"), style="red"))
     if not sandbox.available():
-        console.print(
-            Text("bubblewrap isn't installed, so recipes are only shown, not run.", "yellow")
-        )
+        console.print(Text(f"Recipes are only shown here, not run. {sandbox.problem()}", "yellow"))
 
 
 @app.command()

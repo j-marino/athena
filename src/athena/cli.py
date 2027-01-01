@@ -13,7 +13,6 @@ import athena.contract as contract_module
 from athena.contract import EXIT_FAILED, EXIT_MISSING_CAPABILITY, SCHEMA, data_envelope
 from athena.core import parts, root_guard
 from athena.core.agent_options import JsonOption
-from athena.core.distro import install_hint
 from athena.core.registry import Discovery, discover
 from athena.core.sanitize import sanitize
 
@@ -230,6 +229,7 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
             "part_failures": found.failures,
             "tool_failures": discovery.failures,
             "sandbox": sandbox.available(),
+            "sandbox_problem": sandbox.problem(),
             "shell_hook": terminal.installed_shells(),
         }
         if as_json:
@@ -242,8 +242,7 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
             + (
                 "working"
                 if data["sandbox"]
-                else "not available. Without it, "
-                + f"recipes and game levels can't run: {install_hint('bubblewrap')}"
+                else f"not working, so recipes can't run. {data['sandbox_problem']}"
             )
         )
         print(f"Shell hook: {', '.join(data['shell_hook']) or 'not installed'}")

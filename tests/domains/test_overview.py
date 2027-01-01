@@ -1,6 +1,7 @@
 import json
 import os
 import pwd
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -61,6 +62,7 @@ def snapshot(**stdout):
         failed_user="[]",
         memory_by_program="1048576 firefox\n1048576 firefox\n524288 code\n",
         firewall_log="off\n",
+        journal_size="Archived and active journals take up 50.0M in the file system.\n",
     )
     base.update(stdout)
     return {
@@ -298,6 +300,79 @@ def test_quiet_logs_are_only_called_quiet_if_they_could_be_read():
     report = found(snapshot(group="wheel:x:10:other\n"), ("activity",))
     assert report.findings == ()
     assert {c.id: c.reason for c in report.checks} == {"activity.logs": "cannot_read_logs"}
+
+
+def quiet_log(snap, name, code=1, failure="failed"):
+    """What journalctl gives when nothing matches: it exits with 1 and prints nothing."""
+    snap["sources"][name].update(failure=failure, exit_code=code, stdout="")
+    return snap
+
+
+def test_a_search_that_found_nothing_is_an_answer():
+    snap = quiet_log(quiet_log(snapshot(), "log_ssh"), "log_sudo")
+    assert "activity.quiet" in by_rule(snap)
+
+
+@pytest.mark.parametrize("name", ["log_ssh", "log_sudo"])
+@pytest.mark.parametrize("code, failure", [(None, "missing_program"), (None, "timeout")])
+def test_a_log_that_was_not_read_is_never_called_quiet(name, code, failure):
+    report = found(quiet_log(snapshot(), name, code, failure), ("activity",))
+    assert report.findings == ()
+    assert {c.id: (c.status, c.reason) for c in report.checks}["activity.logs"] == (
+        "failed",
+        failure,
+    )
+
+
+def test_no_journal_looks_like_no_matches_so_its_size_decides():
+    size = "Archived and active journals take up 0B in the file system.\n"
+    snap = quiet_log(quiet_log(snapshot(journal_size=size), "log_ssh"), "log_sudo")
+    report = found(snap, ("activity",))
+    assert report.findings == () and report.checks[0].reason == "no_journal"
+    # What was found still counts, even when another log couldn't be read.
+    snap = fail(snapshot(log_ssh=attempt_lines(3)), "log_sudo")
+    assert "activity.ssh_failed" in by_rule(snap)
+
+
+def test_ssh_is_only_off_if_systemd_said_so():
+    stopped = snapshot()
+    stopped["sources"]["ssh_active"].update(stdout="inactive\n", exit_code=3, failure="failed")
+    assert "ssh.off" in by_rule(stopped)
+    # systemd is installed but isn't what started this machine, so it names no state.
+    for reason in ("failed", "timeout"):
+        report = found(fail(snapshot(), "ssh_active", reason), ("ssh",))
+        assert not any(f.rule == "ssh.off" for f in report.findings)
+        assert {c.id: c.status for c in report.checks}["ssh.server"] == "failed"
+    half = snapshot(ssh_active="inactive\n")
+    half["sources"]["ssh_socket_active"] = {"exit_code": 1, "failure": "failed", "stdout": ""}
+    assert "ssh.off" not in by_rule(half)
+
+
+ALL_CLEAR = re.compile(r"^(No|Nothing|Not)\b|\b(?<!switched )(off|none|nobody)\b", re.I)
+
+
+@pytest.mark.parametrize("name", sorted(collect.COMMANDS))
+def test_a_failed_source_never_adds_an_all_clear(name):
+    """Whatever fails, nothing may newly be called off, none or absent because of it."""
+    before = {f.title for f in found(snapshot()).findings}
+    for reason in ("failed", "timeout", "missing_program"):
+        snap = fail(snapshot(), name, reason)
+        snap["sources"][name]["exit_code"] = None
+        new = {f.title for f in found(snap).findings} - before
+        assert not [title for title in new if ALL_CLEAR.search(title)], reason
+
+
+def test_wifi_whose_protection_was_not_read_is_neither_open_nor_safe():
+    report = found(fail(snapshot(), "wifi"), ("network",))
+    [current] = report.findings
+    assert "couldn't be read" in current.detail and "nothing to worry about" not in current.detail
+    assert any(c.id == "network.wifi_security" and c.status == "failed" for c in report.checks)
+
+
+def test_odd_answers_are_not_read_as_no():
+    bare = '{"blockdevices":[{"name":"a","fstype":null}]}'
+    rule = by_rule(snapshot(disks=bare, secure_boot="Platform is in Setup Mode\n", rfkill="?"))
+    assert not {"sec.disk_encryption", "sec.secure_boot", "bt.absent"} & set(rule)
 
 
 def test_blocked_traffic_is_only_known_if_the_firewall_logs_it():

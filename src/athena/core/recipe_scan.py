@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from athena.core import filetypes, history, isolated, parts, ranking, sandbox, settings
-from athena.core.distro import install_hint
 from athena.core.findings import Finding, only_child, scanned_inside, skipped_subfolders_in
 from athena.core.recipes import Recipe, Section, load_section
 from athena.core.sanitize import sanitize, strip_ansi
@@ -24,10 +23,13 @@ SKIPPED_FOLDERS = {".git", "__pycache__", "node_modules", ".venv", "venv"}
 MAX_DETAIL_CHARS = 12 * 1024
 MAX_CLUES_PER_RUN = 10
 WORKERS = max(1, min(4, (os.cpu_count() or 2) // 2))
-NO_SANDBOX = (
-    "Athena runs recipes itself only inside a sandbox, and bubblewrap isn't installed. "
-    f"Install it ({install_hint('bubblewrap')}) or run these yourself, carefully."
-)
+
+
+def no_sandbox() -> str:
+    return (
+        "Athena runs recipes itself only inside a sandbox, and it can't here. "
+        f"{sandbox.problem()} Or run these yourself, carefully."
+    )
 
 
 class RecipeScanError(Exception):
@@ -260,7 +262,7 @@ def _without_sandbox(jobs: Iterator[Job]) -> Iterator[Finding]:
             "tip",
             job.recipe.section,
             job.recipe.title,
-            about + NO_SANDBOX,
+            about + no_sandbox(),
             job.recipe.commands_for(job.file),
         )
 

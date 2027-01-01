@@ -265,8 +265,7 @@ def execute(
     if chosen == "json":
         text = json.dumps(data_envelope("lib", command, data), ensure_ascii=False) + "\n"
     elif chosen == "agent":
-        raw = len(json.dumps(data, ensure_ascii=False, default=str).encode())
-        agent_output.log_agent_event(f"lib {command}", flags or [], raw, _size(text))
+        agent_output.log_agent_event(f"lib {command}", flags or [], _size(text))
     sys.stdout.write(text)
     failed = command == "sync" and any(r["status"] != "synced" for r in data["remotes"])
     return 1 if failed else 0

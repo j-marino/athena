@@ -97,6 +97,28 @@ def ssh_log(snapshot: dict) -> str:
     return "\n".join(first)
 
 
+def _log_failure(snapshot: dict, *names: str) -> str:
+    """Why these logs can't say that nothing happened. Empty if they really were searched.
+
+    With nothing to find, journalctl exits with 1 and prints nothing. It does just the same with no
+    journal at all, so the journal's size has to show there was one to search.
+    """
+    sources = snapshot["sources"]
+    for name in names:
+        source = sources.get(name)
+        if source is None or source["stdout"].strip():
+            continue  # Older snapshots leave some out. What was found counts, whatever it exited.
+        failure = source.get("failure", "")
+        if failure and not (failure == "failed" and source.get("exit_code") == 1):
+            return failure
+        size = sources.get("journal_size", {"failure": "not_asked"})
+        if size.get("failure") or not size["stdout"].strip():
+            return size.get("failure") or "unreadable"
+        if " 0B " in size["stdout"]:
+            return "no_journal"
+    return ""
+
+
 def _fail2ban(host: dict) -> tuple[Action, ...]:
     """How to install it on the system the snapshot is from. Nothing if that's unknown."""
     found = distro.parse(f"ID={host.get('os_id', '')}\nID_LIKE={host.get('os_like', '')}")
@@ -218,7 +240,8 @@ def _blocked(snapshot: dict) -> tuple[list[Finding], Check]:
         match = _KERNEL_DROP.search(line)
         if match:
             ports.setdefault(match[1], set()).add(match[2])
-    check = Check("activity.firewall_blocks", "ran")
+    failure = _log_failure(snapshot, "log_firewall")
+    check = Check("activity.firewall_blocks", "failed" if failure else "ran", failure)
     scanners = {address: found for address, found in ports.items() if len(found) >= SCAN_PORTS}
     if not scanners:
         return [], check
@@ -243,11 +266,12 @@ def findings(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     if not can_read_logs(snapshot):
         return [], [Check("activity.logs", "skipped", "cannot_read_logs")]
     found = _ssh(snapshot) + _sudo(snapshot)
-    checks = [Check("activity.logs", "ran")]
+    failure = _log_failure(snapshot, "log_ssh", "log_ssh_deb", "log_sudo")
+    checks = [Check("activity.logs", "failed" if failure else "ran", failure)]
     blocked, firewall_check = _blocked(snapshot)
     found += blocked
     checks.append(firewall_check)
-    if not found:
+    if not found and not failure:
         found.append(
             _finding(
                 "activity.quiet",

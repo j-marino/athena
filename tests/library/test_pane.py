@@ -42,6 +42,17 @@ async def test_an_empty_library_says_how_to_start(app):
         assert len(app.screen_stack) == 1
 
 
+async def test_files_that_could_not_be_read_are_shown(app, project):
+    record("finding", "Good one")
+    item = ops.browse()[0][0]
+    good = item.library.root / item.relpath
+    good.with_name("odd[b].md").write_text('---json\n{"schema": "athena.entry/1"}\n---\nx')
+    async with app.run_test(size=(100, 30)) as pilot:
+        await wait_for(pilot, lambda: count(app) == 1)
+        assert app.query_one("#lib-strip").border_subtitle == "1 file could not be read"
+        assert "odd[b].md: unknown kind" in detail(app)
+
+
 async def test_filters_search_and_links(app):
     first = record("attempt", "Reloading [red]wifi[/red] hangs", outcome="dead_end", avoid="Don't")
     record("finding", "Disk fills from logs", related=[first])

@@ -5,6 +5,7 @@ import os
 import pytest
 
 from athena.core import recipes
+from athena.safety import probe
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -39,5 +40,7 @@ def isolated_athena_folders(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
     # Tests never read or change your real shell startup files.
     monkeypatch.setenv("HOME", str(root / "home"))
+    # No test ever asks the real sudo for a password.
+    monkeypatch.setattr(probe, "_SUDO", ())
     monkeypatch.setattr(recipes, "BUILTIN_DIR", root / "builtin-recipes")
     monkeypatch.setattr(recipes, "part_recipe_dirs", list)

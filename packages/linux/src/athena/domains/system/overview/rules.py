@@ -78,6 +78,20 @@ def _failure(snapshot: dict, name: str) -> str:
 
 _json = parsing.json_or
 
+_RUNNING = ("active", "reloading", "activating")
+_STOPPED = ("inactive", "failed", "deactivating")
+
+
+def _unit_running(snapshot: dict, name: str) -> bool | None:
+    """Whether a systemd unit runs, or None if systemd didn't say.
+
+    is-active exits with an error for a stopped unit, so what counts is that it named a state. With
+    systemd installed but not running, it names none.
+    """
+    source = snapshot["sources"].get(name) or {}
+    state = source.get("stdout", "").strip()
+    return True if state in _RUNNING else False if state in _STOPPED else None
+
 
 def _root(snapshot: dict) -> tuple[dict | None, str]:
     """What `athena collect` saved, unless it's too old, and how old it is in words."""
@@ -165,6 +179,9 @@ def _firewall_source(snapshot: dict) -> tuple[str, list[str], str]:
         nft, nft_basis = root["nft"], collected
     if nft is not None and _nft_filters_input(nft):
         return "on", [], nft_basis
+    # One firewall being off says nothing of rules that couldn't be read.
+    if nft is None and _failure(snapshot, "nft_ruleset") not in ("missing_program", "not_asked"):
+        return "unknown", [], ""
     if "Status: inactive" in ufw:
         return "off", [], ufw_basis
     if state == "not running":
@@ -182,7 +199,7 @@ def _active_wifi(snapshot: dict) -> dict | None:
     for line in _stdout(snapshot, "connections").splitlines():
         fields = parsing.nmcli_fields(line)
         if len(fields) >= 4 and fields[1] == "802-11-wireless" and fields[3] == "activated":
-            security = ""
+            security = None  # Until NetworkManager says, and "" if it says there's none.
             for row in _stdout(snapshot, "wifi").splitlines():
                 in_use, _, value = row.partition(":")
                 if in_use == "*":
@@ -214,7 +231,7 @@ def _on_public_network(snapshot: dict) -> bool:
     wifi = _active_wifi(snapshot)
     if not wifi or wifi["name"] in snapshot.get("trusted_networks", []):
         return False
-    return _wifi_is_exposed(wifi["security"])
+    return wifi["security"] is not None and _wifi_is_exposed(wifi["security"])
 
 
 # ---- SSH
@@ -222,10 +239,10 @@ def _on_public_network(snapshot: dict) -> bool:
 
 def ssh(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     findings, checks = [], []
-    sshd, debian, socket = (
-        _stdout(snapshot, name).strip() == "active"
-        for name in ("ssh_active", "ssh_deb_active", "ssh_socket_active")
-    )
+    # Older snapshots don't have the last two, so only ones that were asked have to answer.
+    units = ("ssh_active", "ssh_deb_active", "ssh_socket_active")
+    states = {name: _unit_running(snapshot, name) for name in units if name in snapshot["sources"]}
+    sshd, debian, socket = (states.get(name) is True for name in units)
     # On Debian, sshd is only another name for ssh.service.
     alias = _stdout(snapshot, "ssh_enabled").strip() == "alias"
     service = "ssh" if debian or alias else "sshd"
@@ -239,9 +256,14 @@ def ssh(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     settings = _sshd_settings(root["sshd"]) if root and root.get("sshd") else {}
     if _failure(snapshot, "ssh_active") == "missing_program":
         return [], [Check("ssh.server", "unsupported", "missing_program")]
-    checks.append(Check("ssh.server", "ran"))
     running = sshd or debian or socket
-    if not running:
+    unknown = not running and None in states.values()
+    if unknown:
+        failures = [_failure(snapshot, name) for name, state in states.items() if state is None]
+        reason = next(filter(None, failures), "") or "unreadable"
+        checks.append(Check("ssh.server", "failed", reason))
+    elif not running:
+        checks.append(Check("ssh.server", "ran"))
         findings.append(
             _finding(
                 "ssh.off",
@@ -254,6 +276,7 @@ def ssh(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             )
         )
     else:
+        checks.append(Check("ssh.server", "ran"))
         reachable = firewall == "off" or "ssh" in services
         password = (settings.get("passwordauthentication") or [""])[0]
         risky = reachable and password == "yes" and _on_public_network(snapshot)
@@ -365,7 +388,8 @@ def ssh(snapshot: dict) -> tuple[list[Finding], list[Check]]:
         for match in map(_REMOTE_WHO.match, _stdout(snapshot, "who").splitlines())
         if match
     ]
-    checks.append(Check("ssh.sessions", "ran"))
+    failure = _failure(snapshot, "who")
+    checks.append(Check("ssh.sessions", "failed" if failure else "ran", failure))
     if remote:
         names = ", ".join(f"{user} from {place}" for user, place in remote)
         findings.append(
@@ -478,20 +502,24 @@ def accounts(snapshot: dict) -> tuple[list[Finding], list[Check]]:
         )
     )
     groups = _members(_stdout(snapshot, "group"))
+    if not groups:
+        reason = _failure(snapshot, "group") or "empty"
+        checks.append(Check("accounts.groups", "failed", reason))
     admins = sorted({name for group in _ADMIN_GROUPS for name in groups.get(group, [])})
-    findings.append(
-        _finding(
-            "accounts.admins",
-            "admins",
-            "info",
-            "certain",
-            "Read from the group list.",
-            f"Can become root with sudo: {', '.join(admins) or 'nobody listed'}",
-            "Members of the admin group can run anything as root, after typing their password.",
-            external=True,
-            lessons=("sudo-and-groups",),
+    if groups:
+        findings.append(
+            _finding(
+                "accounts.admins",
+                "admins",
+                "info",
+                "certain",
+                "Read from the group list.",
+                f"Can become root with sudo: {', '.join(admins) or 'nobody listed'}",
+                "Members of the admin group can run anything as root, after typing their password.",
+                external=True,
+                lessons=("sudo-and-groups",),
+            )
         )
-    )
     for group, why in _ROOTLIKE_GROUPS.items():
         members = groups.get(group, [])
         if members:
@@ -515,8 +543,13 @@ def accounts(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                     lessons=("sudo-and-groups",),
                 )
             )
-    sudo_text = snapshot["sources"]["sudo_self"]["stdout"]
-    checks.append(Check("accounts.sudo_self", "ran"))
+    source = snapshot["sources"]["sudo_self"]
+    sudo_text = source["stdout"]
+    # sudo exits with 1 when it would ask for a password, and that's an answer too.
+    unread = source.get("failure", "")
+    if unread == "failed" and source.get("exit_code") == 1:
+        unread = ""
+    checks.append(Check("accounts.sudo_self", "failed" if unread else "ran", unread))
     if "NOPASSWD" in sudo_text:
         findings.append(
             _finding(
@@ -531,10 +564,10 @@ def accounts(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             )
         )
     root, age = _root(snapshot)
-    if root:
+    if root and isinstance(root.get("empty_passwords"), list):
         checks.append(Check("accounts.empty_passwords", "ran"))
-        empties = root.get("empty_passwords")
-        if isinstance(empties, list) and empties:
+        empties = root["empty_passwords"]
+        if empties:
             findings.append(
                 _finding(
                     "accounts.empty_passwords",
@@ -562,6 +595,7 @@ def network(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     routes = _json(_stdout(snapshot, "routes"), [])
     routes = routes if isinstance(routes, list) else []
     gateway = ", ".join(sorted({str(r.get("gateway", "")) for r in routes if isinstance(r, dict)}))
+    no_route = "couldn't be read" if _failure(snapshot, "routes") else "none"
     wireless = snapshot["files"].get("wireless_ifaces")
     wifi = None if failure else _active_wifi(snapshot)
     if failure:
@@ -605,13 +639,17 @@ def network(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 "certain",
                 "Read from NetworkManager.",
                 "Not on Wi-Fi",
-                f"Default route: {gateway or 'none'}.",
+                f"Default route: {gateway or no_route}.",
             )
         )
     else:
         name, security = wifi["name"], wifi["security"]
         known = name in trusted
-        exposed = _wifi_is_exposed(security)
+        unread = security is None
+        exposed = not unread and _wifi_is_exposed(security)
+        if unread:
+            reason = _failure(snapshot, "wifi") or "unreadable"
+            checks.append(Check("network.wifi_security", "failed", reason))
         findings.append(
             _finding(
                 "net.current",
@@ -620,10 +658,11 @@ def network(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 "certain",
                 "Read from NetworkManager, without scanning.",
                 f"On Wi-Fi: {name}",
-                f"Security: {security or 'none'}. Gateway: {gateway or 'none'}."
+                f"Security: {"couldn't be read" if unread else security or 'none'}. "
+                f"Gateway: {gateway or no_route}."
                 + (
                     " It's protected, so there's nothing to worry about here."
-                    if not exposed
+                    if not exposed and not unread
                     else ""
                 ),
                 external=True,
@@ -830,8 +869,10 @@ def _bluez(text: str) -> tuple[list[dict], list[dict]] | None:
 
 
 def bluetooth(snapshot: dict) -> tuple[list[Finding], list[Check]]:
-    data = _json(_stdout(snapshot, "rfkill"), {})
-    radios = data.get("rfkilldevices", []) if isinstance(data, dict) else []
+    data = _json(_stdout(snapshot, "rfkill") or "{}", None)
+    if not isinstance(data, dict):
+        return [], [Check("bluetooth.state", "failed", "unreadable")]
+    radios = data.get("rfkilldevices", [])
     source = "rfkill"
     if _failure(snapshot, "rfkill") or not _stdout(snapshot, "rfkill").strip():
         listed = _json(snapshot["files"].get("rfkill_sysfs", ""), None)
@@ -1011,7 +1052,7 @@ def security(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     else:
         checks.append(Check("security.mac", "unsupported", "missing_program"))
     boot = _stdout(snapshot, "secure_boot")
-    if boot:
+    if "enabled" in boot or "disabled" in boot:
         checks.append(Check("security.secure_boot", "ran"))
         enabled = "enabled" in boot
         findings.append(
@@ -1030,11 +1071,14 @@ def security(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             )
         )
     else:
-        checks.append(Check("security.secure_boot", "skipped", _failure(snapshot, "secure_boot")))
+        reason = _failure(snapshot, "secure_boot") or "unreadable"
+        checks.append(Check("security.secure_boot", "skipped", reason))
     data = _json(_stdout(snapshot, "disks"), {})
-    if isinstance(data, dict) and data.get("blockdevices"):
+    # With no filesystem named on any disk, lsblk couldn't look, as in a container.
+    devices = data.get("blockdevices") if isinstance(data, dict) else None
+    if devices and _any_device(devices, lambda d: d.get("fstype")):
         checks.append(Check("security.disk_encryption", "ran"))
-        encrypted = _any_device(data["blockdevices"], lambda d: d.get("fstype") == "crypto_LUKS")
+        encrypted = _any_device(devices, lambda d: d.get("fstype") == "crypto_LUKS")
         findings.append(
             _finding(
                 "sec.disk_encryption",
@@ -1145,7 +1189,11 @@ def updates(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     elif installed:
         checks.append(Check("updates.kernel", "failed", "unreadable"))
     else:
-        checks.append(Check("updates.kernel", "unsupported", "missing_program"))
+        reason = _failure(snapshot, "dpkg_kernels" if _is_apt(snapshot) else "kernels")
+        unsupported = reason in ("missing_program", "not_asked")
+        checks.append(
+            Check("updates.kernel", "unsupported" if unsupported else "failed", reason or "empty")
+        )
     if days >= 30:
         findings.append(
             _finding(
@@ -1491,9 +1539,9 @@ def improve(snapshot: dict) -> tuple[list[Finding], list[Check]]:
         if len(fields) == 3 and fields[1] == "0" and fields[2] == "disk" and "zram" not in fields[0]
     ]
     state = snapshot["sources"]["fstrim"]["stdout"].strip()
-    if solid and state:
+    if solid and state in ("enabled", "enabled-runtime", "static", "disabled", "masked"):
         checks.append(Check("improve.trim", "ran"))
-        if state != "enabled":
+        if state in ("disabled", "masked"):
             findings.append(
                 _finding(
                     "improve.trim_off",

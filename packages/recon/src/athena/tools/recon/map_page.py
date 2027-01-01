@@ -7,26 +7,24 @@ the mouse can select and copy any of it, as everywhere else on the page (recon-c
 
 Pressing `s` reads the scope and this machine's interfaces only. If there's one range in the
 scope and it's still one this machine is on, a question names it, says what's sent and how long
-it takes. Nothing is sent unless the person answers yes, and it's asked every time. The scan runs
-in a worker thread, so the page never freezes, and a finished scan is remembered as from the CLI.
+it takes. Nothing is sent unless the person says yes and types their sudo password, every time. The
+scan runs in a worker thread, so the page never freezes, and a finished scan is remembered as from
+the CLI.
 """
 
 from rich.text import Text
 from textual.actions import SkipAction
-from textual.app import ComposeResult
+from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.widget import Widget
 
 from athena.domains.recon import netmap, network
+from athena.safety import probe
 from athena.tui.report_view import Selectable, copy_text
 from athena.tui.widgets import ConfirmDialog
 
 HINT = "Up and down move through the map. c copies a line and its details."
-YOURS = (
-    "Only scan a network that's yours, or one you have permission to scan. The range alone can't "
-    "tell your home from a café that uses the same numbers."
-)
 
 
 class MapRow(Selectable, can_focus=True):
@@ -184,11 +182,17 @@ def _decide(page: Widget, entries: list[dict], local: dict) -> None:
     except network.ScopeRefused as exc:
         page.notify(f"Not scanned. {exc} Nothing was sent.", title=title, timeout=15)
         return
-    question = f"{network.what_is_sent(item['range'])}\n\n{YOURS}\n\nScan {item['range']} now?"
+    question = (
+        f"{network.what_is_sent(item['range'])}\n\n{network.YOURS}\n\nScan {item['range']} now? "
+        "Athena then asks for your sudo password, to know it's you."
+    )
 
     def answered(yes: bool | None) -> None:
         if not yes:
             page.notify("Nothing was sent.", title=title)
+            return
+        if refused := approve(page.app, item["range"]):
+            page.notify(f"{refused} Nothing was sent.", title=title)
             return
         page.notify(f"Scanning {item['range']}...", title=title)
         page.run_worker(
@@ -196,6 +200,15 @@ def _decide(page: Widget, entries: list[dict], local: dict) -> None:
         )
 
     page.app.push_screen(ConfirmDialog(question), answered)
+
+
+def approve(app: App, scope: str) -> str:
+    """Ask for the sudo password in the plain terminal. Empty if it was right, or why not."""
+    try:
+        with app.suspend():
+            return probe.person_refused(f"sudo password to scan {scope} now: ")
+    except SuspendNotSupported:
+        return "There's no terminal here to ask for your password on."
 
 
 def _scan(page: Widget, item: dict, local: dict) -> None:

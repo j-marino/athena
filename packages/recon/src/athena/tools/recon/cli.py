@@ -39,9 +39,10 @@ athena recon --json           the same, for a script to read
 Recon only listens, unless you ask. It reads what this machine already knows, and never rescans
 Wi-Fi. It searches for Bluetooth devices only with `athena recon radio --bluetooth-scan`, after
 you say yes. It scans a network only with `athena recon network scan` (or `map --scan`), in a
-range you added with `athena recon network scope add`, and after you say yes. Other people's
-names and addresses are never kept, unless you turn on remembering Bluetooth devices, which keeps
-devices but never where you were. `athena recon public` contacts stat.ripe.net only when you run it.
+range you added with `athena recon network scope add`, after you type your sudo password. Other
+people's names and addresses are never kept, unless you turn on remembering Bluetooth devices, which
+keeps devices but never where you were. `athena recon public` contacts stat.ripe.net only when
+you run it.
 
 Every section says what it could not check, and never reports that as fine."""
 app = typer.Typer(invoke_without_command=True, epilog=EXAMPLES)

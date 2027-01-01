@@ -9,8 +9,10 @@ import os
 import re
 import selectors
 import shutil
+import stat
 import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 
@@ -270,6 +272,69 @@ def run_as_root(argv: tuple[str, ...], timeout: int = DEFAULT_TIMEOUT) -> ProbeR
     return _execute(argv, timeout)
 
 
+# An agent's own shell cuts what a command prints at about this, so no more would have been read.
+SHOWN_BYTES = 30_000
+_read_so_far = 0
+_counting = threading.Lock()
+
+
+def bytes_read() -> int:
+    """How much the programs run so far printed, as far as an agent would have seen it."""
+    return _read_so_far
+
+
+def _count(output: bytes) -> None:
+    global _read_so_far
+    with _counting:
+        _read_so_far += min(len(output), SHOWN_BYTES)
+
+
+# Where a real sudo is. Never looked up on PATH, where a program could put one of its own.
+_SUDO = ("/usr/bin/sudo", "/run/wrappers/bin/sudo", "/usr/local/bin/sudo", "/bin/sudo")
+NO_SUDO = "Athena asks for your sudo password to know a person agreed, and sudo isn't here."
+NO_PASSWORD = (
+    "Athena asks for your sudo password to know a person agreed, but sudo asks this account for "
+    "none, so it can't tell."
+)
+NOT_AGREED = "sudo didn't accept a password, so nobody agreed."
+
+
+def _sudo() -> str | None:
+    for path in _SUDO:
+        try:
+            info = os.stat(path)
+        except OSError:
+            continue
+        if stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_mode & stat.S_ISUID:
+            return path
+    return None
+
+
+def person_refused(question: str) -> str:
+    """Ask for the sudo password, to know a person agreed. Empty if they did, or why not.
+
+    An agent can type yes, or open a terminal to type it in, but it doesn't have the password. sudo
+    reads it from the terminal itself, and Athena never sees it. A password typed earlier doesn't
+    count, this one isn't remembered, and nothing is run as root.
+    """
+    sudo = _sudo()
+    if sudo is None:
+        return NO_SUDO
+    env = {**os.environ, "LC_ALL": "C"}
+    quiet = subprocess.DEVNULL
+    try:
+        free = subprocess.run(
+            (sudo, "-k", "-n", "-v"), stdin=quiet, stdout=quiet, stderr=quiet, env=env, timeout=20
+        )
+        if free.returncode == 0:
+            return NO_PASSWORD
+        prompt = question.replace("%", "%%")
+        asked = subprocess.run((sudo, "-k", "-v", "-p", prompt), env=env)
+    except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
+        return NOT_AGREED
+    return "" if asked.returncode == 0 else NOT_AGREED
+
+
 def _execute(argv: tuple[str, ...], timeout: int) -> ProbeResult:
     env = {**os.environ, **_ENVIRONMENT}
     env["PATH"] = _search_path(os.environ.get("PATH", ""))
@@ -300,6 +365,7 @@ def _execute(argv: tuple[str, ...], timeout: int) -> ProbeResult:
             child.wait()
         child.stdout.close()
         child.stderr.close()
+    _count(output)
     text = output[:cap].decode("utf-8", "replace")
     if truncated:
         # It was stopped for saying too much, so its exit code says nothing.

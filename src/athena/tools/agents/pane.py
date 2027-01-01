@@ -141,6 +141,10 @@ class AgentsPane(ToolPane):
             return
         self._reload(task.id)
 
+    def _edit(self, kind: str, name: str, text: str = "") -> board.Task:
+        # Whoever presses a key here is a person, even in a terminal an agent's tools opened.
+        return self._board.change(kind, name, text, board.PERSON)
+
     def _ask(self, question: str, action, *before) -> None:
         def answered(text: str | None) -> None:
             if text:
@@ -149,20 +153,20 @@ class AgentsPane(ToolPane):
         self.app.push_screen(PromptDialog(question), answered)
 
     def action_add(self) -> None:
-        self._ask("What needs doing?", self._board.add)
+        self._ask("What needs doing?", lambda title: self._board.add(title, who=board.PERSON))
 
     def action_note(self) -> None:
         if task := self._current():
-            self._ask(f"Note for {task.id}:", self._board.change, "note", task.id)
+            self._ask(f"Note for {task.id}:", self._edit, "note", task.id)
 
     def action_finish(self) -> None:
         if task := self._current():
-            self._change(self._board.change, "done", task.id)
+            self._change(self._edit, "done", task.id)
 
     def action_release(self) -> None:
         """Put a task back, so another agent can take it."""
         if task := self._current():
-            self._change(self._board.change, "release", task.id)
+            self._change(self._edit, "release", task.id)
 
     def action_project(self) -> None:
         """Show the next project's board."""

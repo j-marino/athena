@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 from athena.cli import build_app
 from athena.core.registry import discover
 from athena.domains.recon import asn, connections, netmap, network, radio, report
+from athena.safety import probe
 from athena.tools.recon import lan_store, map_data
 
 runner = CliRunner()
@@ -365,10 +366,11 @@ def test_scan_asks_for_each_and_a_no_still_draws_the_map(conn, monkeypatch):
         raise __import__("typer").Exit(1)
 
     monkeypatch.setattr(cli_radio, "bluetooth_scan", search)
-    result = runner.invoke(build_app(discover()), ["recon", "map", "--scan"], input="n\n")
+    monkeypatch.setattr(probe, "person_refused", lambda question: asked.append(question) or "No.")
+    result = runner.invoke(build_app(discover()), ["recon", "map", "--scan", "--yes"])
     assert result.exit_code == 0, result.output
-    assert f"Scan {RANGE} now?" in result.output and "Nothing was sent." in result.output
-    assert asked == ["bluetooth"]
+    assert "Nothing was sent" in result.output
+    assert asked == [f"sudo password to scan {RANGE} now: ", "bluetooth"]
     assert "This machine" in result.output and "No network scan yet" in result.output
 
 
@@ -505,13 +507,15 @@ async def test_s_with_no_scope_sends_nothing(conn, monkeypatch):
 
 
 async def test_s_asks_naming_the_range_and_scans_only_on_yes(conn, monkeypatch):
-    from athena.tools.recon import lan_scan
+    from athena.tools.recon import lan_scan, map_page
     from athena.tui.report_view import ReportItem
     from athena.tui.widgets import ConfirmDialog
 
     monkeypatch.setattr(network, "local", lambda: LOCAL)
     lan_store.add(RANGE, local=LOCAL)
     sent = []
+    answers = ["sudo didn't accept it.", ""]
+    monkeypatch.setattr(map_page, "approve", lambda app, scope: answers.pop(0))
 
     def fake(item, local, rate, limit, **kwargs):
         sent.append(item["range"])
@@ -530,6 +534,13 @@ async def test_s_asks_naming_the_range_and_scans_only_on_yes(conn, monkeypatch):
         question = str(app.screen.query_one("Label").render())
         assert f"Scan {RANGE} now?" in question and "Only scan a network that's yours" in question
         await pilot.press("n")
+        await pilot.pause()
+        assert sent == [] and len(answers) == 2
+        # Yes isn't enough: an agent can press y. The password has to be right too.
+        await pilot.press("s")
+        await _wait(pilot, lambda: isinstance(app.screen, ConfirmDialog))
+        await pilot.press("y")
+        await _wait(pilot, lambda: len(answers) == 1)
         await pilot.pause()
         assert sent == []
         await pilot.press("s")

@@ -59,10 +59,10 @@ athena overview --format agent                 # short, size-capped output
 athena lib preflight fix the wifi              # what was tried before
 athena agent task add "Fix the parser"         # a shared task list for several agents
 athena agent task next                         # each agent takes one, and no two get the same
-athena agent stats                             # how much shorter the output was
+athena agent stats                             # how much was sent, and what that saved
 ```
 
-In the terminal interface, **Agent tasks** shows who is doing what and copies a prompt for each agent. Athena never starts an agent itself. **Agent memory** maps your agents' notes, and **Tokens saved** charts what short output saved, estimated at 4 bytes a token.
+In the terminal interface, **Agent tasks** shows who is doing what and copies a prompt for each agent. Athena never starts an agent itself. **Agent memory** maps your agents' notes, and **Tokens saved** charts how much system output those short answers stood in for, as a range of tokens.
 
 | Agent memory | Tokens saved |
 |---|---|

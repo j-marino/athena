@@ -195,7 +195,7 @@ def test_a_run_refuses_a_file_that_has_gone(tmp_path):
 def test_without_bubblewrap_nothing_runs(tmp_path, monkeypatch):
     (tmp_path / "a.txt").write_text("x")
     [search, *_] = _runnable(suggest_for("strings a.txt", str(tmp_path)))
-    monkeypatch.setattr(sandbox, "available", lambda: False)
+    monkeypatch.setattr(sandbox, "problem", lambda: "bubblewrap isn't installed.")
     monkeypatch.setattr(sandbox, "run", lambda *a, **k: pytest.fail("It ran."))
     [only] = cli_assist.run_suggestion(search)
     assert only.kind == "warning" and "bubblewrap" in only.detail

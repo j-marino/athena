@@ -34,7 +34,11 @@ NamesOption = Annotated[
 ]
 YesOption = Annotated[
     bool,
-    typer.Option("--yes", "-y", help="With --scan, don't ask first, for this run only."),
+    typer.Option(
+        "--yes",
+        "-y",
+        help="With --scan, search for Bluetooth without asking. A network scan always asks.",
+    ),
 ]
 AsciiOption = Annotated[
     bool,
@@ -61,9 +65,7 @@ def _scans(names: bool, yes: bool, as_json: bool) -> tuple[dict | None, list, di
     scan, findings, found = None, [], None
     if lan_store.ranges():
         try:
-            scan, findings, _checks = cli_network.run_scan(
-                "", yes, network.RATE, network.LIMIT, as_json
-            )
+            scan, findings, _checks = cli_network.run_scan("", network.RATE, network.LIMIT, as_json)
         except typer.Exit as exc:
             if exc.exit_code == 130:
                 raise

@@ -1,12 +1,14 @@
-"""`athena recon network`: the devices on your own network, after you set its range and say yes.
+"""`athena recon network`: the devices on your own network, after you set its range and agree.
 
 The only recon command that probes other devices. Its rules (decision 55, as the owner changed it):
 
 - `scope add` is the only way a range gets in, and it checks the range is private, small and one
   this machine is directly connected to. Athena suggests the current range as a command to copy,
   and never adds it.
-- `scan` asks every time, naming the range, what's sent and how long it takes. `--yes` agrees for
-  that one run. With no terminal to ask on and no `--yes`, it refuses and sends nothing.
+- `scope add` and `scan` each ask for the sudo password, every time, after naming the range and
+  what's sent. That's how Athena knows a person agreed: an agent can type yes. No option skips it.
+- Nothing about the router or Wi-Fi is kept to recognise a network by, so the person who agrees is
+  also who says it's the same network as before. The question tells them what depends on that.
 - What it remembers is in `lan_store.py`: devices only, keyed by range, never a Wi-Fi name.
 """
 
@@ -25,22 +27,20 @@ from athena.contract import Report
 from athena.core import report_view as rv
 from athena.core.agent_options import JsonOption, Options, shared_options
 from athena.domains.recon import network, render
+from athena.safety import probe
 from athena.tools.recon import lan_store, output
 
 WORDS = replace(render.WORDS, subject="Your network", names=network.CHECK_NAMES)
 TIP = "Add --details for every device's ports, names and services."
 NO_TERMINAL = (
-    "Not scanned: this sends packets to every device in the range, so Athena asks first, and "
-    "there's no terminal to ask on. Run it in a terminal, or add --yes to agree for this one run."
+    "Nothing was done. Only a person can add or scan a network, by typing their sudo password in "
+    "a terminal. If you're an agent, ask them to do it."
 )
-YOURS = (
-    "Only scan a network that's yours, or one you have permission to scan. The range alone can't "
-    "tell your home from a café that uses the same numbers."
-)
+ASK_PERSON = "Ask the person to add this network themselves."
 
 app = typer.Typer(
     invoke_without_command=True,
-    help="The devices on your own network. Scans only a range you added, after you say yes.",
+    help="The devices on your own network. Scans only a range you added, after you agree.",
 )
 scope_app = typer.Typer(help="The ranges Athena may scan. Only you add them.")
 app.add_typer(scope_app, name="scope")
@@ -58,6 +58,8 @@ def _local() -> dict:
 
 
 def _suggest(local: dict) -> list[Text]:
+    if not terminal():
+        return [Text(ASK_PERSON)] if not lan_store.ranges() else []
     lines = []
     for suggestion in network.suggestions(local["interfaces"]):
         if suggestion not in lan_store.ranges():
@@ -73,7 +75,7 @@ def _suggest(local: dict) -> list[Text]:
 
 @app.callback()
 def main(ctx: typer.Context) -> None:
-    """The devices on your own network. Scans only a range you added, after you say yes."""
+    """The devices on your own network. Scans only a range you added, after you agree."""
     if ctx.invoked_subcommand is not None:
         return
     entries = lan_store.entries()
@@ -85,7 +87,7 @@ def main(ctx: typer.Context) -> None:
         output.console.print(line)
     output.console.print(
         Text(
-            "athena recon network scan     find the devices in your scope, after you say yes\n"
+            "athena recon network scan     find the devices in your scope, after you agree\n"
             "athena recon network devices  what Athena remembers from earlier scans",
             style="dim",
         )
@@ -105,15 +107,19 @@ def scope_add(
         ),
     ] = "",
 ) -> None:
-    """Allow Athena to scan a range. Only private networks this machine is on."""
+    """Allow Athena to scan a range. Asks for your sudo password, so only you can."""
+    local = _local()
     try:
-        item = lan_store.add(value, interface)
+        item = network.check_range(value, local["interfaces"], interface)
+        asked = f"This lets Athena scan {item['range']}, each time you agree to it."
+        approve(asked, f"sudo password to add {item['range']}: ", False)
+        item = lan_store.add(value, interface, local)
     except network.ScopeRefused as exc:
         output.fail(str(exc), False, contract.EXIT_USAGE)
     output.console.print(
         Text(
             f"Added {item['range']} (on {item['interface']}). Athena will scan it only when you "
-            "run athena recon network scan and say yes."
+            "run athena recon network scan and type your password."
         )
     )
 
@@ -147,9 +153,11 @@ def scope_remove(
 
 # ---- Scanning
 
+
+# Kept so older scripts get a clear answer rather than a usage error. It agrees to nothing.
 YesOption = Annotated[
     bool,
-    typer.Option("--yes", "-y", help="Don't ask first, for this run only. It still scans."),
+    typer.Option("--yes", "-y", help="No longer skips anything: your password is always asked."),
 ]
 
 
@@ -157,15 +165,15 @@ def terminal() -> bool:
     return sys.stdin.isatty()
 
 
-def agreed(yes: bool, as_json: bool, scope: str, rate: int, limit: int) -> bool:
-    """True once a person said yes for this run. Refuses when there's no one to ask."""
-    if yes:
-        return True
+def approve(what: str, question: str, as_json: bool) -> None:
+    """Return once a person agreed to this by typing their sudo password. Stops if nobody does."""
     if not terminal():
         output.fail(NO_TERMINAL, as_json, contract.EXIT_USAGE)
-    output.err_console.print(Text(network.what_is_sent(scope, rate, limit)))
-    output.err_console.print(Text(YOURS, style="bold"))
-    return typer.confirm(f"Scan {scope} now?", default=False, err=True)
+    output.err_console.print(Text(what))
+    output.err_console.print(Text(network.YOURS, style="bold"))
+    output.err_console.print(Text("Type your sudo password to agree. Ctrl+C says no."))
+    if refused := probe.person_refused(question):
+        output.fail(f"{refused} Nothing was sent or changed.", as_json)
 
 
 def _chosen(value: str, as_json: bool) -> dict:
@@ -176,9 +184,10 @@ def _chosen(value: str, as_json: bool) -> dict:
         except network.ScopeRefused as exc:
             output.fail(str(exc), as_json, contract.EXIT_USAGE)
         if item is None:
+            how = f"Add it first with athena recon network scope add {network.text(value, 50)}"
             output.fail(
-                f"{value} isn't in your scope, so Athena won't scan it. Add it first with "
-                f"athena recon network scope add {network.text(value, 50)}",
+                f"{value} isn't in your scope, so Athena won't scan it. "
+                + (how if terminal() else ASK_PERSON),
                 as_json,
                 contract.EXIT_USAGE,
             )
@@ -191,7 +200,8 @@ def _chosen(value: str, as_json: bool) -> dict:
             for s in network.suggestions(network.local().get("interfaces", []))[:1]
         )
         output.fail(
-            "Your scope is empty, so Athena won't scan anything. Only you can add a range." + hint,
+            "Your scope is empty, so Athena won't scan anything. "
+            + (f"Only you can add a range.{hint}" if terminal() else ASK_PERSON),
             as_json,
             contract.EXIT_USAGE,
         )
@@ -231,8 +241,8 @@ def scan(
         bool, typer.Option("--graph", help="Print the devices as nodes and edges, as JSON.")
     ] = False,
 ) -> None:
-    """Find the devices in your scope and what they are. Asks first, every time."""
-    data, findings, checks = run_scan(value, yes, rate, limit, options.as_json or graph)
+    """Find the devices in your scope and what they are. Asks for your sudo password every time."""
+    data, findings, checks = run_scan(value, rate, limit, options.as_json or graph)
     if graph:
         typer.echo(json.dumps(network.graph(data), indent=1, sort_keys=True))
         return
@@ -242,7 +252,7 @@ def scan(
     options.show(_report(data, findings, checks), shown, output.console)
 
 
-def run_scan(value: str, yes: bool, rate: int, limit: int, as_json: bool):
+def run_scan(value: str, rate: int, limit: int, as_json: bool):
     """Check the range, ask, scan, and remember a finished scan. Returns data, findings, checks.
 
     `athena recon map --scan` uses this too, so both ask the same question the same way.
@@ -253,8 +263,8 @@ def run_scan(value: str, yes: bool, rate: int, limit: int, as_json: bool):
         network.check_range(item["range"], local["interfaces"], item["interface"])
     except network.ScopeRefused as exc:
         output.fail(f"Not scanned. {exc}", as_json, contract.EXIT_USAGE)
-    if not agreed(yes, as_json, item["range"], rate, limit):
-        output.fail("Nothing was sent.", as_json)
+    sent = network.what_is_sent(item["range"], rate, limit)
+    approve(sent, f"sudo password to scan {item['range']} now: ", as_json)
     # Imported here, so no other command ever loads the code that sends.
     from athena.tools.recon import lan_scan
 

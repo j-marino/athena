@@ -85,7 +85,7 @@ def read(path: Path, extract: bool = False, stop: threading.Event | None = None)
                 f"{recipe.title} needs {', '.join(missing)}, which isn't installed. To add it: "
                 f"{_install_hint(missing)}"
                 if missing
-                else f"{recipe.title} wasn't run: {recipe_scan.NO_SANDBOX}"
+                else f"{recipe.title} wasn't run: {recipe_scan.no_sandbox()}"
             )
             result.checks.append(Check(check_id, "skipped", why))
             result.sources.append(_source(name, recipe.title, commands, None, why))
@@ -187,9 +187,9 @@ def _convert(item: FileFinding, path: Path, extract: bool = False) -> Finding | 
             "certain",
             "bubblewrap couldn't start a sandbox here.",
             "Athena's checks ran without a sandbox",
-            "Saw: bubblewrap isn't installed or can't run here.\nMeans: Athena's own checks read "
+            "Saw: the sandbox can't run here.\nMeans: Athena's own checks read "
             "the image with your normal access. They only parse it as data, but a sandbox keeps "
-            f"a bug in that from reaching your files.\nDo: {distro.install_hint('bubblewrap')}",
+            f"a bug in that from reaching your files.\nDo: {sandbox.problem()}",
         )
     if item.rule not in image.RULES:
         return None

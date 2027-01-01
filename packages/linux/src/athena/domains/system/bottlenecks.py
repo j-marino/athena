@@ -226,7 +226,10 @@ def report(snapshot: dict, version: str = "") -> Report:
                 )
     else:
         checks.append(Check("bottleneck.disks", "failed", "unreadable"))
-    if not waiting:
+    measured = all(
+        check.status == "ran" for check in checks if check.id.startswith("bottleneck.pressure_")
+    )
+    if not waiting and measured:
         findings.append(
             Finding(
                 "bottleneck.none",

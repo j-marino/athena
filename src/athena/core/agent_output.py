@@ -1,5 +1,8 @@
 """Choosing the output format, printing `athena.agent/1`, and counting what it saved.
 
+What it saved is only ever claimed against what the system's own programs printed, which is what an
+agent would have read without Athena. Answers with no such source are counted, not compared.
+
 The log holds only which command ran and for which agent, which option names were given and how
 many bytes went out: never values, paths, names or anything that was read.
 """
@@ -16,6 +19,9 @@ from athena.safety import probe
 FORMATS = ("text", "json", "agent")
 MAX_LOG_BYTES = 1024 * 1024
 LOG_NAME = "agent-events.jsonl"
+# Agent output is ids, paths and numbers, which take more tokens than prose. Each AI counts its own
+# way, so an estimate is always a range: fewest tokens at the first, most at the second.
+BYTES_PER_TOKEN = (4.0, 2.8)
 
 
 def resolve_format(fmt: str | None, as_json: bool = False) -> str:
@@ -65,8 +71,8 @@ def emit_report(
     log_agent_event(
         command_name or f"{report.tool} {report.command}",
         flags,
-        len(report.to_json().encode()),
         len(text.encode()),
+        probe.bytes_read(),
         len(hints),
     )
     return text
@@ -86,8 +92,7 @@ def emit_findings(
     text = agent.format_findings_legacy(
         tool, command, findings, detail=detail, max_bytes=max_bytes, finding_id=finding_id
     )
-    raw = json.dumps(list(findings), ensure_ascii=False, indent=2)
-    log_agent_event(f"{tool} {command}", flags, len(raw.encode()), len(text.encode()))
+    log_agent_event(f"{tool} {command}", flags, len(text.encode()))
     return text
 
 
@@ -99,19 +104,22 @@ def error(tool: str, command: str, message: str) -> str:
 def log_agent_event(
     subcommand: str,
     flags: Iterable[str],
-    raw_bytes: int,
     emitted_bytes: int,
+    source_bytes: int = 0,
     dead_end_hits: int = 0,
 ) -> None:
-    """Add one line to a private log. A log that can't be written never stops Athena."""
+    """Add one line to a private log. A log that can't be written never stops Athena.
+
+    `source_bytes` is what system programs printed for this answer, or 0 if none ran.
+    """
     event = {
         "ts": int(time.time()),
         "subcommand": subcommand,
         # Names only, whatever was passed.
         "flags": sorted({flag.split("=", 1)[0] for flag in flags if flag.startswith("-")}),
         "agent": board.known_agent(),
-        "raw_bytes": raw_bytes,
         "emitted_bytes": emitted_bytes,
+        "source_bytes": source_bytes,
         "dead_end_hits": dead_end_hits,
     }
     folder = settings.state_dir()
@@ -128,9 +136,17 @@ def log_agent_event(
         pass
 
 
-def tokens(size: int) -> int:
-    """Roughly how many tokens some text is. Each AI counts its own way; 4 bytes is a fair guess."""
-    return round(size / 4)
+def short(number: float) -> str:
+    for size, unit in ((1_000_000, "M"), (1_000, "k")):
+        if abs(number) >= size:
+            return f"{number / size:.1f}{unit}"
+    return str(round(number))
+
+
+def token_range(size: int) -> str:
+    """Roughly how many tokens some text is, as the fewest and the most it's likely to be."""
+    low, high = (short(size / each) for each in BYTES_PER_TOKEN)
+    return low if low == high else f"{low} to {high}"
 
 
 def agent_events() -> Iterator[dict]:
@@ -148,8 +164,9 @@ def agent_events() -> Iterator[dict]:
                     "ts": int(event.get("ts", 0)),
                     "subcommand": str(event["subcommand"]),
                     "agent": str(event.get("agent") or "unknown")[:20],
-                    "raw_bytes": int(event["raw_bytes"]),
                     "emitted_bytes": int(event["emitted_bytes"]),
+                    # Older lines only compared with Athena's own JSON, so they have no source.
+                    "source_bytes": int(event.get("source_bytes", 0)),
                     "dead_end_hits": int(event.get("dead_end_hits", 0)),
                 }
             except (ValueError, KeyError, TypeError, AttributeError):
@@ -166,9 +183,12 @@ def log_mark() -> str:
 
 
 def summarize_agent_events(events: Iterable[Mapping] | None = None) -> dict:
-    """Totals, and the same for each command and each agent."""
-    counted = ("raw_bytes", "emitted_bytes", "dead_end_hits")
-    total = dict.fromkeys(("runs", *counted), 0)
+    """Totals, and the same for each command and each agent.
+
+    `compared_runs` and `compared_bytes` are only the answers that had something to compare with.
+    """
+    counted = ("emitted_bytes", "source_bytes", "dead_end_hits")
+    total = dict.fromkeys(("runs", *counted, "compared_runs", "compared_bytes"), 0)
     groups: dict[str, dict[str, dict]] = {"commands": {}, "agents": {}}
     for event in agent_events() if events is None else events:
         rows = [total]
@@ -178,6 +198,9 @@ def summarize_agent_events(events: Iterable[Mapping] | None = None) -> dict:
             row["runs"] += 1
             for key in counted:
                 row[key] += event[key]
-    saved = total["raw_bytes"] - total["emitted_bytes"]
+            if event["source_bytes"]:
+                row["compared_runs"] += 1
+                row["compared_bytes"] += event["emitted_bytes"]
+    saved = total["source_bytes"] - total["compared_bytes"]
     ordered = {name: dict(sorted(rows.items())) for name, rows in groups.items()}
     return {**total, "saved_bytes": saved, **ordered}

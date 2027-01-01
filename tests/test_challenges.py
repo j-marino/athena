@@ -17,7 +17,7 @@ spec.loader.exec_module(trial)
 def athenas_recipes(monkeypatch):
     builtin = parts.installed().get("ctf").root / "recipes"
     monkeypatch.setattr(recipes, "BUILTIN_DIR", builtin)
-    sandbox.available.cache_clear()
+    sandbox.problem.cache_clear()
 
 
 def test_every_challenge_is_solved_and_explained(athenas_recipes):

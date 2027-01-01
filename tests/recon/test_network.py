@@ -20,6 +20,7 @@ from athena.cli import build_app
 from athena.core import report_view as rv
 from athena.core.registry import discover
 from athena.domains.recon import network
+from athena.safety import probe
 from athena.tools.recon import cli_network, lan_scan, lan_store, lan_wire
 
 runner = CliRunner()
@@ -292,7 +293,11 @@ def test_the_scope_takes_your_own_private_networks():
     assert "172.17.0.0/22" not in lan_store.ranges()
 
 
-def test_nothing_is_ever_added_by_itself():
+def test_nothing_is_ever_added_by_itself(monkeypatch):
+    # An agent is told to ask, and never handed the command.
+    result = runner.invoke(build_app(discover()), ["recon", "network"])
+    assert "Ask the person" in result.output and "scope add" not in result.output
+    monkeypatch.setattr(cli_network, "terminal", lambda: True)
     result = runner.invoke(build_app(discover()), ["recon", "network"])
     assert result.exit_code == 0
     assert "athena recon network scope add 192.168.1.0/24" in result.output
@@ -313,6 +318,15 @@ def test_the_cli_refuses_with_a_reason():
 
 
 @pytest.fixture
+def person(monkeypatch):
+    """A person at a terminal who types the right password. Holds what they were asked."""
+    asked = []
+    monkeypatch.setattr(cli_network, "terminal", lambda: True)
+    monkeypatch.setattr(probe, "person_refused", lambda question: asked.append(question) or "")
+    return asked
+
+
+@pytest.fixture
 def scans(monkeypatch):
     calls = []
 
@@ -326,35 +340,46 @@ def scans(monkeypatch):
     return calls
 
 
-def test_nothing_is_sent_without_asking(scans, monkeypatch):
+@pytest.mark.parametrize("words", [["scan"], ["scan", "--yes"], ["scope", "add", "192.168.1.0/24"]])
+@pytest.mark.parametrize("terminal", [False, True])
+def test_nothing_happens_without_the_password(scans, monkeypatch, words, terminal):
+    """Not with --yes, not by typing yes, and not from a terminal an agent opened."""
+    monkeypatch.setattr(cli_network, "terminal", lambda: terminal)
+    monkeypatch.setattr(probe, "person_refused", lambda question: probe.NOT_AGREED)
     app = build_app(discover())
-    result = runner.invoke(app, ["recon", "network", "scan"])
-    assert result.exit_code == 2 and "terminal to ask on" in " ".join(result.output.split())
-    monkeypatch.setattr(cli_network, "terminal", lambda: True)
-    result = runner.invoke(app, ["recon", "network", "scan"], input="n\n")
-    assert result.exit_code == 1 and "Nothing was sent" in result.output
-    # assert RANGE in " ".join(result.output.split()) and "probes a second" in result.output
-    assert scans == []
+    result = runner.invoke(app, ["recon", "network", *words], input="y\ny\n")
+    said = " ".join(result.output.split())
+    assert result.exit_code != 0
+    assert ("nobody agreed" if terminal else "ask them to do it") in said
+    assert scans == [] and lan_store.ranges() == [RANGE]
+    assert not lan_store.memory_file().exists()
     for arguments in (["recon"], ["recon", "--json"], ["recon", "network", "devices"]):
         runner.invoke(app, arguments)
     assert scans == []
 
 
-def test_a_range_outside_the_scope_is_never_scanned(scans):
-    result = runner.invoke(
-        build_app(discover()), ["recon", "network", "scan", "192.168.1.0/24", "--yes"]
-    )
+def test_adding_a_range_asks_for_the_password_naming_it(person):
+    app = build_app(discover())
+    result = runner.invoke(app, ["recon", "network", "scope", "add", "192.168.1.0/24"])
+    assert result.exit_code == 0 and lan_store.ranges() == ["192.168.1.0/24"]
+    assert person == ["sudo password to add 192.168.1.0/24: "]
+
+
+def test_a_range_outside_the_scope_is_never_scanned(scans, person):
+    result = runner.invoke(build_app(discover()), ["recon", "network", "scan", "192.168.1.0/24"])
     assert result.exit_code == 2 and "isn't in your scope" in result.output
-    assert scans == []
+    assert scans == [] and person == []
 
 
-def test_saying_yes_scans_and_remembers(scans, monkeypatch):
-    monkeypatch.setattr(cli_network, "terminal", lambda: True)
-    result = runner.invoke(build_app(discover()), ["recon", "network", "scan"], input="y\n")
+def test_agreeing_scans_and_remembers(scans, person):
+    result = runner.invoke(build_app(discover()), ["recon", "network", "scan"])
     assert result.exit_code == 0, result.output
-    assert len(scans) == 1
+    assert len(scans) == 1 and person == [f"sudo password to scan {RANGE} now: "]
+    said = " ".join(result.output.split())
+    assert "probes a second" in said and "If you're somewhere else, say no" in said
     assert "Cameras or video recorders" in result.output and "What to look at" in result.output
-    again = runner.invoke(build_app(discover()), ["recon", "network", "scan", "--yes", "--json"])
+    again = runner.invoke(build_app(discover()), ["recon", "network", "scan", "--json"])
+    assert len(person) == 2  # It's asked every time.
     report = json.loads(again.stdout)
     assert report["command"]["name"] == "network scan"
     rules = {f["rule"] for f in report["findings"]}
@@ -654,8 +679,8 @@ def test_the_graph_has_this_machine_the_router_and_each_device(scanned):
 # ---- Remembering
 
 
-def test_the_memory_file_is_private_and_holds_no_network_name(scans, monkeypatch):
-    result = runner.invoke(build_app(discover()), ["recon", "network", "scan", "--yes"])
+def test_the_memory_file_is_private_and_holds_no_network_name(scans, monkeypatch, person):
+    result = runner.invoke(build_app(discover()), ["recon", "network", "scan"])
     assert result.exit_code == 0, result.output
     file = lan_store.memory_file()
     assert oct(file.stat().st_mode & 0o777) == "0o600"
@@ -669,41 +694,41 @@ def test_the_memory_file_is_private_and_holds_no_network_name(scans, monkeypatch
         assert word.casefold() not in raw.replace(RANGE.casefold(), ""), word
 
 
-def test_naming_and_forgetting(scans):
+def test_naming_and_forgetting(scans, person):
     app = build_app(discover())
-    runner.invoke(app, ["recon", "network", "scan", "--yes"])
+    runner.invoke(app, ["recon", "network", "scan"])
     result = runner.invoke(app, ["recon", "network", "name", "D0-1B-F4-00-00-01", "Hub [x]"])
     assert result.exit_code == 0, result.output
     listed = runner.invoke(app, ["recon", "network", "devices"]).output
     assert "Hub [x]" in listed
-    again = runner.invoke(app, ["recon", "network", "scan", "--yes"])
+    again = runner.invoke(app, ["recon", "network", "scan"])
     assert "Hub [x]" in again.output
     assert runner.invoke(app, ["recon", "network", "name", "aa:aa:aa:aa:aa:aa", "x"]).exit_code == 2
     assert runner.invoke(app, ["recon", "network", "forget", "d0:1b:f4:00:00:01"]).exit_code == 0
     assert "d0:1b:f4:00:00:01" not in lan_store.load_memory()["ranges"][RANGE]["devices"]
     assert runner.invoke(app, ["recon", "network", "forget", RANGE]).exit_code == 0
     assert lan_store.load_memory()["ranges"] == {}
-    runner.invoke(app, ["recon", "network", "scan", "--yes"])
+    runner.invoke(app, ["recon", "network", "scan"])
     assert runner.invoke(app, ["recon", "network", "forget", "--all"]).exit_code == 0
     assert not lan_store.memory_file().exists()
 
 
-def test_removing_a_range_forgets_its_devices(scans):
-    runner.invoke(build_app(discover()), ["recon", "network", "scan", "--yes"])
+def test_removing_a_range_forgets_its_devices(scans, person):
+    runner.invoke(build_app(discover()), ["recon", "network", "scan"])
     assert lan_store.load_memory()["ranges"]
     lan_store.remove(RANGE)
     raw = json.loads(lan_store.memory_file().read_text())
     assert raw["ranges"] == {}
 
 
-def test_a_stopped_scan_is_not_remembered(monkeypatch):
+def test_a_stopped_scan_is_not_remembered(monkeypatch, person):
     lan_store.add(RANGE, local=LOCAL)
 
     def stopped(item, local, rate, limit, progress=None):
         return run_scan(rate=1, limit=10)[0]
 
     monkeypatch.setattr(lan_scan, "scan", stopped)
-    result = runner.invoke(build_app(discover()), ["recon", "network", "scan", "--yes"])
+    result = runner.invoke(build_app(discover()), ["recon", "network", "scan"])
     assert "none of it was remembered" in " ".join(result.output.split())
     assert not lan_store.memory_file().exists()
 
