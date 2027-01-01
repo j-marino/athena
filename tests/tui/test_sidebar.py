@@ -125,7 +125,11 @@ async def test_titles_are_never_read_as_markup():
 async def test_quit_stays_in_the_footer_with_the_real_sidebar_at_80_columns():
     app = AthenaApp()
     async with app.run_test(size=(80, 30)) as pilot:
-        await pilot.pause(0.2)
+        # Every page loads first, which takes longer on a busy machine.
+        for _ in range(100):
+            if "q Quit" in app.screen._compositor.render_strips()[-1].text:
+                break
+            await pilot.pause(0.05)
         assert "q Quit" in app.screen._compositor.render_strips()[-1].text
 
 
