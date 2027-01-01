@@ -4,9 +4,11 @@ Kept apart from `agent_output`, which the fast launcher loads without Typer.
 """
 
 import inspect
+import io
 import json
 import sys
 from collections.abc import Callable, Iterable
+from contextlib import redirect_stdout
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import wraps
@@ -223,6 +225,56 @@ class Options:
             report.print_json(console, findings, tool, "analyze")
         else:
             report.print_findings(console, findings, *filter(None, [empty]), details=details)
+
+
+def _with_agent_format(command: Callable, tool: str, name: str) -> Callable:
+    """The same command with --format and --detail, made from what it prints for --json."""
+    shape = inspect.signature(command, eval_str=True)
+    extra = [
+        inspect.Parameter(key, inspect.Parameter.KEYWORD_ONLY, default=default, annotation=kind)
+        for key, (kind, default) in SHARED.items()
+        if key in ("fmt", "detail")
+    ]
+
+    @wraps(command)
+    def run(*args, fmt=None, detail=Detail.normal, **given):
+        chosen = agent_output.resolve_format(fmt, given["as_json"])
+        nested = any(getattr(value, "invoked_subcommand", None) for value in given.values())
+        if chosen != "agent" or nested:
+            return command(*args, **{**given, "as_json": chosen == "json"})
+        said, code = io.StringIO(), 0
+        try:
+            with redirect_stdout(said):
+                command(*args, **{**given, "as_json": True})
+        except typer.Exit as exc:
+            code = exc.exit_code
+        text = agent_output.emit_json(
+            tool, name, said.getvalue(), detail=str(detail), flags=flags()
+        )
+        typer.echo(text, nl=False)
+        raise typer.Exit(code)
+
+    parameters = [*shape.parameters.values(), *extra]
+    run.__signature__ = shape.replace(parameters=parameters)
+    run.__annotations__ = {item.name: item.annotation for item in parameters}
+    return run
+
+
+def add_agent_format(app: typer.Typer, path: tuple[str, ...] = ()) -> None:
+    """Give every command that has only --json the agent format too."""
+
+    def convert(info, where: tuple[str, ...]) -> None:
+        names = inspect.signature(info.callback).parameters if info and info.callback else {}
+        if "as_json" in names and "fmt" not in names:
+            info.callback = _with_agent_format(info.callback, where[0], " ".join(where[1:]))
+
+    if path:
+        convert(app.registered_callback, path)
+    for command in app.registered_commands:
+        own = command.name or command.callback.__name__.replace("_", "-")
+        convert(command, (*path, own))
+    for group in app.registered_groups:
+        add_agent_format(group.typer_instance, (*path, group.name) if group.name else path)
 
 
 def shared_options(*names: str, **defaults: Any) -> Callable:

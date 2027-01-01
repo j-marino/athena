@@ -55,6 +55,7 @@ Three things stay off until you turn them on: hourly warnings (`athena backgroun
 
 ```sh
 athena agent instructions --write AGENTS.md    # a short note for your agent. Never overwrites
+athena agent find what is using my ports       # the command for a job, and who may run it
 athena overview --format agent                 # short, size-capped output
 athena lib preflight fix the wifi              # what was tried before
 athena agent task add "Fix the parser"         # a shared task list for several agents

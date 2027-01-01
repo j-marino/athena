@@ -22,7 +22,8 @@ There's no AI in this, and nothing leaves your machine. Your question is matched
 list, and the answer comes from the same read-only checks as athena overview. It shows which
 question it matched, and when it isn't sure it says so, rather than guessing."""
 console = Console()
-app = typer.Typer(epilog=EXAMPLES)
+# Options may come after the question too, where an agent puts them.
+app = typer.Typer(epilog=EXAMPLES, context_settings={"allow_interspersed_args": True})
 
 
 @app.callback(invoke_without_command=True)
@@ -33,6 +34,7 @@ def main(
     """Ask a question in plain English. It's matched to written answers, without AI."""
     lines, data, code = respond(" ".join(question))
     if as_json:
+        data = {**data, "answer": [text for _indent, text, _style in lines if text]}
         typer.echo(json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False))
     else:
         for indent, text, style in lines:

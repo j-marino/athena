@@ -9,6 +9,8 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
+from athena.contract import data_envelope
+from athena.core.agent_options import JsonOption
 from athena.core.sanitize import sanitize
 from athena.domains.shell import tips
 
@@ -46,12 +48,15 @@ It never reads your shell history or your commands' output, and nothing leaves y
 needs the shell hook, so run 'athena assist install' again after this, and open a new terminal."""
 
 
-def _print_tips(all_of_them: bool) -> None:
-    store = tips.load_store()
+def _shown(store) -> list:
     mutes = tips.load_mutes()
-    found = tips.find_tips(store, level=mutes.get("level", ""))
     muted = set(mutes.get("tips", []))
-    shown = [tip for tip in found if tip.id not in muted]
+    found = tips.find_tips(store, level=mutes.get("level", ""))
+    return [tip for tip in found if tip.id not in muted]
+
+
+def _print_tips(all_of_them: bool) -> None:
+    shown = _shown(tips.load_store())
     if not tips.enabled():
         console.print(Text("Tips are off. 'athena tips on' explains them, and asks first.", "dim"))
     elif tips.paused():
@@ -79,14 +84,31 @@ def main(
             help="Different tools for jobs you do often. They aren't the same, and say how.",
         ),
     ] = False,
+    as_json: JsonOption = False,
 ) -> None:
     """See where your own commands could be shorter. Off unless you turn it on."""
     if ctx.invoked_subcommand is not None:
         return
-    if alternatives:
+    if as_json:
+        _print_json(all_of_them, alternatives)
+    elif alternatives:
         _print_alternatives()
     else:
         _print_tips(all_of_them)
+
+
+def _print_json(all_of_them: bool, alternatives: bool) -> None:
+    store = tips.load_store()
+    if alternatives:
+        rows = [{"line": item.line, "why": item.why} for item in tips.find_alternatives(store)]
+    else:
+        shown = _shown(store)
+        rows = [
+            {"id": tip.id, "line": tip.line, "why": tip.why}
+            for tip in (shown if all_of_them else shown[:5])
+        ]
+    data = {"on": tips.enabled(), "paused": bool(tips.paused()), "tips": rows}
+    console.print_json(json.dumps(data_envelope("tips", "", data)))
 
 
 def _print_alternatives() -> None:

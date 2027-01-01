@@ -19,6 +19,7 @@ from athena.safety import probe
 
 CACHE_DIR = Path("/var/cache/libdnf5")
 MAX_AT_ONCE = 3
+EACH = 300 * 1024 * 1024  # What one dnf takes, with room to spare.
 FAST = ("security", "upgrades")
 EVERYTHING = (*FAST, "unneeded", "extras", "duplicates")
 _SEVERE = {"Critical": "high", "Important": "medium"}
@@ -29,13 +30,23 @@ _UPGRADE_SECURITY = ("sudo", "dnf", "upgrade", "--security")
 _UNDO = ("sudo", "dnf", "history", "undo", "last")
 
 
+def at_once() -> int:
+    """How many to run together, by the memory that's free. One at a time on a small machine."""
+    try:
+        memory = Path("/proc/meminfo").read_text(encoding="ascii")
+        free = int(memory.split("MemAvailable:")[1].split()[0]) * 1024
+    except (OSError, ValueError, IndexError):
+        return 1
+    return max(1, min(MAX_AT_ONCE, free // (2 * EACH)))
+
+
 def collect_sources(names: tuple[str, ...] = EVERYTHING) -> dict:
-    """Ask dnf, only from its cache, several at once since most of the time is spent waiting.
+    """Ask dnf, only from its cache, several at once if there's memory for it.
 
     Each is a separate dnf, about 200 MB for a moment, so `check`, the slow one, runs last.
     """
     quick = [name for name in names if name != "check"]
-    with ThreadPoolExecutor(max_workers=MAX_AT_ONCE) as pool:
+    with ThreadPoolExecutor(max_workers=at_once()) as pool:
         results = dict(zip(quick, pool.map(probe.run_dnf, quick), strict=True))
     if "check" in names:
         results["check"] = probe.run_dnf("check")

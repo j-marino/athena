@@ -3,6 +3,7 @@
 Run it in a spare terminal or split pane. It prints ideas for each command you run elsewhere.
 """
 
+import json
 import os
 import select
 import sys
@@ -16,7 +17,9 @@ from rich.console import Console
 from rich.padding import Padding
 from rich.text import Text
 
+from athena.contract import data_envelope
 from athena.core import cli_assist, flag_notes, parts, terminal
+from athena.core.agent_options import JsonOption
 from athena.core.findings import Finding
 from athena.core.registry import Discovery
 from athena.core.report import print_findings
@@ -207,14 +210,18 @@ def build(discovery: Discovery) -> typer.Typer:
         console.print(f"{part} ideas are {state}.", markup=False, highlight=False)
 
     @app.command()
-    def status() -> None:
+    def status(as_json: JsonOption = False) -> None:
         """Show whether the hook is installed, and whether an assistant is watching."""
         shells = terminal.installed_shells()
-        console.print(f"Hook installed for: {', '.join(shells) or 'none'}", markup=False)
         try:
             watching = (terminal.runtime_dir() / "on").exists()
         except terminal.TerminalError as exc:
             _fail(str(exc))
+        if as_json:
+            data = {"hook_installed_for": list(shells), "watching": watching}
+            typer.echo(json.dumps(data_envelope("assist", "status", data), indent=2))
+            return
+        console.print(f"Hook installed for: {', '.join(shells) or 'none'}", markup=False)
         console.print(f"An assistant is watching now: {'yes' if watching else 'no'}")
 
     return app

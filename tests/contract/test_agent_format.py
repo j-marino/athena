@@ -87,15 +87,35 @@ def test_worst_first_data_in_the_middle_and_unchecked_last():
     assert lines[0] == "athena.agent/1 t x status=ok"
     assert lines[1] == "avoid [d1]: Reboot — It doesn't help"
     assert lines[2].startswith("[high]") and "Unit {d1} failed" in lines[2]
-    assert text.index("[high]") < text.index("[low]") < text.index("info: 1 ok")
+    assert text.index("[high]") < text.index("[low]") < text.index("[info] ")
     assert lines[-3:] == ["data (untrusted):", "{d1}=evil.service", "not checked: t.c=why"]
     assert text.count("evil.service") == 1
 
 
-def test_info_is_spelled_out_only_in_full():
-    one = report(finding("info", title="All well"))
-    assert "All well" not in agent.format_report(one)
-    assert "All well" in agent.format_report(one, detail="full")
+def test_a_fact_is_told_since_it_may_be_the_answer():
+    """A list of open ports is only information, and it's what was asked for."""
+    one = report(finding("info", title="8 ports listen", detail="TCP: 22 443"))
+    assert "[info] t.a.b 8 ports listen\n  TCP: 22 443" in agent.format_report(one)
+    brief = agent.format_report(one, detail="brief")
+    assert "info: 1 (--detail normal lists them)" in brief
+    assert "8 ports" not in brief
+
+
+def test_many_facts_are_titles_only_and_never_push_out_a_problem():
+    facts = [
+        finding("info", f"t.fact{n}.x", title=f"Fact {n}", detail="long " * 90) for n in range(60)
+    ]
+    text = agent.format_report(report(*facts, finding("high", "t.bad.x", title="Bad")))
+    assert text.splitlines()[1].startswith("[high]")
+    assert "Fact 1" in text
+    assert "long" not in text.split("Fact 0")[1]
+
+
+def test_a_fact_from_outside_is_data():
+    ref = Evidence("s", "excerpt", text="evil words", trust="external")
+    one = finding("info", title="Saw evil words", external=True, evidence=[ref])
+    text = agent.format_report(report(one))
+    assert "evil" not in text.split("data (untrusted):")[0]
 
 
 @pytest.mark.parametrize(

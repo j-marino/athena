@@ -44,7 +44,7 @@ def _only_shows_text(arguments: list[str]) -> bool:
     Help has to be last with no other options before it, since `--flag-prefix --help` would read
     --help as the prefix and run the scan.
     """
-    if arguments[:1] == ["schema"]:
+    if arguments[:1] in (["schema"], ["manual"]) or arguments[:2] == ["agent", "find"]:
         return True
     if arguments[:1] == ["collect"]:
         return True  # What it's for. It only reads, and it's the one command made for root.
