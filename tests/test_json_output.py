@@ -67,7 +67,7 @@ NO_JSON = {
     "wordlists remove": "one change",
     # They print text meant to be read or piped as it is.
     "assist hook": "prints shell code",
-    "assist status": "one line",
+    "manual": "prints the manual",
     "schema": "prints the schema itself",
     "collect": "has --print",
     "debug-bundle": "writes a JSON file",

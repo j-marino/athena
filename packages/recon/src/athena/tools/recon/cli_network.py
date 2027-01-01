@@ -74,11 +74,17 @@ def _suggest(local: dict) -> list[Text]:
 
 
 @app.callback()
-def main(ctx: typer.Context) -> None:
+def main(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """The devices on your own network. Scans only a range you added, after you agree."""
     if ctx.invoked_subcommand is not None:
         return
     entries = lan_store.entries()
+    if as_json:
+        scope = [entry["range"] for entry in entries]
+        nearby = [r for r in network.suggestions(_local()["interfaces"]) if r not in scope]
+        data = {"scope": scope, "on_these_but_not_in_scope": nearby}
+        output.console.print_json(json.dumps(contract.data_envelope("recon", "network", data)))
+        return
     if entries:
         output.console.print(Text("Your scope: " + ", ".join(e["range"] for e in entries)))
     else:

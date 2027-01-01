@@ -12,7 +12,7 @@ from rich.text import Text
 import athena.contract as contract_module
 from athena.contract import EXIT_FAILED, EXIT_MISSING_CAPABILITY, SCHEMA, data_envelope
 from athena.core import parts, root_guard
-from athena.core.agent_options import JsonOption
+from athena.core.agent_options import JsonOption, add_agent_format
 from athena.core.registry import Discovery, discover
 from athena.core.sanitize import sanitize
 
@@ -40,6 +40,7 @@ _OWN_COMMANDS = (
     "doctor",
     "explain",
     "install",
+    "manual",
     "parts",
     "remove",
     "schema",
@@ -249,6 +250,13 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
         for name, reason in {**found.failures, **discovery.failures}.items():
             err_console.print(Text(f"Problem with {name}: {reason}", "yellow"))
 
+    @root.command("manual")
+    def full_manual() -> None:
+        """The full manual: every command, option and key. It's long, so agents use agent find."""
+        from athena import manual
+
+        manual.show(root)
+
     @root.command("schema")
     def schema() -> None:
         """Print the JSON Schema of Athena's reports, for scripts and AI readers."""
@@ -349,6 +357,7 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
         # A tool's CLI can fail in any way, and that shouldn't stop the other tools.
         except Exception as exc:
             failures[tool.name] = f"{type(exc).__name__}: {exc}"
+    add_agent_format(root)
     return root
 
 
@@ -357,6 +366,8 @@ def _wanted(arguments: list[str], discovery: Discovery) -> str | None:
     if not arguments:
         return ""  # The TUI, which doesn't use any tool's command-line part.
     first = arguments[0]
+    if first == "manual":
+        return None  # It lists every command.
     known = {tool.name for tool in discovery.tools}.union(_OWN_COMMANDS)
     return first if first in known else None
 

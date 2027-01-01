@@ -92,7 +92,30 @@ def emit_findings(
     text = agent.format_findings_legacy(
         tool, command, findings, detail=detail, max_bytes=max_bytes, finding_id=finding_id
     )
-    log_agent_event(f"{tool} {command}", flags, len(text.encode()))
+    log_agent_event(f"{tool} {command}", flags, len(text.encode()), probe.bytes_read())
+    return text
+
+
+def emit_json(
+    tool: str, command: str, printed: str, *, detail: str = "normal", flags: Sequence[str] = ()
+) -> str:
+    """What a command printed for --json, as agent lines. This is how commands that only list
+    things get this format, with nothing to write for each one."""
+    try:
+        data = json.loads(printed)
+    except ValueError:
+        data = [line for line in printed.splitlines() if line.strip()]
+    if isinstance(data, dict):
+        if data.get("status") == "error":
+            return error(tool, command, "; ".join(map(str, data.get("errors") or ["it failed"])))
+        if isinstance(data.get("findings"), list):
+            return emit_findings(tool, command, data["findings"], detail=detail, flags=flags)
+        if "schema" in data and "data" in data:
+            data = data["data"]
+        if isinstance(data, dict) and "answer" in data:  # Said already, so not the report too.
+            data = {key: value for key, value in data.items() if key != "report"}
+    text = agent.format_data(tool, command, data, detail=detail)
+    log_agent_event(f"{tool} {command}".strip(), flags, len(text.encode()), probe.bytes_read())
     return text
 
 
@@ -111,7 +134,10 @@ def log_agent_event(
     """Add one line to a private log. A log that can't be written never stops Athena.
 
     `source_bytes` is what system programs printed for this answer, or 0 if none ran.
+    $ATHENA_NO_STATS stops it, as the benchmark does to keep its own runs out of your figures.
     """
+    if os.environ.get("ATHENA_NO_STATS"):
+        return
     event = {
         "ts": int(time.time()),
         "subcommand": subcommand,

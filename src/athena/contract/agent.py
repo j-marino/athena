@@ -12,12 +12,16 @@ import re
 import shlex
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from functools import partial
 from typing import Any
 
 from . import SEVERITY_ORDER, Action, Check, Evidence, Finding, Report
 
 FORMAT = "athena.agent/1"
 DETAIL_CAPS = {"brief": 1200, "normal": 4000, "full": 32768}
+FEW_FACTS = 8
+FACT_CHARS = 320
+_MORE_FACTS = "info: {} (--detail normal lists them)"
 _DETAIL_CHARS = {"brief": 0, "normal": 240, "full": 4000}
 
 # Terminal escapes, removed whole: CSI, OSC, DCS and friends, two-character ones and 8-bit CSI.
@@ -193,6 +197,20 @@ def _finding_block(
     return lines, data.new()
 
 
+def _fact_block(finding: Finding, limit: int, shown: Sequence[str]) -> tuple[list[str], list[str]]:
+    """Something that's simply so, like the list of open ports: what it is, and nothing to do."""
+    data = _Data(shown)
+    unmarked = finding.contains_external_text and not _external(finding.evidence)
+
+    def said(text: str, chars: int) -> str:
+        return data.ref(text, chars) if unmarked else _hide(text, finding, data, chars)
+
+    lines = [f"[info] {_line(finding.rule or finding.id, 100)} {said(finding.title, 200)}"]
+    if limit and finding.detail:
+        lines.append(f"  {said(finding.detail, limit)}")
+    return lines, data.new()
+
+
 def _avoid(dead_ends: Sequence[Mapping[str, Any]]) -> list[str]:
     return [
         f"avoid [{_line(end.get('id', '?'), 60)}]: {_line(end.get('title', ''), 120)} — "
@@ -299,20 +317,23 @@ def format_report(
         blocks.append(([f"error: {_line(error, 300)}"], None))
     for line in _avoid(dead_ends):
         blocks.append(([line], None))
-    info = 0
     if finding_id:
         chosen = [f for f in findings if _matches(f, finding_id)]
         if not chosen:
             blocks.append(([f"no finding matches: {_line(finding_id, 100)}"], None))
         blocks += [((), block(finding, True)) for finding in chosen]
     else:
+        facts = [finding for finding in findings if finding.severity == "info"]
+        shorten = detail != "full"
         for finding in findings:
-            if finding.severity == "info" and detail != "full":
-                info += 1
-            else:
+            if finding.severity != "info" or not shorten:
                 blocks.append(((), block(finding, False)))
-        if info:
-            blocks.append(([f"info: {info} ok"], None))
+        if facts and detail == "brief":
+            blocks.append(([_MORE_FACTS.format(len(facts))], None))
+        elif shorten:
+            # With only a few, they're the answer, so each says more than its title.
+            limit = FACT_CHARS if len(facts) <= FEW_FACTS else 0
+            blocks += [((), partial(_fact_block, finding, limit)) for finding in facts]
     return _fit(header, blocks, bottom, cap, "more: +{} omitted (--finding <ID> or --detail full)")
 
 
@@ -326,6 +347,67 @@ def _clean_value(value: Any) -> Any:
     if value is None or isinstance(value, bool | int | float):
         return value
     return _line(value, 300)
+
+
+MAX_COLUMNS = 16
+ONE_LINE = 200  # A value longer than this is spread over lines, so a cut loses only its end.
+
+
+def _rows(value: Any) -> list[str]:
+    """Any value as lines. Like items become a table: their keys once, then tabs between values.
+
+    Every line is cleaned, so none holds a tab or a line break that came from outside.
+    """
+    if isinstance(value, str) and ("\n" in value.strip() or len(value) > ONE_LINE):
+        lines = agent_clean(value, DETAIL_CAPS["full"]).splitlines()
+        return [_line(line, 2000) for line in lines if line.strip()]
+    if isinstance(value, Mapping):
+        return [row for key, item in value.items() for row in _named_rows(_line(key, 80), item)]
+    if isinstance(value, list | tuple | set | frozenset):
+        items = list(value)
+        return _table(items) or [row for item in items for row in _item_rows(item)]
+    return [_compact(_clean_value(value))]
+
+
+def _table(items: list) -> list[str]:
+    """Like items as a table, or nothing if they don't fit one."""
+    if len(items) < 2 or not all(isinstance(item, Mapping) for item in items):
+        return []
+    keys = list(dict.fromkeys(key for item in items for key in item))
+    values = [[_clean_value(item.get(key)) for key in keys] for item in items]
+    cells = [["" if value is None else _compact(value) for value in row] for row in values]
+    nested = any(
+        isinstance(value, dict | list) and len(cell) > ONE_LINE
+        for row, line in zip(values, cells, strict=True)
+        for value, cell in zip(row, line, strict=True)
+    )
+    if nested or not 0 < len(keys) <= MAX_COLUMNS:
+        return []
+    return ["\t".join(row) for row in ([_line(key, 80) for key in keys], *cells)]
+
+
+def _short(value: Any) -> str:
+    """The value on one line, or nothing if it's too long for that."""
+    if isinstance(value, str) and "\n" in value.strip():
+        return ""
+    line = _compact(_clean_value(value))
+    return line if len(line) <= ONE_LINE else ""
+
+
+def _item_rows(value: Any) -> list[str]:
+    if line := _short(value):
+        return [line]
+    first, *rest = _rows(value) or [""]
+    return [f"* {first}", *(f"  {row}" for row in rest)]
+
+
+def _named_rows(key: str, value: Any) -> list[str]:
+    """A named value: on one line if it's short, or below its name."""
+    table = _table(list(value)) if isinstance(value, list | tuple) else []
+    line = _short(value)
+    if not table and (line or not value):
+        return [f"{key}: {line}"]
+    return [f"{key}:", *(f"  {row}" for row in table or _rows(value))]
 
 
 def _compact(value: Any) -> str:
@@ -344,15 +426,9 @@ def format_data(
 ) -> str:
     """A listing, one row per line. Its values may come from anywhere, so all are marked as data."""
     cap = max_bytes or DETAIL_CAPS.get(detail, DETAIL_CAPS["normal"])
-    header = f"{FORMAT} {_line(tool, 40)} {_line(command, 60)} status=ok\ndata (untrusted):"
-    cleaned = _clean_value(data)
-    if isinstance(cleaned, dict):
-        rows = [f"{key}: {_compact(value)}" for key, value in cleaned.items()]
-    elif isinstance(cleaned, list):
-        rows = [_compact(item) for item in cleaned]
-    else:
-        rows = [_compact(cleaned)]
-    blocks = [([f"- {row}"], None) for row in rows]
+    header = f"{FORMAT} {_line(f'{tool} {command}', 100)} status=ok\ndata (untrusted):"
+    rows = _rows(data)
+    blocks = [([f"- {row}"], None) for row in rows] or [(["- none"], None)]
     return _fit(header, blocks, [], cap, "more: +{} omitted (--detail full)")
 
 
@@ -408,8 +484,12 @@ def format_findings_legacy(
 
         return make
 
+    def title(finding: Mapping[str, Any], shown: Sequence[str]):
+        data = _Data(shown)
+        said = data.ref(str(finding.get("title", "")), 160)
+        return [f"[info] {_line(finding.get('id', '?'), 120)} {said}"], data.new()
+
     blocks: list[tuple[Sequence[str], Any]] = [([line], None) for line in _avoid(dead_ends)]
-    info = 0
     if finding_id:
         chosen = [
             f
@@ -420,12 +500,13 @@ def format_findings_legacy(
             blocks.append(([f"no finding matches: {_line(finding_id, 100)}"], None))
         blocks += [((), block(finding, True)) for finding in chosen]
     else:
+        facts = [finding for finding in ordered if finding.get("severity") == "info"]
         for finding in ordered:
             # "info" here includes output and tips, which only --detail full spells out.
-            if finding.get("severity") == "info" and detail != "full":
-                info += 1
-            else:
+            if finding.get("severity") != "info" or detail == "full":
                 blocks.append(((), block(finding, False)))
-        if info:
-            blocks.append(([f"info: {info} ok"], None))
+            elif detail == "normal":
+                blocks.append(((), partial(title, finding)))
+        if facts and detail == "brief":
+            blocks.append(([_MORE_FACTS.format(len(facts))], None))
     return _fit(header, blocks, [], cap, "more: +{} omitted (--finding <ID> or --detail full)")

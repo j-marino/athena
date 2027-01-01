@@ -29,6 +29,9 @@ def _refuse(problem: str, arguments: list[str]) -> None:
 
 
 def main() -> int | None:
+    # From Python 3.15, modules load only when they're first used. Older ones load them as before.
+    if lazy := getattr(sys, "set_lazy_imports", None):
+        lazy("all")
     arguments = sys.argv[1:]
     problem = root_guard.refusal(arguments)
     if problem:
@@ -36,6 +39,12 @@ def main() -> int | None:
         return 1
     if arguments[:1] == [root_guard.ALLOW_FLAG]:
         arguments = arguments[1:]
+    if arguments in (["--help"], ["-h"]) and not sys.stdout.isatty():
+        # The manual is about 15,000 tokens. Whatever reads a pipe gets an index instead.
+        from athena.core import catalogue
+
+        sys.stdout.write(catalogue.index())
+        return 0
     if arguments[:1] == ["agent"]:
         from athena.core.agent_cli import run_agent
 

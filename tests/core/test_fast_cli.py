@@ -36,7 +36,7 @@ def test_instructions_stay_short(target):
 def test_the_skill_has_frontmatter_with_one_sentence():
     head = agent_cli.INSTRUCTIONS["skill"].split("---\n")[1]
     fields = dict(line.split(": ", 1) for line in head.strip().splitlines())
-    assert fields["name"] == "athena"
+    assert fields["name"] == "athena-linux-check"
     assert fields["description"].count(".") == 1
 
 

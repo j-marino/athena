@@ -38,6 +38,16 @@ def build() -> typer.Typer:
         _run(argv, as_json, fmt)
 
     @app.command()
+    def find(
+        words: Annotated[list[str], typer.Argument(help="What you want to do, in a few words.")],
+        as_json: JsonOption = False,
+        fmt: FormatOption = None,
+    ) -> None:
+        """Which command does a job, in up to five lines."""
+        argv = ["find", *(["--json"] if as_json else []), *(["--format", fmt.value] if fmt else [])]
+        raise typer.Exit(agent_cli.run_agent([*argv, "--", *words]))
+
+    @app.command()
     def stats(as_json: JsonOption = False, fmt: FormatOption = None) -> None:
         """How much shorter agent output has been."""
         _run(["stats"], as_json, fmt)

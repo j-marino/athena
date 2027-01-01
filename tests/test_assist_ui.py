@@ -86,9 +86,10 @@ async def test_the_run_button_runs_a_script_in_the_sandbox(tmp_path):
         button = shown.query_one("#suggestion-run", Button)
         assert button.display
         assert "Press Run" in text_of(shown)
+        # It has to be laid out before a click can land on it.
+        assert await wait_for(pilot, lambda: bool(button.region.area))
         await pilot.click(button)
-        await pilot.pause()
-        assert isinstance(app.screen, RunDialog)
+        assert await wait_for(pilot, lambda: isinstance(app.screen, RunDialog))
         output = app.screen.query_one("#run-output", Static)
         assert await wait_for(pilot, lambda: "flag{from_the_button}" in str(output.content))
         status = app.screen.query_one("#run-status", Label)
