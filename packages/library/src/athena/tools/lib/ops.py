@@ -2,16 +2,20 @@
 
 import dataclasses
 import os
+import re
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 
 from athena.contract import argv
-from athena.core import git_sync, redact, ssh_sign
+from athena.core import board, git_sync, redact, ssh_sign
 from athena.domains.library import format as fmt
 from athena.domains.library import state, store, trust
 from athena.safety import probe
 
 SIMILAR = 0.6
+MAX_HANDOFF, MAX_POINT = 2500, 300  # Bytes in all, and characters in each point.
+_HEAD = re.compile(r"(?m)^(?:On (\S{1,200}) at|At) ([0-9a-f]{40})\b")
 PREFLIGHT_LIMIT = 5
 QUERY_LIMIT = 10
 SYNCED = ("entries", "events", ".gitattributes")
@@ -232,6 +236,118 @@ def record(
         "related_suggestions": suggestions,
         "supersede_waits_for_verify": waiting,
     }
+
+
+def _git_state(repo: Path) -> dict:
+    """Which commit a project is at, and how many files are changed. Empty if Git can't say.
+
+    Comparing files makes Git run any filter the repository's own config names, so they're not
+    counted in one that names any: it may have come from a stranger.
+    """
+
+    said = partial(git_sync.said, repo)
+    head = said("rev-parse", "HEAD")
+    branch = said("branch", "--show-current")
+    named = said("config", "--show-scope", "--includes", "--get-regexp", r"^filter\.") or ""
+    own = [row for row in named.splitlines() if not row.startswith(("global", "system"))]
+    changed = None if own else said("status", "--porcelain", "--ignore-submodules=all")
+    if head is None:
+        return {}
+    count = None if changed is None else len(changed.splitlines())
+    return {"head": head, "branch": branch or "", "changed": count}
+
+
+def _commits_since(repo: Path, head: str) -> int | None:
+    count = git_sync.said(repo, "rev-list", "--count", f"{head}..HEAD")
+    return int(count) if count and count.isdecimal() else None
+
+
+def _handoffs(start: Path) -> list[state.Item]:
+    """The handoffs in force here, newest first: this project's, or outside one, your own."""
+    view = _view(start)
+    scope = "project" if store.find_repo(start) else "personal"
+    found = [
+        item
+        for item in view.items()
+        if item.entry.kind == "handoff" and item.active and item.library.scope == scope
+    ]
+    return sorted(found, key=lambda item: item.entry.created_at, reverse=True)
+
+
+def handoff(
+    title: str = "",
+    *,
+    did: Sequence[str] = (),
+    then: Sequence[str] = (),
+    watch: Sequence[str] = (),
+    read: Sequence[str] = (),
+    created_by: str = "",
+    repo: str | None = None,
+) -> dict:
+    """Leave the next session what it needs, or with no title, read what the last one left.
+
+    There's one in force for each project: a new one replaces the last, so nobody reads a pile.
+    """
+    points = {"Next": then, "Watch out": watch, "Read first": read, "Done": did}
+    start = _start(repo)
+    if not title.strip():
+        if any(points.values()):
+            raise LibError("Give the handoff a title: what was being done.")
+        return _read_handoff(start)
+    if not then:
+        raise LibError("Say what comes next, with --next. Nothing left? Then it isn't a handoff.")
+    for point in (point for items in points.values() for point in items):
+        if len(point) > MAX_POINT:
+            raise LibError(
+                f"Keep each point under {MAX_POINT} characters. Save the detail with "
+                "athena lib record, and name its id with --read."
+            )
+    project = store.find_repo(start)
+    found = _git_state(project) if project else {}
+    lines = [
+        f"## {name}\n\n" + "".join(f"- {' '.join(item.split())}\n" for item in items)
+        for name, items in points.items()
+        if items
+    ]
+    if found:
+        where = f"On {found['branch']} at" if found["branch"] else "At"
+        lines.append(f"## State\n\n{where} {found['head']}\n")
+    body = "\n".join(lines)
+    if len(body.encode()) > MAX_HANDOFF:
+        raise LibError(
+            f"A handoff is at most {MAX_HANDOFF} bytes, so the next session reads little. Save "
+            "the detail with athena lib record, and name its id with --read."
+        )
+    before = _handoffs(start)
+    # A repository with no library of its own isn't given one just for this.
+    made = record(
+        "handoff",
+        title,
+        body=body,
+        scope="project" if project else "personal",
+        external=bool(project) and not store.in_repo(project).root.is_dir(),
+        force=True,
+        created_by=created_by or board.caller(),
+        repo=repo,
+    )
+    for item in before:
+        _add_event(item, "supersede", replacement=made["id"])
+    return made | {"replaced": [item.entry.id for item in before]}
+
+
+def _read_handoff(start: Path) -> dict:
+    found = _handoffs(start)
+    if not found:
+        return {"item": None}
+    item, project = found[0], store.find_repo(start)
+    data: dict = {"item": item, "since": {}}
+    if project and (now := _git_state(project)):
+        was = _HEAD.search(item.entry.section("State"))
+        data["since"] = {"changed": now["changed"], "branch": now["branch"]}
+        if was:
+            data["since"]["commits"] = _commits_since(project, was[2])
+            data["since"]["same_branch"] = (was[1] or "") == now["branch"]
+    return data
 
 
 def _add_event(item: state.Item, kind: str, key: str | None = None, **extra: str) -> None:

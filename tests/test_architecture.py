@@ -226,7 +226,7 @@ BLOCKED = (
     "athena.domains.system", "athena.domains.shell", "athena.parts.systems",
     "athena.tools.systems", "athena.parts.recon", "athena.tools.recon", "athena.domains.recon",
     "athena.parts.library", "athena.tools.lib", "athena.domains.library",
-    "athena.parts.fleet", "athena.tools.fleet", "athena.domains.fleet",
+    "athena.parts.fleet", "athena.tools.fleet", "athena.tools.team", "athena.domains.fleet",
 )
 
 class Block:
@@ -346,7 +346,7 @@ from athena.core.registry import discover
 assert [part.name for part in parts.installed().parts] == ["fleet"]
 found = discover()
 names = {tool.name for tool in found.tools}
-assert names == CORE_TOOLS | {"fleet"}, found.failures
+assert names == CORE_TOOLS | {"fleet", "team"}, found.failures
 result = CliRunner().invoke(build_app(found), ["fleet", "status", "--json"])
 assert result.exit_code == 0, result.output
 assert json.loads(result.stdout)["command"]["tool"] == "fleet"
@@ -356,7 +356,8 @@ print("ok")
 
 def test_fleet_works_with_no_other_part_installed():
     blocked = WITHOUT_OTHER_PARTS.replace(
-        '"athena.parts.fleet", "athena.tools.fleet", "athena.domains.fleet",', ""
+        '"athena.parts.fleet", "athena.tools.fleet", "athena.tools.team", "athena.domains.fleet",',
+        "",
     )
     assert blocked != WITHOUT_OTHER_PARTS
     done = subprocess.run(

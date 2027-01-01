@@ -41,7 +41,7 @@ class Item:
             self.active
             and not self.expired
             and not self.needs_review
-            and self.entry.kind != "inbox"
+            and self.entry.kind not in ("inbox", "handoff")
         )
 
     @property

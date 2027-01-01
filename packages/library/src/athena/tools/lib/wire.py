@@ -176,6 +176,63 @@ def _listing_text(items: list, empty: str) -> str:
     return sanitize("\n".join(lines)) + "\n"
 
 
+def _points(entry: fmt.Entry) -> list[tuple[str, str]]:
+    return [
+        (name.lower(), _one_line(line.removeprefix("- "), ops.MAX_POINT + 20))
+        for name in ("Next", "Watch out", "Read first", "Done")
+        for line in entry.section(name).splitlines()
+        if line.strip()
+    ]
+
+
+def _since(since: dict) -> str:
+    """What changed in the project after the handoff was written, as Git says now."""
+    if not since:
+        return "since then: not checked, as Git couldn't say"
+    commits = since.get("commits")
+    words = [f"{commits} new commits" if commits is not None else "its commit isn't here"]
+    if since.get("same_branch") is False:
+        words.append("on another branch")
+    changed = since["changed"]
+    left = "changed files not counted" if changed is None else f"{changed} files not committed"
+    return f"since then: {', '.join(words)}. {left}"
+
+
+def _handoff(args: dict, fmt_name: str) -> tuple[str, dict]:
+    done = ops.handoff(**args)
+    head = f"{agent.FORMAT} lib handoff status=ok"
+    if "item" not in done:
+        old = ", ".join(done["replaced"])
+        line = f"left {done['id']}" + (f", in place of {old}" if old else "")
+        line += "\nThe next session reads it with: athena lib handoff\n"
+        return (f"{head}\n{line}" if fmt_name == "agent" else line), done
+    item = done["item"]
+    if item is None:
+        none = "No handoff here.\n"
+        return (f"{head} hits=0\n" if fmt_name == "agent" else none), {"handoff": None}
+    entry, points = item.entry, _points(item.entry)
+    age = int((fmt.now() - fmt.parse_time(entry.created_at)).total_seconds() // 3600)
+    when = f"{age} h ago" if age < 48 else f"{age // 24} days ago"
+    data = {
+        "handoff": entry.id,
+        "title": entry.title,
+        "by": entry.created_by,
+        "at": entry.created_at,
+        "trusted": item.trusted,
+        "points": [{"kind": kind, "text": text} for kind, text in points],
+        "since": done["since"],
+    }
+    about = f"[{'' if item.trusted else 'unverified '}handoff] {entry.id}, {when}"
+    rows = [f"{kind}: {text}" for kind, text in points]
+    who, task = _one_line(entry.created_by, 40), _one_line(entry.title, 200)
+    told = [f"from: {who}", f"task: {task}", *rows]
+    if fmt_name == "agent":
+        # It's another session's word, so it's all data, even what a person has checked.
+        lines = [head, about, _since(done["since"]), "data (untrusted):", *(f"- {r}" for r in told)]
+        return "\n".join(lines) + "\n", data
+    return sanitize("\n".join([about, _since(done["since"]), *told])) + "\n", data
+
+
 def _result(command: str, args: dict, fmt_name: str, detail: str, cap: int):
     """The text to print and the JSON data behind it."""
     header = f"{agent.FORMAT} lib {command} status=ok"
@@ -192,6 +249,8 @@ def _result(command: str, args: dict, fmt_name: str, detail: str, cap: int):
                 return agent.format_preflight_empty(), data
             return _fit(header, [_listing_block(item, detail) for item in items], cap), data
         return _listing_text(items, "Nothing in the library matches."), data
+    if command == "handoff":
+        return _handoff(args, fmt_name)
     if command == "show":
         item, links = ops.show(**args)
         data = item_dict(item, full=True) | {"links": [list(link) for link in links]}

@@ -96,14 +96,76 @@ def boards() -> list[Path]:
             found.append((file.stat().st_mtime_ns, Path(str(first["project"]))))
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    return [path for _when, path in sorted(found, reverse=True)]
+    try:
+        shared = [Path(path) for path in teams()]
+    except BoardError:
+        shared = []
+    return [*shared, *(p for _when, p in sorted(found, reverse=True) if p not in shared)]
+
+
+class Queued(Exception):
+    """A note kept on this machine until the hub answers. It isn't lost, and it isn't sent yet."""
+
+
+def teams_file() -> Path:
+    return settings.config_dir() / "team.json"
+
+
+def teams() -> dict[str, dict]:
+    """The projects here that share a board, by folder. A file that can't be read is an error, so
+    a shared project never quietly uses a board of its own."""
+    try:
+        found = json.loads(teams_file().read_text(encoding="utf-8"))
+        return {str(path): dict(entry) for path, entry in found["projects"].items()}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise BoardError(f"Couldn't read which boards are shared: {teams_file()}") from exc
+
+
+def open_board(start: Path | None = None) -> "Board":
+    """This project's board: the one on this machine, or its team's."""
+    here = project(start)
+    entry = teams().get(str(here))
+    if not entry:
+        return Board(start)
+    from athena.core import parts
+
+    provider = parts.provider("team_board")
+    if provider is None:
+        raise BoardError(
+            "This project's board is shared with a team, and that needs the Fleet part. "
+            "To add it: athena install fleet"
+        )
+    return provider.open_board(here, entry)
 
 
 class Board:
-    def __init__(self, start: Path | None = None) -> None:
+    shared = False  # Whether looking at it means asking another machine.
+
+    def __init__(
+        self, start: Path | None = None, file: Path | None = None, members: bool = False
+    ) -> None:
         self.project = project(start)
         key = hashlib.sha256(os.fsencode(self.project)).hexdigest()[:16]
-        self.file = settings.data_dir() / "boards" / f"{key}.jsonl"
+        self.file = file or settings.data_dir() / "boards" / f"{key}.jsonl"
+        # On a team's board a name is a member's, or one of their agents': sam, or sam.claude.
+        self.members = members
+        self._answered: dict[str, tuple[str, str]] = {}
+
+    def known(self) -> dict[str, Task]:
+        """The tasks without asking another machine."""
+        return self.tasks()
+
+    def latest(self) -> dict[str, Task]:
+        """The tasks as they were just after a change, for showing what it did."""
+        return self.tasks()
+
+    def show(self, name: str) -> dict[str, Task]:
+        """The tasks, with everything about this one."""
+        tasks = self.tasks()
+        find(tasks, name)
+        return tasks
 
     def tasks(self) -> dict[str, Task]:
         try:
@@ -116,6 +178,8 @@ class Board:
             try:
                 event = json.loads(line)
                 _apply(found, event)
+                if request := event.get("request"):
+                    self._answered[str(request)] = (str(event["task"]), str(event["who"]))
             # One damaged line never hides the rest.
             except (ValueError, KeyError, TypeError):
                 continue
@@ -144,20 +208,46 @@ class Board:
         _apply(tasks, event)
         return tasks[event["task"]]
 
-    def add(self, title: str, detail: str = "", after: tuple[str, ...] = (), who: str = "") -> Task:
+    def _again(self, request: str, who: str, tasks: dict[str, Task]) -> Task | None:
+        """The task a repeated request already changed, so asking twice does nothing more."""
+        if not request or request not in self._answered:
+            return None
+        name, asker = self._answered[request]
+        if asker != who:
+            raise BoardError("That request was someone else's.")
+        return tasks[name]
+
+    def _may_change(self, who: str, task: Task) -> bool:
+        mine = self.members and task.who.partition(".")[0] == who.partition(".")[0]
+        return who in (PERSON, task.who) or (bool(task.who) and mine)
+
+    def add(
+        self,
+        title: str,
+        detail: str = "",
+        after: tuple[str, ...] = (),
+        who: str = "",
+        request: str = "",
+    ) -> Task:
+        who = who or caller()
         title = agent_clean(title, MAX_TITLE).replace("\n", " ")
         if not title:
             raise BoardError("Give the task a title.")
         with self._locked() as tasks:
+            if done := self._again(request, who, tasks):
+                return done
             if len(tasks) >= MAX_TASKS:
                 raise BoardError(f"The board already has {MAX_TASKS} tasks.")
             for name in after:
                 find(tasks, name)
             event = {"kind": "add", "task": f"t{len(tasks) + 1}", "title": title}
             event |= {"text": agent_clean(detail, MAX_TEXT), "after": list(after)}
-            return self._write(tasks, {**event, "who": who or caller()})
+            event |= {"request": request} if request else {}
+            return self._write(tasks, {**event, "who": who})
 
-    def change(self, kind: str, name: str = "", text: str = "", who: str = "") -> Task:
+    def change(
+        self, kind: str, name: str = "", text: str = "", who: str = "", request: str = ""
+    ) -> Task:
         """Claim, note, block, release or finish a task. `next` claims the first that's ready.
 
         Only whoever holds a task, or a person, may finish it, block it or give it up. Anyone may
@@ -165,6 +255,8 @@ class Board:
         """
         who, text = who or caller(), agent_clean(text, MAX_TEXT)
         with self._locked() as tasks:
+            if done := self._again(request, who, tasks):
+                return done
             if kind == "next":
                 ready = self.ready(tasks)
                 if not ready:
@@ -178,7 +270,7 @@ class Board:
                     raise BoardError(f"{name} waits for {', '.join(missing)}.")
             if task.state == "done" and kind != "note":
                 raise BoardError(f"{name} is already done.")
-            if kind != "note" and who not in (PERSON, task.who):
+            if kind != "note" and not self._may_change(who, task):
                 if task.who:
                     raise BoardError(
                         f"{name} is {task.who}'s. Only {task.who} or a person can change it. "
@@ -188,7 +280,8 @@ class Board:
                     raise BoardError(f"Claim {name} first: athena agent task claim {name}")
             if kind in ("note", "block") and not text:
                 raise BoardError("Say what to write down.")
-            return self._write(tasks, {"kind": kind, "task": name, "who": who, "text": text})
+            event = {"kind": kind, "task": name, "who": who, "text": text}
+            return self._write(tasks, event | ({"request": request} if request else {}))
 
 
 def find(tasks: dict[str, Task], name: str) -> Task:

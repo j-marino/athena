@@ -20,6 +20,7 @@ GROUPS = {
     "decision": ("Decisions", "bright_white"),
     "playbook": ("Playbooks", "green"),
     "inbox": ("Inbox", "yellow"),
+    "handoff": ("Handoffs", "blue"),
 }
 RELATIONS = {
     "supersedes": "replaces",

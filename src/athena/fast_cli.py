@@ -53,8 +53,9 @@ def main() -> int | None:
         from athena.core import parts
 
         for part in parts.installed().parts:
-            if arguments[0] in part.tools and "fast_cli" in part.provides:
-                return importlib.import_module(part.provides["fast_cli"]).main(arguments[1:])
+            fast = part.provides.get(f"fast_cli.{arguments[0]}", part.provides.get("fast_cli"))
+            if arguments[0] in part.tools and fast:
+                return importlib.import_module(fast).main(arguments[1:])
     from athena.cli import app
 
     return app()

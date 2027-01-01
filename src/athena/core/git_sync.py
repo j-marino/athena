@@ -150,6 +150,15 @@ def run_git(
     return _run(command(args, allow), repo_dir, env, timeout)
 
 
+def said(repo_dir: str | Path, *args: str) -> str | None:
+    """What Git prints for a question, or None if it can't say."""
+    try:
+        done = run_git(repo_dir, args)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
 def repo_root_commit(path: str | Path) -> str | None:
     """The first commit of the repository, which stays the same across clones. None if no repo."""
     done = run_git(path, ["--no-replace-objects", "rev-list", "--max-parents=0", "HEAD"])

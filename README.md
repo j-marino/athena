@@ -60,10 +60,11 @@ athena overview --format agent                 # short, size-capped output
 athena lib preflight fix the wifi              # what was tried before
 athena agent task add "Fix the parser"         # a shared task list for several agents
 athena agent task next                         # each agent takes one, and no two get the same
+athena lib handoff                            # what the last session left for the next
 athena agent stats                             # how much was sent, and what that saved
 ```
 
-In the terminal interface, **Agent tasks** shows who is doing what and copies a prompt for each agent. Athena never starts an agent itself. **Agent memory** maps your agents' notes, and **Tokens saved** charts how much system output those short answers stood in for, as a range of tokens.
+In the terminal interface, **Agent tasks** shows who is doing what and copies a prompt for each agent. Athena never starts an agent itself. To share one board with teammates, run `athena team start` on a machine they can reach over SSH. Their key can use the board and nothing else. **Agent memory** maps your agents' notes, and **Tokens saved** charts how much system output those short answers stood in for, as a range of tokens.
 
 | Agent memory | Tokens saved |
 |---|---|

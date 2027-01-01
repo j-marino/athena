@@ -58,6 +58,25 @@ def _run(args: list[str], data: bytes) -> tuple[int, bytes, str]:
     return done.returncode, done.stdout, lines[-1] if lines else ""
 
 
+def make_key(path: Path, comment: str) -> Result:
+    """A new key with no passphrase, for one purpose. Never over an existing file."""
+    if os.path.lexists(path):
+        return Result(False, f"{path} already exists")
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    code, _out, error = _run(["-q", "-t", "ed25519", "-N", "", "-C", comment, "-f", str(path)], b"")
+    return Result(code == 0, error)
+
+
+def fingerprint(public_key: str) -> str:
+    """A public key's SHA-256 fingerprint, for people to compare. Empty if it isn't a key."""
+    with tempfile.TemporaryDirectory(prefix="athena-key-") as folder:
+        path = Path(folder, "key.pub")
+        path.write_text(public_key + "\n", encoding="utf-8")
+        code, out, _error = _run(["-l", "-E", "sha256", "-f", str(path)], b"")
+    words = out.decode("utf-8", "replace").split()
+    return words[1] if code == 0 and len(words) > 1 else ""
+
+
 def sign(entry_id: str, lf_sha256: str, key: str | Path) -> Result:
     path = os.path.abspath(os.path.expanduser(str(key)))
     code, out, error = _run(

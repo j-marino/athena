@@ -38,6 +38,8 @@ QUESTIONS = {
     "has this already been tried before": "lib preflight",
     "save what I learned for next time": "lib record",
     "which task should I take next": "agent task",
+    "what did the last session leave for me": "lib handoff",
+    "let a teammate use my task board": "team invite",
     "how many tokens has athena saved": "agent stats",
     "what does tar -xzf do": "cmd explain",
     "is this shell command safe to run": "cmd check",
