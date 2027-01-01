@@ -109,6 +109,7 @@ def _init_id(repo: Path) -> str:
 
 
 def repo_trusted(repo: Path) -> bool:
+    repo = store.main_repo(repo)
     path = os.path.realpath(repo)
     recorded = {row.get("id") for row in _repos() if row.get("path") == path}
     if not recorded:
@@ -117,6 +118,7 @@ def repo_trusted(repo: Path) -> bool:
 
 
 def trust_repo(repo: Path) -> str:
+    repo = store.main_repo(repo)
     library = store.in_repo(repo)
     identity = root_commit(repo) or _init_id(repo)
     if not identity:

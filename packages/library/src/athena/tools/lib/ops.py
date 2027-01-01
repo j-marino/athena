@@ -82,8 +82,8 @@ def preflight(task: str = "", repo: str | None = None, scope=None, limit: int = 
             and (not item.entry.applies_to or host & {w.lower() for w in item.entry.applies_to})
         ]
     found = [item for item in found if _in_scope(item, scope)][: max(limit, 0)]
-    # Checked entries first, so cutting to size never drops one for an unchecked one.
-    return sorted(found, key=lambda item: not item.trusted)
+    # Checked entries first, then those agents agreed on, so cutting to size drops the rest.
+    return sorted(found, key=lambda item: (not item.trusted, not item.corroborated))
 
 
 def query(terms: str, repo: str | None = None, scope=None, limit: int = QUERY_LIMIT):
@@ -169,6 +169,8 @@ def record(
         raise LibError("An --anchor is a path inside the project, like src/app.py.")
     start = _start(repo)
     target = _target(start, scope, external, bool(repo))
+    by = " ".join((created_by or os.environ.get("ATHENA_AGENT") or "local").split())[:200]
+    tags = [*tags, *_context_tags(start, target, tags)]
     entry = fmt.Entry(
         fmt.new_id(kind),
         kind,
@@ -182,7 +184,7 @@ def record(
         outcome,
         tuple(probe_argv),
         fmt.timestamp(),
-        " ".join((created_by or os.environ.get("ATHENA_AGENT") or "local").split())[:200],
+        by,
         _body(
             {"Summary": summary, "Avoid": avoid, "Alternative": alternative}, list(commands), body
         ),
@@ -199,20 +201,24 @@ def record(
 
     view = _view(start)
     replaced = _find(view, supersedes) if supersedes else None
-    mine = _view(start, [target] if target.root.is_dir() else [])
-    if not force and not supersedes:
-        words = fmt.similarity_tokens(entry.title, entry.tags, entry.body)
-        for item in mine.items():
-            other = item.entry
-            likeness = fmt.jaccard(
-                words, fmt.similarity_tokens(other.title, other.tags, other.body)
-            )
-            if item.active and likeness >= SIMILAR:
-                raise LibError(
-                    f"This is nearly the same as {other.id}. Use --supersedes {other.id} "
-                    "to replace it, or --force to keep both."
-                )
-    neighbours = view.search(f"{entry.title} {' '.join(entry.tags)}")
+    if not force and not supersedes and target.root.is_dir():
+        same = view.near_duplicate(entry, target, SIMILAR)
+        if same:
+            # Another agent found the same thing: that's agreement, so it confirms the first.
+            agreed = bool(by) and by != same.entry.created_by and entry.kind == same.entry.kind
+            if agreed:
+                _add_event(same, "confirm", by=by, reason="recorded the same independently")
+            return {
+                "id": same.entry.id,
+                "scope": same.library.scope,
+                "external": same.library.external,
+                "file": str(same.library.root / same.relpath),
+                "related_suggestions": [],
+                "supersede_waits_for_verify": False,
+                "merged": True,
+                "confirmed": agreed,
+            }
+    neighbours = view.search(f"{entry.title} {' '.join(entry.tags)}", want=8)
     suggestions = [item.entry.id for score, item in neighbours if score > 0 and item.active][:3]
 
     new_in_project = target.scope == "project" and not target.external and not target.root.is_dir()
@@ -235,7 +241,43 @@ def record(
         "file": str(target.root / store.entry_path(entry)),
         "related_suggestions": suggestions,
         "supersede_waits_for_verify": waiting,
+        "merged": False,
+        "confirmed": False,
     }
+
+
+def _context_tags(start: Path, target: store.Library, given: Sequence[str]) -> list[str]:
+    """For a personal note made inside a repository, that repository's name, so notes made in
+    another repository count for less here."""
+    if target.scope == "personal" and (repo := store.find_repo(start)):
+        tag = f"repo:{store.repo_label(repo)}"
+        if tag not in given:
+            return [tag]
+    return []
+
+
+def confirm(
+    entry_ids: Sequence[str], by: str = "", reason: str = "", repo: str | None = None
+) -> dict:
+    """An agent says these entries held up when it relied on them. Two others, and an entry is
+    corroborated: ranked higher and kept past its 21 days. Its commands stay withheld until a
+    person verifies it, since agents' word is not a person's."""
+    by = " ".join((by or board.caller()).split())[:40]
+    view = _view(_start(repo))
+    done, skipped = [], []
+    for entry_id in dict.fromkeys(entry_ids):
+        item = _find(view, entry_id)
+        if by in ("", board.PERSON):
+            skipped.append({"id": entry_id, "why": "name the agent confirming it with --by"})
+            continue
+        if by == item.entry.created_by:
+            skipped.append({"id": entry_id, "why": "an entry's author can't confirm it"})
+            continue
+        if item.library.scope == "project":
+            _refuse_leaks(reason)
+        _add_event(item, "confirm", by=by, reason=" ".join(reason.split())[:300])
+        done.append(entry_id)
+    return {"confirmed": done, "skipped": skipped, "by": by}
 
 
 def _git_state(repo: Path) -> dict:
@@ -266,11 +308,7 @@ def _handoffs(start: Path) -> list[state.Item]:
     """The handoffs in force here, newest first: this project's, or outside one, your own."""
     view = _view(start)
     scope = "project" if store.find_repo(start) else "personal"
-    found = [
-        item
-        for item in view.items()
-        if item.entry.kind == "handoff" and item.active and item.library.scope == scope
-    ]
+    found = [item for item in view.items("handoff") if item.active and item.library.scope == scope]
     return sorted(found, key=lambda item: item.entry.created_at, reverse=True)
 
 
@@ -448,12 +486,13 @@ def gc(purge: bool = False, scope=None, repo: str | None = None) -> dict:
     """Archive unchecked entries that ran out of time, and with purge delete archived files."""
     view = _view(_start(repo))
     archived, deleted = [], []
+    signed = view.signatures
     for item in view.items():
         if not _in_scope(item, scope):
             continue
         gone = item.archived
         # A signature this machine can't check may be from another of yours, so leave those.
-        if item.expired and not gone and not view.signatures.get((item.entry.id, item.sha)):
+        if item.expired and not gone and not signed.get((item.entry.id, item.sha)):
             _add_event(item, "archive")
             archived.append(item.entry.id)
             gone = True
@@ -530,7 +569,8 @@ def sync(remotes: Sequence[str] = ()) -> dict:
 def status(repo: str | None = None) -> dict:
     start = _start(repo)
     libraries, hidden = state.visible(start)
-    view = _view(start, libraries)
+    # Status is the one place that lists every folder in full, to catch a file edited by hand.
+    view = state.View(libraries, start, ssh_sign.verify_trust, full=True)
     scopes: dict[str, dict] = {}
     for item in view.items():
         counts = scopes.setdefault(
@@ -539,6 +579,8 @@ def status(repo: str | None = None) -> dict:
         )
         counts["entries"] += 1
         counts["trusted" if item.trusted else "unverified"] += 1
+        if item.corroborated and not item.trusted:
+            counts["corroborated"] = counts.get("corroborated", 0) + 1
         counts["kinds"][item.entry.kind] = counts["kinds"].get(item.entry.kind, 0) + 1
         for flag in item.flags:
             counts[flag] = counts.get(flag, 0) + 1

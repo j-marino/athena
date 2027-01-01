@@ -162,6 +162,16 @@
   "names"
  ],
  "lib": [],
+ "lib confirm": [
+  "--by",
+  "--detail",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--reason",
+  "--repo",
+  "entry_ids"
+ ],
  "lib demote": [
   "--detail",
   "--format",
