@@ -22,6 +22,7 @@ import re
 from collections import Counter
 
 from athena.contract import Action, Check, Finding
+from athena.core import distro
 from athena.core.sanitize import sanitize, strip_ansi
 from athena.domains.recon import radio, section
 from athena.safety import probe
@@ -1165,6 +1166,16 @@ def _mqtt(found: list[dict]) -> list[Finding]:
     return out
 
 
+def _maker_list_update() -> tuple[Action, ...]:
+    """Updating hwdata gets a newer maker list. Offered only where Athena knows the command."""
+    argv = distro.command("upgrade", "hwdata")
+    if not argv:
+        return ()
+    return (
+        Action("update", "Update the maker list", argv, effect="system_change", needs_root=True),
+    )
+
+
 def _unknown(found: list[dict]) -> list[Finding]:
     random_ones = [d for d in found if d["mac"] and d["random_mac"] and not d["maker"]]
     unlisted = [d for d in found if d["mac"] and not d["random_mac"] and not d["maker"]]
@@ -1189,13 +1200,7 @@ def _unknown(found: list[dict]) -> list[Finding]:
                         "is. Updating hwdata gets a newer list.",
                     ]
                 ),
-                Action(
-                    "update",
-                    "Update the maker list",
-                    ("sudo", "dnf", "upgrade", "hwdata"),
-                    effect="system_change",
-                    needs_root=True,
-                ),
+                *_maker_list_update(),
             )
         )
     if random_ones:

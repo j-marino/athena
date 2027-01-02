@@ -18,11 +18,15 @@ import struct
 from datetime import UTC, datetime
 from pathlib import Path
 
+from athena.core import distro
+
 CREDIT = "Owner names from DB-IP.com"
 LICENCE = "DB-IP.com's IP to ASN Lite data, licensed under CC BY 4.0"
 # Fedora's dbip-lite-asn package (checked with `rpm -ql dbip-lite-asn` on Fedora 45).
 PATHS = (Path("/usr/share/GeoIP/dbip-asn-lite.mmdb"),)
-INSTALL = ("sudo", "dnf", "install", "dbip-lite-asn")
+# DB-IP's Lite owner package. Its name is only known on Fedora, where it was checked.
+PACKAGE = "dbip-lite-asn"
+PACKAGE_FAMILIES = ("fedora",)
 # The real file is about 10 MB. Anything far bigger isn't the file Athena expects.
 MAX_BYTES = 64 * 1024 * 1024
 _MARKER = b"\xab\xcd\xefMaxMind.com"
@@ -31,6 +35,28 @@ _SEPARATOR = 16
 _MAX_DEPTH = 16
 # How many values one lookup may decode, pointers included. An owner record holds two.
 _BUDGET = 4096
+
+
+def install_argv() -> tuple[str, ...]:
+    """The command that installs the owner data here, or () if Athena doesn't know the name."""
+    machine = distro.current()
+    if machine.family not in PACKAGE_FAMILIES:
+        return ()
+    return distro.command("install", PACKAGE, machine)
+
+
+def install_hint() -> str:
+    return distro.install_hint(PACKAGE, families=PACKAGE_FAMILIES)
+
+
+def upgrade_hint() -> str:
+    machine = distro.current()
+    text = (
+        distro.command_text("upgrade", PACKAGE, machine)
+        if machine.family in PACKAGE_FAMILIES
+        else ""
+    )
+    return text or f"upgrade {PACKAGE} with your package manager"
 
 
 class MMDBError(ValueError):

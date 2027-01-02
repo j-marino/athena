@@ -148,7 +148,7 @@ def test_without_the_owner_data_it_says_so_with_the_install_command(outputs):
     owners = next(c for c in checks if c.id == "recon.connections.owners")
     assert owners.status == "skipped" and "sudo dnf install dbip-lite-asn" in owners.reason
     finding = rules["recon.net.owner_data"]
-    assert finding.actions[0].argv == asn.INSTALL and finding.actions[0].needs_network
+    assert finding.actions[0].argv == asn.install_argv() and finding.actions[0].needs_network
     summary = rules["recon.net.programs"]
     assert summary.confidence == "certain" and asn.CREDIT not in summary.detail
     assert "unknown owner" in summary.detail
