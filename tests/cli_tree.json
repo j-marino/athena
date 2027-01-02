@@ -7,6 +7,14 @@
   "-h"
  ],
  "agent": [],
+ "agent allow": [
+  "--format",
+  "--json",
+  "--minutes",
+  "--uses",
+  "action",
+  "target"
+ ],
  "agent crew": [
   "--allow",
   "--dollars",

@@ -8,7 +8,7 @@ from typing import Annotated
 
 import typer
 
-from athena.core import agent_cli, board, crew_cli
+from athena.core import agent_cli, board, crew_cli, grants_cli
 from athena.core.agent_options import Format, FormatOption, JsonOption
 
 
@@ -122,6 +122,23 @@ def build() -> typer.Typer:
         argv += ["--json"] if as_json else []
         argv += ["--format", fmt.value] if fmt else []
         raise typer.Exit(agent_cli.run_agent([*argv, "--", action, *(tasks or [])]))
+
+    @app.command()
+    def allow(
+        action: Annotated[
+            str, typer.Argument(help=f"One of: {', '.join(grants_cli.ACTIONS)}.")
+        ] = "status",
+        target: Annotated[str, typer.Argument(help="With scan, the range.")] = "",
+        uses: Annotated[int, typer.Option("--uses", help="How many times. At most 20.")] = 3,
+        minutes: Annotated[int, typer.Option("--minutes", help="For how long. At most 1440.")] = 60,
+        as_json: JsonOption = False,
+        fmt: FormatOption = None,
+    ) -> None:
+        """Let agents scan your network or apply small fixes, for a while. Asks a person first."""
+        argv = ["allow", f"--uses={uses}", f"--minutes={minutes}"]
+        argv += ["--json"] if as_json else []
+        argv += ["--format", fmt.value] if fmt else []
+        raise typer.Exit(agent_cli.run_agent([*argv, "--", action, *([target] if target else [])]))
 
     @app.command()
     def hook(
