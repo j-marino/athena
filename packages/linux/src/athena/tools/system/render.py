@@ -12,11 +12,16 @@ from rich.text import Text
 from athena.contract import Report
 from athena.core import report_view as view
 from athena.core.sanitize import sanitize
-from athena.domains.system.wording import WORDS
+from athena.domains.system.wording import QUOTED_WORDS, WORDS
+
+# Unit names can hold backslashes (app-x\x2dy@autostart.service), which a shell would strip, so
+# these commands are quoted the way a shell needs them to be pasted.
+QUOTED_COMMANDS = frozenset({"services"})
 
 
 def renderables(report: Report) -> Iterator:
     """Everything, with every explanation. Text read from the system goes through sanitize."""
+    words = QUOTED_WORDS if report.command in QUOTED_COMMANDS else WORDS
     for error in report.errors:
         yield view.Hanging(Text(sanitize(error), style="yellow"), 0)
     ordered = report.ordered_findings()
@@ -29,7 +34,7 @@ def renderables(report: Report) -> Iterator:
     blocks = []
     for finding in findings:
         item = view.item_from_finding(
-            finding, flags_seen, "info" if finding.severity == "info" else "", WORDS
+            finding, flags_seen, "info" if finding.severity == "info" else "", words
         )
         # An explanation several findings share is only shown once.
         if item.detail in explained:
@@ -38,7 +43,7 @@ def renderables(report: Report) -> Iterator:
         lessons.update(dict.fromkeys(item.lessons))
         blocks.append(item)
     blocks += [
-        view.item_from_check(check, WORDS) for check in report.checks if check.status != "ran"
+        view.item_from_check(check, words) for check in report.checks if check.status != "ran"
     ]
     for item in blocks:
         statuses.append(item.status)

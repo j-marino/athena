@@ -7,6 +7,7 @@ for a travelling laptop may be fine for a desktop at home.
 
 import re
 from datetime import datetime
+from functools import cmp_to_key
 
 from athena import contract
 from athena.contract import Action, Check, Evidence, Finding, Report
@@ -1156,24 +1157,32 @@ def _kernels(snapshot: dict) -> list[str]:
     if _is_apt(snapshot):
         return [release for release, _ in apt.parse_kernels(_stdout(snapshot, "dpkg_kernels"))]
     rows = _stdout(snapshot, "kernels").splitlines()
-    return [row.split()[0].removeprefix("kernel-") for row in rows if row.split()]
+    releases = [row.split()[0].removeprefix("kernel-") for row in rows if row.split()]
+    newest_first = cmp_to_key(lambda a, b: apt.compare_versions(b, a))
+    return sorted(releases, key=newest_first)
 
 
-def updates(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+def kernel_updates(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    """Whether the running kernel is older than the newest installed one.
+
+    Shared with `athena system services` so both judge the kernel the same way.
+    """
     findings, checks = [], []
-    uptime = snapshot["files"].get("uptime", "").split()
-    days = int(float(uptime[0]) // 86400) if uptime else 0
     running = _stdout(snapshot, "kernel").strip()
     installed = _kernels(snapshot)
     newest = installed[0] if installed else ""
+    newer = False
     if _is_apt(snapshot):
         # Only kernels of the same kind as the running one replace it. A running kernel that
         # isn't among them, like one built by hand, can't be compared.
         same = [name for name in installed if _flavour(name) == _flavour(running)]
         newest = same[0] if running in same else ""
+        newer = bool(newest and newest != running)
+    elif newest and running:
+        newer = apt.compare_versions(newest, running) > 0
     if newest and running:
         checks.append(Check("updates.kernel", "ran"))
-        if newest != running:
+        if newer:
             findings.append(
                 _finding(
                     "updates.reboot_kernel",
@@ -1194,6 +1203,13 @@ def updates(snapshot: dict) -> tuple[list[Finding], list[Check]]:
         checks.append(
             Check("updates.kernel", "unsupported" if unsupported else "failed", reason or "empty")
         )
+    return findings, checks
+
+
+def updates(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+    findings, checks = kernel_updates(snapshot)
+    uptime = snapshot["files"].get("uptime", "").split()
+    days = int(float(uptime[0]) // 86400) if uptime else 0
     if days >= 30:
         findings.append(
             _finding(

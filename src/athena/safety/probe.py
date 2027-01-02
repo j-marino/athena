@@ -42,6 +42,49 @@ JOURNAL_WARNINGS_ARGV = argv(
     "journalctl -b -p warning -r -n 4000 -o json "
     "--output-fields=PRIORITY,SYSLOG_IDENTIFIER,_COMM,MESSAGE,__REALTIME_TIMESTAMP --no-pager"
 )
+# Unit properties read in one pass by `athena system services` (org.freedesktop.systemd1(5)).
+UNIT_PROPERTIES = (
+    "Id,Description,LoadState,ActiveState,SubState,UnitFileState,"
+    "Result,ExecMainCode,ExecMainStatus,NRestarts,NeedDaemonReload,"
+    "Triggers,TriggeredBy,LastTriggerUSec,LastTriggerUSecMonotonic,"
+    "NextElapseUSecRealtime,Listen"
+)
+SYSTEM_UNITS_SHOW_ARGV = (
+    "systemctl",
+    "show",
+    "--type=service,timer,socket,mount,path,swap,automount,target,scope",
+    "--all",
+    "--no-pager",
+    "-p",
+    UNIT_PROPERTIES,
+)
+USER_UNITS_SHOW_ARGV = (
+    "systemctl",
+    "--user",
+    "show",
+    "--type=service,timer,socket,mount,path,target,scope",
+    "--all",
+    "--no-pager",
+    "-p",
+    UNIT_PROPERTIES,
+)
+SYSTEM_ENABLED_TIMERS_ARGV = (
+    "systemctl",
+    "list-unit-files",
+    "--type=timer",
+    "--state=enabled,enabled-runtime",
+    "--output=json",
+    "--no-pager",
+)
+USER_ENABLED_TIMERS_ARGV = (
+    "systemctl",
+    "--user",
+    "list-unit-files",
+    "--type=timer",
+    "--state=enabled,enabled-runtime",
+    "--output=json",
+    "--no-pager",
+)
 # Commands whose answer is bigger than usual. What goes over is cut, and marked as truncated.
 OUTPUT_CAPS: dict[tuple[str, ...], int] = {JOURNAL_WARNINGS_ARGV: 8 * 1024 * 1024}
 _ENVIRONMENT = {
@@ -125,6 +168,11 @@ ALLOWED: frozenset[tuple[str, ...]] = frozenset(
         ("nft", "list", "ruleset"),
         ("tailscale", "status", "--json"),
         ("tailscale", "debug", "prefs"),
+        SYSTEM_UNITS_SHOW_ARGV,
+        USER_UNITS_SHOW_ARGV,
+        SYSTEM_ENABLED_TIMERS_ARGV,
+        USER_ENABLED_TIMERS_ARGV,
+        ("systemd-analyze", "security", "--json=short", "--no-pager"),
     }
 )
 # Recon's commands (docs/recon-plan.md, 9.4), each with how long it may take. Each only reads what
@@ -207,6 +255,13 @@ ROOT_ALLOWED: frozenset[tuple[str, ...]] = frozenset(
 )
 _PROGRAM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,60}")
 _ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}\$?")
+# systemd.unit(5): prefix of ASCII letters, digits, ":", "-", "_", ".", "\", optional "@instance",
+# and one of the eleven unit type suffixes, at most 255 characters in all. Leading "-" is only
+# valid for the root units -.mount and -.slice, so an option flag can never pass as a unit name.
+_UNIT_TYPES = "service|socket|device|mount|automount|swap|target|path|timer|slice|scope"
+_UNIT_NAME = re.compile(
+    rf"(?:[A-Za-z0-9_\\][A-Za-z0-9:_.@\\-]{{0,253}}\.(?:{_UNIT_TYPES})|-\.(?:mount|slice))"
+)
 
 
 def run(argv: tuple[str, ...], timeout: int | None = None) -> ProbeResult:
@@ -266,6 +321,41 @@ def read_manual(name: str) -> str:
         return ""
     result = _execute(("man", "-P", "cat", name), 10)
     return result.stdout if result.ok else ""
+
+
+def valid_unit(name: str) -> bool:
+    """A systemd unit name, checked against systemd.unit(5) so an option or path never passes."""
+    return len(name) <= 255 and bool(_UNIT_NAME.fullmatch(name))
+
+
+def read_unit_journal(name: str, *, user: bool = False, lines: int = 25) -> ProbeResult:
+    """The last few journal lines of one checked systemd unit, as JSON."""
+    if not valid_unit(name):
+        return ProbeResult((), failure="invalid_unit")
+    count = str(max(1, min(lines, 50)))
+    scope = ("--user",) if user else ()
+    command = (
+        "journalctl",
+        *scope,
+        "-b",
+        f"--unit={name}",
+        "-n",
+        count,
+        "-o",
+        "json",
+        "--output-fields=PRIORITY,SYSLOG_IDENTIFIER,_COMM,MESSAGE,__REALTIME_TIMESTAMP",
+        "--no-pager",
+    )
+    return _execute(command, 10)
+
+
+def read_unit_properties(name: str, *, user: bool = False) -> ProbeResult:
+    """Properties of one checked systemd unit, when a bulk read didn't include it."""
+    if not valid_unit(name):
+        return ProbeResult((), failure="invalid_unit")
+    scope = ("--user",) if user else ()
+    command = ("systemctl", *scope, "show", "--no-pager", "-p", UNIT_PROPERTIES, "--", name)
+    return _execute(command, 10)
 
 
 def run_as_root(argv: tuple[str, ...], timeout: int = DEFAULT_TIMEOUT) -> ProbeResult:
