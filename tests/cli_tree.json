@@ -891,6 +891,7 @@
  ],
  "team join": [
   "--format",
+  "--github",
   "--json",
   "invite"
  ],
@@ -914,6 +915,7 @@
  "team start": [
   "--address",
   "--format",
+  "--github",
   "--json",
   "--port"
  ],

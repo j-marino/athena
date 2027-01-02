@@ -23,6 +23,9 @@ from athena.core import settings
 ACTIONS = ("list", "show", "add", "next", "claim", "note", "done", "block", "release", "prompt")
 MAX_TITLE, MAX_TEXT, MAX_TASKS, MAX_BYTES = 120, 2000, 500, 4 * 1024 * 1024
 MAX_PLAN, MAX_FILES, MAX_PATH = 50, 20, 200
+# Athena's own events stay well under this (titles, text and file lists are capped), so a longer
+# line is damage: it's skipped without being read. A choice of this file, not a standard's.
+MAX_LINE = 64 * 1024
 QUIET_SECONDS = 2 * 60 * 60
 # Given up this often, a task needs someone to rethink it, not another agent to try it again.
 STUCK_RELEASES = 3
@@ -55,6 +58,7 @@ class Task:
     notes: list[tuple[str, str, str]] = field(default_factory=list)  # Kind, who and text.
     files: tuple[str, ...] = ()  # What it means to change, from the project's folder.
     area: str = ""  # The group of tasks it belongs to, like "parser".
+    origin: str = ""  # The id of the change that added it, on boards that keep one.
 
 
 def known_agent() -> str:
@@ -106,6 +110,24 @@ def boards() -> list[Path]:
     except BoardError:
         shared = []
     return [*shared, *(p for _when, p in sorted(found, reverse=True) if p not in shared)]
+
+
+def replay(text: str) -> tuple[dict[str, Task], dict[str, tuple[str, str]]]:
+    """The tasks a board's text makes, and which change each request id made. A line that isn't
+    an event, or is too long, is skipped: one damaged line never hides the rest."""
+    found: dict[str, Task] = {}
+    answered: dict[str, tuple[str, str]] = {}
+    for line in text.splitlines():
+        if len(line) > MAX_LINE:
+            continue
+        try:
+            event = json.loads(line)
+            apply(found, event)
+            if request := event.get("request"):
+                answered[str(request)] = (str(event["task"]), str(event["who"]))
+        except (ValueError, KeyError, TypeError, RecursionError, BoardError):
+            continue
+    return found, answered
 
 
 class Queued(Exception):
@@ -178,17 +200,15 @@ class Board:
                 text = opened.read(MAX_BYTES).decode("utf-8", "replace")
         except OSError:
             return {}
-        found: dict[str, Task] = {}
-        for line in text.splitlines():
-            try:
-                event = json.loads(line)
-                _apply(found, event)
-                if request := event.get("request"):
-                    self._answered[str(request)] = (str(event["task"]), str(event["who"]))
-            # One damaged line never hides the rest.
-            except (ValueError, KeyError, TypeError, BoardError):
-                continue
+        found, answered = replay(text)
+        self._answered.update(answered)
         return found
+
+    def planned_here(self, task: Task) -> bool:
+        """Whether this machine planned the task, for a shared board. Crew starts agents only on
+        those. Here the name on the board is all there is to go by."""
+        name = str(getattr(self, "entry", {}).get("name", ""))
+        return bool(name) and task.added_by.partition(".")[0] == name
 
     def ready(self, tasks: dict[str, Task]) -> list[Task]:
         return [task for task in tasks.values() if task.state == "open" and not waits(task, tasks)]
@@ -230,7 +250,7 @@ class Board:
         events = [{"ts": int(time.time()), **event} for event in events]
         self._open.write("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events))
         for event in events:
-            _apply(tasks, event)
+            apply(tasks, event)
         return [tasks[event["task"]] for event in events]
 
     def _again(self, request: str, who: str, tasks: dict[str, Task]) -> Task | None:
@@ -509,7 +529,7 @@ def prompt(task: Task, folder: Path | None = None, name: str = "", held: bool = 
     )
 
 
-def _apply(tasks: dict[str, Task], event: dict) -> None:
+def apply(tasks: dict[str, Task], event: dict) -> None:
     """Add one event. Text is cleaned again here, since the file could have been edited."""
     kind, name, when = event["kind"], str(event["task"]), int(event["ts"])
     who = _NAME.sub("-", str(event.get("who", "")))[:40] or PERSON
@@ -519,7 +539,10 @@ def _apply(tasks: dict[str, Task], event: dict) -> None:
         if name == f"t{len(tasks) + 1}":
             after = tuple(str(item) for item in event.get("after", []) if str(item) in tasks)
             area = _NAME.sub("-", str(event.get("area", "")))[:40]
-            tasks[name] = Task(name, title, text, who, after, changed=when, area=area)
+            origin = str(event.get("id", ""))[:40]
+            tasks[name] = Task(
+                name, title, text, who, after, changed=when, area=area, origin=origin
+            )
             tasks[name].files = clean_files(event.get("files", []))
         return
     task = tasks[name]
