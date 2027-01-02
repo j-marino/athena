@@ -948,7 +948,7 @@ def _listener_findings(listeners: dict, firewall: dict, checks: list[Check]) -> 
             severity,
             "certain",
             "Read from ss -H -tulne and firewalld.",
-            f"{_plural(len(exposed), 'service')} listen on every address or on your network",
+            f"{_plural(len(exposed), 'service')} can be reached on every address or your network",
             f"Saw: {shown}{more}, listening on every address or on your network's address. "
             f"{guard}\n"
             "Means: other machines that can reach this one may be able to connect to these. That's "

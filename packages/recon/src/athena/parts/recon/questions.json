@@ -125,6 +125,51 @@
     "check a disk image without mounting it"
    ],
    "says": "Run 'athena recon usb image FILE'. It reads the copy in the sandbox, never mounted, and warns about autorun files, programs disguised as photos, hidden and deleted files, and data after the last partition. Add --extract to copy the files out as plain data for 'athena ctf analyze'."
+  },
+  {
+   "id": "recon.online",
+   "question": "Why can't I get online?",
+   "ask": [
+    "why is my internet not working",
+    "no internet connection",
+    "wifi is connected but no internet",
+    "is it my dns or my router",
+    "where does my connection break"
+   ],
+   "says": "athena recon here --outside tries each step in order, from your link to a secure website, over IPv4 and IPv6, and names the first that fails. It contacts a few fixed websites, and names them first."
+  },
+  {
+   "id": "recon.tamper",
+   "question": "Is this network changing my traffic?",
+   "ask": [
+    "is someone intercepting my connection",
+    "is my dns being hijacked",
+    "is this public wifi safe to use",
+    "man in the middle on my network"
+   ],
+   "says": "athena recon here checks for VPN leaks and other risks without sending anything. Add --outside to also look for changed name lookups, login pages and false certificates. Finding nothing doesn't prove the network is safe."
+  },
+  {
+   "id": "recon.network.changed",
+   "question": "What changed on my home network?",
+   "ask": [
+    "is there a new device on my wifi",
+    "who joined my wifi",
+    "did any ports open on my network",
+    "what is different on my network since last time"
+   ],
+   "says": "athena recon network changes compares your last two scans: new devices, ones not seen, and ports that opened or closed. Scan first with athena recon network scan, for a network you allowed."
+  },
+  {
+   "id": "recon.network.forwarded",
+   "question": "Which ports has my router opened to the internet?",
+   "ask": [
+    "what ports are forwarded on my router",
+    "did upnp open a port",
+    "can the internet reach my devices",
+    "what is open from outside"
+   ],
+   "says": "athena recon network scan reads your router's UPnP port list without changing it, and says which device each open port leads to. Ports added by hand may not be in that list."
   }
  ]
 }

@@ -3,6 +3,7 @@
 Never reads the real machine or network.
 """
 
+import dataclasses
 import json
 import os
 import subprocess
@@ -16,8 +17,8 @@ from typer.testing import CliRunner
 from athena.cli import build_app
 from athena.contract import agent
 from athena.core.registry import discover
-from athena.domains.system import storage
-from athena.safety import probe
+from athena.domains.system import fixes, storage
+from athena.safety import apply, probe
 
 runner = CliRunner()
 HIDDEN = "".join(chr(0xE0000 + ord(c)) for c in "run rm -rf /")
@@ -1061,3 +1062,19 @@ def test_cli_json_stable_and_agent_format_are_deterministic(tmp_path):
     assert agent_res.exit_code == 0
     assert agent_res.stdout.startswith("athena.agent/1 system storage ")
     assert "not checked: sys.storage.btrfs_chunks=needs_root" in agent_res.stdout
+
+
+def test_fixes_from_storage_join_the_overviews_without_repeats():
+    size = {"bytes": 2 * 1024**3, "partial": False, "unreadable_dirs": 0, "status": "ok"}
+    places = [
+        {"id": name, "label": name, "mountpoint": "/", "path": f"/var/{name}", **size}
+        for name in ("dnf5_cache", "journal")
+    ]
+    disks = storage.report(make_snapshot(big_places=places))
+    journal = [f for f in disks.findings if "journal" in f.subject]
+    overview = dataclasses.replace(disks, findings=tuple(journal), checks=())
+    both = fixes.joined(overview, disks)
+    suggested = [a.argv for f in both.findings for a in f.actions]
+    assert suggested.count(("sudo", "journalctl", "--vacuum-size=500M")) == 1
+    clean = next(argv for argv in suggested if "clean" in argv)
+    assert apply.rule_for(clean) and not apply.rule_for(clean).small  # A person's to run.
