@@ -679,9 +679,11 @@
  "recon map": [
   "--ascii",
   "--detail",
+  "--force",
   "--format",
   "--json",
   "--names",
+  "--save",
   "--scan",
   "--yes",
   "-y"
