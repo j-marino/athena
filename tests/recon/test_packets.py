@@ -7,13 +7,14 @@ import json
 import random
 import socket
 import struct
+import xml.etree.ElementTree as ET
 
 import pytest
 from typer.testing import CliRunner
 
 from athena.cli import build_app
 from athena.core.registry import discover
-from athena.domains.recon import network, packets
+from athena.domains.recon import network, packets, talk_svg
 from athena.tools.recon import cli_packets, lan_wire, packet_wire
 
 PC, TV, ROUTER, WEB = "192.168.7.10", "192.168.7.20", "192.168.7.1", "203.0.113.5"
@@ -26,7 +27,9 @@ def ip(raw: str) -> bytes:
 
 def mac(address: str) -> bytes:
     far = address.startswith("203.")  # Everything far away comes through the router.
-    return bytes.fromhex(MACS[ROUTER] if far else MACS.get(address, "02aabbccddee"))
+    return bytes.fromhex(
+        MACS[ROUTER] if far else MACS.get(address, "02aabb" + ip(address)[1:].hex())
+    )
 
 
 def frame(source: str, target: str, protocol: int, body: bytes) -> bytes:
@@ -531,3 +534,51 @@ def test_with_no_file_it_prints_how_to_record(monkeypatch):
 def test_a_missing_or_empty_file_is_said(tmp_path, capture):
     assert "Couldn't open" in invoke(str(tmp_path / "no.pcap")).output
     assert "has no packets" in " ".join(invoke(str(capture(pcap([])))).output.split())
+
+
+# ---- The picture
+
+
+def drawn(data: dict) -> tuple[ET.Element, ET.Element]:
+    page = talk_svg.html(data).replace("<!DOCTYPE html>", "")
+    return ET.fromstring(talk_svg.svg(data)), ET.fromstring(page)
+
+
+def test_the_picture_joins_devices_to_places_and_marks_what_was_open(capture):
+    rows = [*dns_pair("img.news.example", WEB), *talk(WEB, 443, hello("www.news.example"), at=1)]
+    rows += talk("203.0.113.9", 80, b"GET / HTTP/1.1\r\nHost: old.example\r\n\r\n", at=2)
+    picture, page = drawn(read(capture(rows)))
+    links = [e.get("class") for e in picture.iter() if e.tag.endswith("path")]
+    assert sorted(links) == ["link", "link open"]
+    words = [e.text for e in picture.iter() if e.tag.endswith("text")]
+    assert "news.example" in words and "old.example" in words  # One service is one place.
+    assert any("readable by anyone" in (e.text or "") for e in page.iter("li"))
+
+
+def test_hostile_names_stay_text_in_the_picture(capture):
+    evil = b'GET / HTTP/1.1\r\nHost: <script>alert(1)</script>."onload=x.example\r\n\r\n'
+    picture, page = drawn(read(capture(talk(WEB, 80, evil))))
+    for root in (picture, page):
+        tags = {e.tag.rpartition("}")[2] for e in root.iter()}
+        assert not tags & {"script", "a", "image", "foreignObject"}
+        assert not [k for e in root.iter() for k in e.attrib if k.startswith("on")]
+
+
+def test_a_crowded_picture_says_what_it_left_out(capture):
+    rows = [(n / 99, udp(f"192.168.7.{n % 40 + 2}", 5000, f"203.0.113.{n % 90 + 1}", 9000, b"x"))
+            for n in range(360)]  # fmt: skip
+    picture, _page = drawn(read(capture(rows)))
+    words = " ".join(e.text or "" for e in picture.iter() if e.tag.endswith("text"))
+    assert "20 quieter devices" in words and "smaller places" in words
+
+
+def test_an_empty_picture_is_still_a_picture():
+    drawn({"hosts": {}, "contacts": []})
+
+
+def test_the_command_saves_a_private_picture(capture, tmp_path):
+    path, out = str(capture(talk(WEB, 443, hello("a.example")))), tmp_path / "talk.html"
+    assert invoke(path, "--save", str(out)).exit_code == 0
+    assert out.stat().st_mode & 0o777 == 0o600
+    assert invoke(path, "--save", str(out)).exit_code != 0  # Never replaced unless forced.
+    assert invoke(path, "--save", str(tmp_path / "talk.txt")).exit_code == 2

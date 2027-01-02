@@ -683,3 +683,46 @@ def _summary(view: _View) -> Finding:
         lines.append(f"{asn.CREDIT}. They can be wrong.")
     return _find("summary", "capture", "info", "certain", "Counted from the file.",
                  f"{count} packets from {len(view.devices)} nearby addresses", lines)  # fmt: skip
+
+
+# ---- The picture's data
+
+
+def _site(name: str) -> str:
+    """news.cdn.example.com as example.com, so one service is one place."""
+    labels = name.split(".")
+    if len(labels) < 3 or labels[-1].isdigit():
+        return name
+    short = len(labels[-1]) == 2 and len(labels[-2]) <= 3  # Like co.uk.
+    return ".".join(labels[-3:] if short else labels[-2:])
+
+
+def talk(data: dict) -> dict:
+    """Each device with the places it talked to, busiest first, for `talk_svg`.
+
+    `open` is True when part of it was plain web or an old login, which anyone on the way can read.
+    """
+    view = _View(data)
+    found: dict[str, dict] = {}
+    for c in view.contacts:
+        device = view.by_address.get(c["client"])
+        if not device:
+            continue
+        server = c["server"]
+        if view.near(server):
+            place = called(view.by_address[server])
+        elif name := view.names.get(server):
+            place = _site(name)
+        else:
+            place = view.owners.get(server) or text(server, 45)
+        kind = device["what"] or network.KINDS.get(device["kind"], ("device",))[0]
+        kind += " (a guess)" if device["confidence"] == "possible" and device["why"] else ""
+        row = found.setdefault(
+            device["address"], {"name": called(device), "kind": kind, "bytes": 0, "places": {}}
+        )
+        amount = _number(c.get("up")) + _number(c.get("down"))
+        link = row["places"].setdefault(place, {"bytes": 0, "open": False})
+        row["bytes"] += amount
+        link["bytes"] += amount
+        link["open"] |= c.get("kind") in ("http", "plain")
+    return {"devices": sorted(found.values(), key=lambda d: (-d["bytes"], d["name"]))}

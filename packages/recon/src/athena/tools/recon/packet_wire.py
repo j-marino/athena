@@ -508,6 +508,8 @@ class Reader:
         contact = self.contacts.get((flow.client, flow.server, flow.port, "tcp"))
         if contact is None:
             return
+        if flow.kind:
+            contact["kind"] = flow.kind
         for key, value in (
             ("data", sum(flow.data)),
             ("resent", sum(flow.resent)),

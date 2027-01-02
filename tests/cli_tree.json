@@ -759,9 +759,11 @@
   "--detail",
   "--details",
   "--finding",
+  "--force",
   "--format",
   "--json",
   "--max-bytes",
+  "--save",
   "--stable",
   "file"
  ],
