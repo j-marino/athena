@@ -157,11 +157,15 @@ NETWORK_IN_RECON = {
     # person added with `athena recon network scope add`, after they say yes that time. The
     # packets it builds and the answers it reads live in lan_wire.py, which has no sockets.
     "lan_scan.py",
+    # The walk for `athena recon here --outside`: a few requests to fixed internet hosts, with
+    # sockets, TLS and HTTP, only when a person passes the option or an agent spends its grant.
+    # The hosts are one list in domains/recon/outside.py, and every request is checked against it.
+    "outside_net.py",
 }
 
 
 def test_only_the_public_lookup_and_network_discovery_may_use_the_network_in_recon():
-    """Recon's requests live in tools/recon/public.py and lan_scan.py, and nowhere else."""
+    """Recon's requests live in tools/recon/public.py, lan_scan.py and outside_net.py only."""
     for path in source_files("tools", "recon"):
         if path.name in NETWORK_IN_RECON:
             continue

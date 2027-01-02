@@ -672,6 +672,7 @@
   "--from-snapshot",
   "--json",
   "--max-bytes",
+  "--outside",
   "--save-snapshot",
   "--stable"
  ],
