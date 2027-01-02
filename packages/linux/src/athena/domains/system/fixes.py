@@ -1,19 +1,21 @@
-"""What `athena fix` may put right on this machine: what the overview and storage suggest."""
+"""What `athena fix` may put right on this machine, from overview, storage and services."""
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 from athena import __version__
 from athena.contract import Report
-from athena.domains.system import storage
+from athena.domains.system import services, storage
 from athena.domains.system.overview import collect, rules
 
 
 def fix_report() -> Report:
-    with ThreadPoolExecutor(1) as pool:
-        disks = pool.submit(storage.collect)
+    with ThreadPoolExecutor(2) as pool:
+        more = [(part, pool.submit(part.collect)) for part in (storage, services)]
         report = rules.report(collect.collect(), (), __version__)
-        return joined(report, storage.report(disks.result(), __version__))
+        for part, read in more:
+            report = joined(report, part.report(read.result(), __version__))
+        return report
 
 
 def joined(report: Report, extra: Report) -> Report:

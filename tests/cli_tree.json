@@ -887,6 +887,16 @@
   "--save-snapshot",
   "--stable"
  ],
+ "system services": [
+  "--detail",
+  "--finding",
+  "--format",
+  "--from-snapshot",
+  "--json",
+  "--max-bytes",
+  "--save-snapshot",
+  "--stable"
+ ],
  "system storage": [
   "--detail",
   "--finding",

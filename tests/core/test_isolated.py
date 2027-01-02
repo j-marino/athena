@@ -133,3 +133,17 @@ def test_without_a_sandbox_it_still_scans_and_warns(tmp_path, monkeypatch):
     found = list(isolated.stream(analyze_path, str(tmp_path), "", stop=threading.Event()))
     assert found[0].title == isolated.NO_SANDBOX_TITLE and found[0].kind == "warning"
     assert "flag{isolated}" in [finding.title for finding in found]
+
+
+def test_a_python_reached_through_a_linked_folder_works_in_the_sandbox(tmp_path):
+    """As uv lays its own out. Only the link is added, never the folder around it."""
+    real, venv = tmp_path / "cpython-3.13.18", tmp_path / "venv"
+    (real / "bin").mkdir(parents=True)
+    (venv / "bin").mkdir(parents=True)
+    (real / "bin" / "python3").write_text("")
+    (tmp_path / "cpython-3.13").symlink_to(real)
+    (venv / "bin" / "python").symlink_to(tmp_path / "cpython-3.13" / "bin" / "python3")
+    program = str(venv / "bin" / "python")
+    links = sandbox._python_links(program, [str(real), str(venv)])
+    assert links == [(str(tmp_path / "cpython-3.13"), str(real))]
+    assert sandbox._python_links("/usr/bin/python3", []) == []

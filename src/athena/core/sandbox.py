@@ -268,8 +268,14 @@ def worker_prefix(target: Path) -> list[str] | None:
     absolute = Path(os.path.abspath(folder / target))
     visible = absolute if absolute.is_dir() else absolute.parent
     arguments = _bwrap_arguments(None)
-    for path in _python_paths():
-        arguments += ["--ro-bind-try", path, path]
+    paths = _python_paths()
+    links = _python_links(sys.executable, paths)
+    for path in paths:
+        # What's behind a link is seen through it, and would be in its way if bound there as well.
+        if not any(path.startswith(f"{link}/") for link, _leads_to in links):
+            arguments += ["--ro-bind-try", path, path]
+    for link, leads_to in links:
+        arguments += ["--symlink", leads_to, link]
     arguments += ["--dir", str(folder), "--ro-bind-try", str(visible), str(visible)]
     arguments += ["--chdir", str(folder), "--setenv", "PYTHONDONTWRITEBYTECODE", "1"]
     limits = f'ulimit -v {MEMORY_KB} -f {MAX_FILE_KB} -c 0 2>/dev/null; exec "$@"'
@@ -284,6 +290,27 @@ def _python_paths() -> list[str]:
     return sorted(
         place for place in places if os.path.isabs(place) and not f"{place}/".startswith(system)
     )
+
+
+def _python_links(program: str, seen: list[str]) -> list[tuple[str, str]]:
+    """Links on the way to this Python that the sandbox can't see yet, as (link, where it leads).
+
+    uv's own Pythons are reached through a link to a folder, like cpython-3.13 to cpython-3.13.18.
+    Only the links are made again inside, so no other file shows.
+    """
+    known = (*(f"{place}/" for place in seen), *(f"/{name}/" for name in _SYSTEM_DIRS))
+    found: dict[str, str] = {}
+    path = program
+    for _hop in range(20):  # Linux itself gives up after 40 links.
+        parts_of = Path(path)
+        link = next((p for p in [*reversed(parts_of.parents), parts_of] if p.is_symlink()), None)
+        if link is None:
+            break
+        leads_to = os.path.normpath(link.parent / os.readlink(link))
+        if not f"{link}/".startswith(known):
+            found[str(link)] = leads_to
+        path = str(Path(leads_to) / parts_of.relative_to(link))
+    return list(found.items())
 
 
 def _system_binds() -> list[str]:

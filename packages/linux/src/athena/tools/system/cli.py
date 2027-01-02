@@ -15,6 +15,7 @@ athena system boot                     what took the time on your last boot
 athena system bottlenecks              what's holding your machine back right now
 athena system journal                  this boot's warnings and errors, grouped
 athena system storage                  disk health, space, mounts, RAID, TRIM and swap
+athena system services                 why services fail, and what needs a restart
 athena system boot --json              the same, for a script or an AI to read
 athena system boot --format agent      short lines for an AI agent
 athena system boot --save-snapshot f   keep what was read, to compare or share
@@ -67,6 +68,15 @@ def storage(options: Options) -> None:
     from athena.domains.system import storage as checks
 
     _show("storage", checks, checks.collect, options)
+
+
+@app.command()
+@shared_options("stable", "save_snapshot", "from_snapshot")
+def services(options: Options) -> None:
+    """Why services fail, which ones loop or need a restart, and what still runs old files."""
+    from athena.domains.system import services as checks
+
+    _show("services", checks, checks.collect, options)
 
 
 def _show(command: str, checks, collect, options: Options) -> None:

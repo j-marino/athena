@@ -337,11 +337,12 @@ def test_files_outside_the_plan_are_named(repo, monkeypatch):
 
 def test_a_check_that_hangs_is_stopped_with_the_rest(repo):
     board.Board().add("One", files=("b.py",))
-    _on(repo, check="sleep 61")
+    sleep = f"sleep 61.{os.getpid()}"  # Another run of these tests may be going on too.
+    _on(repo, check=sleep)
     threading.Timer(1.5, crew.turn_off, (repo,)).start()
     started = time.time()
     assert _run()["runs"][0]["result"] == "check failed" and time.time() - started < 15
-    left = subprocess.run(["pgrep", "-f", "sleep 61"], capture_output=True)
+    left = subprocess.run(["pgrep", "-f", sleep], capture_output=True)
     assert left.stdout == b"" and board.Board().tasks()["t1"].state == "open"
 
 

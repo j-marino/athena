@@ -22,18 +22,17 @@ from athena.contract import Action, Check, Evidence, Finding, Report
 from athena.core.redact import redact_secrets
 from athena.core.sanitize import agent_clean
 from athena.domains.system import host as system_host
+from athena.domains.system import journal
 from athena.safety import probe
 
 SNAPSHOT_SCHEMA = "athena.snapshot/0"
 DOMAIN = "system"
 
 # Commands already on probe.ALLOWED (kept as constants so tests and callers share them).
-GROUPS_COMMAND = ("getent", "group")
 JOURNAL_SIZE_COMMAND = ("journalctl", "--disk-usage")
 FSTRIM_COMMAND = ("systemctl", "is-enabled", "fstrim.timer")
 DISK_KINDS_COMMAND = ("lsblk", "-dno", "NAME,ROTA,TYPE")
 
-LOG_GROUPS = {"wheel", "adm", "systemd-journal"}
 MAX_FILE_BYTES = 256 * 1024
 
 # Thresholds grounded in primary sources:
@@ -183,20 +182,6 @@ def _source_dict(result: probe.ProbeResult, *, include_stdout: bool = True) -> d
     if include_stdout:
         data["stdout"] = result.stdout
     return data
-
-
-def _log_reader() -> bool:
-    """Whether this account can read the whole system's kernel journal."""
-    if os.geteuid() == 0:
-        return True
-    mine = {os.getegid(), *os.getgroups()}
-    result = probe.run(GROUPS_COMMAND)
-    for line in result.stdout.splitlines():
-        fields = line.split(":")
-        if len(fields) >= 3 and fields[0] in LOG_GROUPS and fields[2].isdigit():
-            if int(fields[2]) in mine:
-                return True
-    return False
 
 
 # ---- Shared SSD TRIM check (reused by overview/rules.py and storage.py)
@@ -916,7 +901,7 @@ def collect() -> dict:
     }
     with ThreadPoolExecutor(max_workers=7) as pool:
         futures = {name: pool.submit(probe.run, cmd) for name, cmd in commands.items()}
-        reader_future = pool.submit(_log_reader)
+        reader_future = pool.submit(journal.is_log_reader)
 
     results = {name: future.result() for name, future in futures.items()}
     log_reader = reader_future.result()
