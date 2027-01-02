@@ -873,6 +873,16 @@
   "--save-snapshot",
   "--stable"
  ],
+ "system storage": [
+  "--detail",
+  "--finding",
+  "--format",
+  "--from-snapshot",
+  "--json",
+  "--max-bytes",
+  "--save-snapshot",
+  "--stable"
+ ],
  "team": [
   "--format",
   "--json"
