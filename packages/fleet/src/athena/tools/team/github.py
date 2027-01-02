@@ -136,8 +136,11 @@ def board_id(url: str) -> str:
     return hashlib.sha256(f"{BRANCH}\n{url}".encode()).hexdigest()[:24]
 
 
-def _entry(url: str) -> dict:
-    return {"id": board_id(url), "hub": "github", "remote": url}
+def _entry(url: str, name: str) -> dict:
+    """This project's line in the settings. Without a name, a random one is made, so nothing about
+    the person reaches a board that may be public."""
+    name = team.name(name) if name else f"m{secrets.token_hex(3)}"
+    return {"id": board_id(url), "hub": "github", "remote": url, "name": name}
 
 
 def _copy(key: str) -> Path:
@@ -268,7 +271,7 @@ class GitHubBoard(board.Board):
         self.url = str(entry.get("remote", ""))
         _shape(self.url)  # Checked again, in case the settings file was edited.
         key = board_id(self.url)
-        super().__init__(project, file=_state(key, "board.jsonl"), members=False)
+        super().__init__(project, file=_state(key, "board.jsonl"), members=True)
         self.entry = entry
         self.folder = _copy(key)
         self.waiting = _state(key, "notes.jsonl")
@@ -310,6 +313,15 @@ class GitHubBoard(board.Board):
     def latest(self) -> dict[str, board.Task]:
         return self._latest or self.known()
 
+    def _signed(self, who: str, kind: str = "") -> str:
+        """The name a change is written under: this copy's own, then the agent's. Without the
+        first part, two people's agents would both be "claude", and could end each other's work.
+        A person is left as one where that lets them change any task, as on their own board."""
+        who, name = who or board.caller(), str(self.entry["name"])
+        if who == board.PERSON:
+            return who if kind in ("done", "block", "release") else name
+        return who if who.partition(".")[0] == name else f"{name}.{who.replace('.', '-')[:19]}"
+
     def planned_here(self, task: board.Task) -> bool:
         """Whether this machine made the change that added the task. Only this machine's own
         record counts: a name written on the board proves nothing here."""
@@ -346,7 +358,7 @@ class GitHubBoard(board.Board):
         request: str = "",
         files: tuple[str, ...] = (),
     ) -> board.Task:
-        who, request = who or board.caller(), request or secrets.token_hex(16)
+        who, request = self._signed(who, kind), request or secrets.token_hex(16)
         try:
             return self._run(
                 lambda: board.Board.change(self, kind, name, text, who, request, files)
@@ -362,7 +374,7 @@ class GitHubBoard(board.Board):
             ) from exc
 
     def plan(self, rows, who: str = "", request: str = "") -> list[board.Task]:
-        who, request = who or board.caller(), request or secrets.token_hex(16)
+        who, request = self._signed(who), request or secrets.token_hex(16)
         return self._run(lambda: board.Board.plan(self, rows, who, request))
 
     def _run[T](self, op: Callable[[], T], waiting: bool = True) -> T:
@@ -480,9 +492,9 @@ class GitHubBoard(board.Board):
         )
 
 
-def create(project: Path, url: str) -> dict:
+def create(project: Path, url: str, name: str = "") -> dict:
     """Make the board: an empty branch of its own, with no history shared with the project's."""
-    entry = _entry(url)
+    entry = _entry(url, name)
     mine = GitHubBoard(project, entry)
     with _hold(mine.folder):
         listed = git_sync.run_git(
@@ -496,9 +508,9 @@ def create(project: Path, url: str) -> dict:
     return entry
 
 
-def join(project: Path, url: str) -> dict[str, board.Task]:
+def join(project: Path, url: str, name: str = "") -> dict[str, board.Task]:
     """Use the board a repository already has, and read it once."""
-    entry = _entry(url)
+    entry = _entry(url, name)
     tasks = GitHubBoard(project, entry).tasks()
     hub.remember(project, entry)
     return tasks

@@ -27,13 +27,16 @@ FAMILIES = (("ipv4", "IPv4", 4), ("ipv6", "IPv6", 6))
 STEPS = ("link", "address", "gateway", "dns", "tcp", "http", "https")
 # The fixed internet hosts. These are the only ones `outside_net` may contact: it checks each
 # request against HOSTS first. `athena recon here --outside` names them before it sends anything.
-CAPTIVE_HOST = "firefox-portal-detection.com"
-# Mozilla's own canonical check (captivedetect.canonicalURL). It answers 204 with no body, or an
-# empty 200. Anything else, a redirect included, is taken as interference.
-CAPTIVE_URL = f"http://{CAPTIVE_HOST}/generate_204"
+CAPTIVE_HOST = "detectportal.firefox.com"
+# Firefox's own connectivity check. It answers 200 with the one word below. Anything else, a
+# redirect included, is taken as interference.
+CAPTIVE_URL = f"http://{CAPTIVE_HOST}/success.txt"
+CAPTIVE_WORD = "success"
 WALK_HOST = "www.kernel.org"  # DNS, TCP and HTTPS steps of the walk.
 TLS_HOSTS = (WALK_HOST, "www.debian.org")  # Both must verify against the system's trust store.
-DOH_HOST = "cloudflare-dns.com"  # DNS over HTTPS, JSON form, at /dns-query (RFC 8484).
+# DNS over HTTPS, in Cloudflare's JSON form at /dns-query. That form has no RFC (RFC 8484 is
+# the wire form), so only its Status and Answer fields are read.
+DOH_HOST = "cloudflare-dns.com"
 RESOLVER_V4 = "1.1.1.1"  # Plain UDP DNS, for the path size test only.
 HOSTS = tuple(dict.fromkeys((CAPTIVE_HOST, WALK_HOST, *TLS_HOSTS, DOH_HOST, RESOLVER_V4)))
 # Two names that can't exist: `.invalid` is reserved by RFC 6761, and a random label under
@@ -44,9 +47,9 @@ NONEXISTENT = ("a name ending in .invalid (RFC 6761)", "a random name under exam
 CLOCK_SECONDS = 300
 # The largest UDP payload that crosses a 1500-byte Ethernet link (IEEE 802.3) unfragmented: less
 # the IPv4 header (20 bytes, RFC 791) and the UDP header (8 bytes, RFC 768). RFC 1191 describes
-# how a sender learns a smaller path size. 512 is the classic DNS UDP limit (RFC 1035, 4.2.1).
-PATH_SMALL = 512
-PATH_LARGE = 1472
+# how a router says a packet is too big, and what would fit.
+PATH_FULL = 1500
+PATH_QUERY = PATH_FULL - 28
 # The organisations of the CAs in Mozilla's root store, as shipped in Fedora's ca-certificates
 # bundle (tls-ca-bundle.pem, 2027-01-02), plus "Let's Encrypt", which signs with intermediates
 # that aren't roots. A name not here may still be public, so a finding built on it says "possible".
@@ -301,7 +304,7 @@ def judge(local: dict, walk: dict) -> tuple[list[Finding], list[Check]]:
     findings += tamper_findings
     checks += tamper_checks
     if not tamper_findings and any(c.status == "ran" for c in tamper_checks):
-        findings.append(_none_seen())
+        findings.append(_none_seen(tamper_checks))
     elif not any(c.status == "ran" for c in tamper_checks):
         checks.append(_check("tamper", "skipped", "None of the tampering checks ran."))
     return findings, checks
@@ -405,7 +408,7 @@ def _reached(family: str, label: str) -> Finding:
 
 
 def _path(family: str, label: str, part: dict, version: int) -> tuple[list[Finding], Check]:
-    """Path size. Only IPv4 is tested: `outside_net` sends its two queries over IPv4 only."""
+    """Path size. Only IPv4 is tested: `outside_net` sends its query over IPv4 only."""
     if version == 6:
         return [], _check(
             f"{family}.path",
@@ -415,41 +418,31 @@ def _path(family: str, label: str, part: dict, version: int) -> tuple[list[Findi
                 "8200), so a smaller path is rare."
             ),
         )
-    status = part.get("status")
-    if status == "ok":
-        return [], _check(f"{family}.path", "ran")
-    if status == "lost_large":
-        finding = section.finding(
-            "recon.here.outside.path",
-            family,
-            "low",
-            "possible",
-            "Sent a small and a large DNS query over UDP with the Don't Fragment bit set, to "
-            f"{RESOLVER_V4}.",
-            "Large packets may not get through",
-            f"Saw: a {PATH_SMALL}-byte query got an answer, but a {PATH_LARGE}-byte one didn't.\n"
-            "Means: the path may be too narrow for full-size packets, or drop them. Connections "
-            "can then stall on big transfers, while small ones still work. One lost packet can "
-            "also cause this, so it's only a possible sign.\n"
-            "Do: look again. If it stays, the problem is on the path, often a VPN or PPPoE link "
-            "with a smaller MTU: lower this machine's MTU on that link.",
-            AGAIN,
-            external=True,
-        )
-        return [finding], _check(f"{family}.path", "ran")
-    if status == "none":
-        return [], _check(
-            f"{family}.path",
-            "skipped",
-            (
-                f"The resolver didn't answer even the {PATH_SMALL}-byte query, so the path size "
-                "couldn't be tested."
-            ),
-        )
-    return [], _check(
-        f"{family}.path",
-        "failed",
-        _text(part.get("reason"), 200) or ("The path size couldn't be tested."),
+    status, mtu = part.get("status"), part.get("mtu")
+    if status == "ok" and isinstance(mtu, int):
+        check = _check(f"{family}.path", "ran")
+        return ([_narrow(family, label, mtu)] if mtu < PATH_FULL else []), check
+    if status == "silent":
+        why = "No router said the packet was too big, and the resolver ignored it. Most do."
+        return [], _check(f"{family}.path", "skipped", why)
+    why = _text(part.get("reason"), 200) or "The path size couldn't be tested."
+    return [], _check(f"{family}.path", "skipped" if status == "skipped" else "failed", why)
+
+
+def _narrow(family: str, label: str, mtu: int) -> Finding:
+    return section.finding(
+        "recon.here.outside.path",
+        family,
+        "info",
+        "certain",
+        f"Sent one {PATH_FULL}-byte packet with the Don't Fragment bit set, over {label}.",
+        f"The way out carries packets up to {mtu} bytes",
+        f"Saw: a {PATH_FULL}-byte packet was refused, and {mtu} bytes is what fits.\n"
+        "Means: this is normal on a VPN, or on broadband that uses PPPoE (1492 bytes). The refusal "
+        "got back to this machine, so it can adjust by itself.\n"
+        "Do: nothing, unless big downloads stall while small pages load. Then set this size on "
+        "the router or the link.",
+        external=True,
     )
 
 
@@ -493,7 +486,7 @@ def _captive(family: str, label: str, http: dict, checks: list[Check]) -> list[F
         )
         return []
     code = http.get("code")
-    if code == 204 or (code == 200 and http.get("empty") is True):
+    if code == 200 and http.get("expected") is True:
         checks.append(_check(f"{family}.captive", "ran"))
         return []
     checks.append(_check(f"{family}.captive", "ran"))
@@ -506,7 +499,7 @@ def _captive(family: str, label: str, http: dict, checks: list[Check]) -> list[F
             "possible",
             f"Asked {CAPTIVE_URL} over plain HTTP, over {label}, and did not follow redirects.",
             "A captive portal or proxy may be answering",
-            f"Saw: {shown} where {CAPTIVE_HOST} should answer 204 with no body.\n"
+            f"Saw: {shown} where {CAPTIVE_HOST} should answer with one known word.\n"
             "Means: a hotel, airport or café login page, or a proxy, may answer in its place. "
             "Those are normal on public Wi-Fi. A hostile network can do the same to hide "
             "tampering.\n"
@@ -606,6 +599,25 @@ def _invented(key: str, text: str) -> Finding:
     )
 
 
+def _unverified(name: str) -> Finding:
+    return section.finding(
+        "recon.here.outside.unverified",
+        name,
+        "high",
+        "possible",
+        f"Connected to {name} over HTTPS, and checked its certificate against this machine's "
+        "trust store.",
+        "Something may be answering in place of a secure site",
+        f"Saw: the certificate given for {name} doesn't verify on this machine.\n"
+        "Means: a login page, a filter or an attacker may be answering instead. A wrong clock or "
+        "an old list of trusted authorities can look the same.\n"
+        "Do: don't click past certificate warnings or sign in to anything here. Check the clock "
+        "with `timedatectl status`, then look again from another network.",
+        AGAIN,
+        external=True,
+    )
+
+
 def _issuers(walk: dict, checks: list[Check]) -> list[Finding]:
     """Each verified HTTPS host's issuer, against the public CAs. A private one is a finding."""
     findings: list[Finding] = []
@@ -614,6 +626,8 @@ def _issuers(walk: dict, checks: list[Check]) -> list[Finding]:
         part = _dict(_dict(walk.get("families")).get(family))
         hosts += [_dict(item) for item in _list(_dict(part.get("https")).get("hosts"))]
     verified = [host for host in hosts if host.get("status") == "ok"]
+    for name in sorted({_text(h.get("host"), 80) for h in hosts if h.get("status") == "verify"}):
+        findings.append(_unverified(name))
     for host in verified:
         name = _text(host.get("host"), 80)
         org = _text(host.get("issuer"), 80)
@@ -643,8 +657,8 @@ def _issuers(walk: dict, checks: list[Check]) -> list[Finding]:
     checks.append(
         _check(
             "tamper.issuer",
-            "ran" if verified else "skipped",
-            "" if verified else "No HTTPS certificate verified, so none was checked.",
+            "ran" if verified or findings else "skipped",
+            "" if verified or findings else "No HTTPS certificate was received.",
         )
     )
     return findings
@@ -689,7 +703,8 @@ def _clock(clock: dict, checks: list[Check]) -> list[Finding]:
     ]
 
 
-def _none_seen() -> Finding:
+def _none_seen(checks: list[Check]) -> Finding:
+    ran = sum(check.status == "ran" for check in checks)
     return section.finding(
         "recon.here.outside.none_seen",
         "tamper",
@@ -697,8 +712,7 @@ def _none_seen() -> Finding:
         "certain",
         "The tampering checks above that ran.",
         "No tampering seen in the checks that ran",
-        "Saw: no captive portal, no invented names, no private certificate authority, no clock far "
-        "off, and no path size trouble, in the checks that ran.\n"
+        f"Saw: nothing odd in the {ran} of {len(checks)} tampering checks that ran.\n"
         "Means: this is not a sign the network is safe. Most tampering, such as a VPN or a proxy "
         "between a site and this machine, can't be seen from one machine.\n"
         "Do: nothing from this check.",

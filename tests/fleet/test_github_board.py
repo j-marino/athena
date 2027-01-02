@@ -311,8 +311,23 @@ def test_a_claim_taken_by_someone_else_is_refused_from_fresh_state(
     mine.change("claim", "t1", who="sam")
     other = clone(sandbox, origin, 1, monkeypatch)
     switch(monkeypatch, sandbox, 1)
-    with pytest.raises(board.BoardError, match="already claimed by sam"):
+    with pytest.raises(board.BoardError, match=r"already claimed by m[0-9a-f]{6}\.sam"):
         board.open_board(other).change("claim", "t1", who="kim")
+
+
+def test_two_people_with_the_same_agent_cannot_end_each_others_work(
+    sandbox, origin, project, monkeypatch
+):
+    mine = created(project, monkeypatch, sandbox)
+    mine.plan([{"title": "One"}], "claude")
+    held = mine.change("claim", "t1", who="claude")
+    other = clone(sandbox, origin, 1, monkeypatch)
+    switch(monkeypatch, sandbox, 1)
+    with pytest.raises(board.BoardError, match="Only"):
+        board.open_board(other).change("done", "t1", "Mine now.", who="claude")
+    switch(monkeypatch, sandbox, 0)
+    # The name it was given back works too, as the crew uses it.
+    assert mine.change("done", "t1", "Finished.", who=held.who).state == "done"
 
 
 def test_asking_twice_with_the_same_request_changes_nothing(sandbox, origin, project, monkeypatch):

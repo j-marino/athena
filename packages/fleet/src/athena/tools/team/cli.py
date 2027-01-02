@@ -22,6 +22,9 @@ athena team remove sam                      on the hub, when it's over
 The hub is a machine of yours that runs sshd. A teammate's key can ask its board and do nothing
 else: no shell, no files and no forwarding. Tailscale SSH takes over port 22 and ignores that
 limit, so use another port. Joining checks it, and refuses a hub that would give a shell."""
+NameOption = Annotated[
+    str | None, typer.Option("--as", help="Your name on a GitHub board. Random if not given.")
+]
 app = typer.Typer(invoke_without_command=True, epilog=EXAMPLES)
 
 
@@ -54,6 +57,7 @@ def start(
     github: Annotated[
         bool, typer.Option("--github", help="Keep the board in this project's GitHub repo.")
     ] = False,
+    name: NameOption = None,
     as_json: JsonOption = False,
     fmt: FormatOption = None,
 ) -> None:
@@ -62,6 +66,7 @@ def start(
     options = [] if address is None else [f"--address={address}"]
     options += [] if port is None else [f"--port={port}"]
     options += ["--github"] if github else []
+    options += [f"--as={name}"] if name else []
     _run("start", as_json, fmt, *options)
 
 
@@ -110,12 +115,14 @@ def join(
     github: Annotated[
         bool, typer.Option("--github", help="Use the board in this project's GitHub repo.")
     ] = False,
+    name: NameOption = None,
     as_json: JsonOption = False,
     fmt: FormatOption = None,
 ) -> None:
     """Use the board an invite is for, in this project, or with --github, the board in its GitHub
     repository. Asks a person first."""
     options = ["--github"] if github else []
+    options += [f"--as={name}"] if name else []
     _run("join", as_json, fmt, *options, "--", *(invite or []))
 
 

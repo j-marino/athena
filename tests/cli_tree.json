@@ -914,6 +914,7 @@
   "public_key"
  ],
  "team join": [
+  "--as",
   "--format",
   "--github",
   "--json",
@@ -938,6 +939,7 @@
  ],
  "team start": [
   "--address",
+  "--as",
   "--format",
   "--github",
   "--json",

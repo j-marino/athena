@@ -18,6 +18,7 @@ The guards, as in `tools/recon/public.py`:
 The sends sit behind `Net`, so a test can give fakes and nothing real is ever used.
 """
 
+import errno
 import json
 import queue
 import secrets
@@ -38,13 +39,17 @@ MAX_BODY = 4096
 DNS_PORT = 53
 HTTPS_PORT = 443
 HTTP_PORT = 80
-# The two socket options that set the Don't Fragment bit and ignore the path size this machine has
-# learnt. From linux/in.h: IP_MTU_DISCOVER = 10, IP_PMTUDISC_PROBE = 3. Python's socket module has
-# neither name, so they're given by number. Probe mode needs no root.
+# From linux/in.h, since Python's socket module has none of these. The first two set the Don't
+# Fragment bit and ignore the path size this machine has learnt. The last reads that size. None
+# needs root.
 IP_MTU_DISCOVER = 10
 IP_PMTUDISC_PROBE = 3
-PATH_WAIT = 3.0  # Seconds to wait for each path size query's answer.
-LOCAL = {4: "0.0.0.0", 6: "::"}  # Binding to one family's "any" address makes it use that family.
+IP_MTU = 14
+PATH_WAIT = 3.0  # Seconds to wait for an answer to the path size query.
+LOCAL = {
+    socket.AF_INET: "0.0.0.0",
+    socket.AF_INET6: "::",
+}  # Binding to one family's "any" address makes it use that family.
 FAMILY = {4: socket.AF_INET, 6: socket.AF_INET6}
 DOH_URL = f"https://{judging.DOH_HOST}/dns-query"
 # getaddrinfo gives these when the name has no such record, or doesn't exist at all.
@@ -164,7 +169,7 @@ class Net:
                     "status": "ok",
                     "code": response.status_code,
                     "redirect": 300 <= response.status_code < 400,
-                    "empty": len(body) == 0,
+                    "expected": body.strip() == judging.CAPTIVE_WORD.encode(),
                     "date": date[:64],
                     "local": clock(),
                 }
@@ -200,31 +205,31 @@ class Net:
             }
         return _doh_answer(response.content, rrtype)
 
-    def udp(self, size: int, seconds: float) -> bool | None:
-        """Send one padded DNS query over IPv4, with Don't Fragment set. True if it got an answer.
+    def path(self, seconds: float) -> dict:
+        """One DNS query that fills a full Ethernet frame, with Don't Fragment set, over IPv4.
 
-        False means no answer in time. None means it couldn't be sent at all.
+        A router that can't pass it on says so, and the kernel then knows the size that fits. No
+        answer proves nothing: public resolvers ignore a query this big.
         """
         check(judging.RESOLVER_V4)
-        ident = secrets.randbits(16)
-        query = _query(judging.WALK_HOST, size, ident)
+        query = _query(judging.WALK_HOST, judging.PATH_QUERY, secrets.randbits(16))
         try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        except OSError:
-            return None
-        try:
-            sock.setsockopt(socket.IPPROTO_IP, IP_MTU_DISCOVER, IP_PMTUDISC_PROBE)
-            sock.settimeout(seconds)
-            sock.connect((judging.RESOLVER_V4, DNS_PORT))
-            sock.send(query)
-            reply = sock.recv(4096)
-        except TimeoutError:
-            return False
-        except OSError:
-            return None
-        finally:
-            sock.close()
-        return reply[:2] == query[:2]
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.setsockopt(socket.IPPROTO_IP, IP_MTU_DISCOVER, IP_PMTUDISC_PROBE)
+                sock.settimeout(seconds)
+                sock.connect((judging.RESOLVER_V4, DNS_PORT))
+                try:
+                    sock.send(query)
+                    sock.recv(4096)
+                except TimeoutError:
+                    return {"status": "silent"}
+                except OSError as exc:
+                    if exc.errno != errno.EMSGSIZE:
+                        raise
+                    return {"status": "ok", "mtu": sock.getsockopt(socket.IPPROTO_IP, IP_MTU)}
+        except OSError as exc:
+            return {"status": "failed", "reason": _reason(exc)}
+        return {"status": "ok", "mtu": judging.PATH_FULL}
 
 
 def made_up_name(suffix: str) -> str:
@@ -316,7 +321,7 @@ def walk(local: dict, net: Net | None = None, clock: Callable[[], float] = time.
         "invalid": _nonexistent(net, made_up_name("invalid"), deadline),
         "random": _nonexistent(net, made_up_name("example.com"), deadline),
     }
-    # Path size is tested over IPv4 only, since its two queries go out over IPv4.
+    # Path size is tested over IPv4 only, since its query goes out over IPv4.
     if families.get("ipv4"):
         families["ipv4"]["path"] = _path(net, deadline)
     return {"families": families, "tamper": tamper, "clock": clock_read}
@@ -412,22 +417,8 @@ def _nonexistent(net: Net, name: str, deadline: float) -> dict:
 
 
 def _path(net: Net, deadline: float) -> dict:
-    """Two queries: a small one, then one that fills a full Ethernet frame. Compared in order."""
-    small_seconds = budget(deadline)
-    if small_seconds is None:
-        return {"status": "failed", "reason": "Out of time."}
-    small = net.udp(judging.PATH_SMALL, min(PATH_WAIT, small_seconds))
-    if small is None:
-        return {"status": "failed", "reason": "Couldn't send the path size query."}
-    if small is False:
-        return {"status": "none"}
-    large_seconds = budget(deadline)
-    if large_seconds is None:
-        return {"status": "failed", "reason": "Out of time."}
-    large = net.udp(judging.PATH_LARGE, min(PATH_WAIT, large_seconds))
-    if large is None:
-        return {"status": "failed", "reason": "Couldn't send the large path size query."}
-    return {"status": "ok" if large else "lost_large"}
+    seconds = budget(deadline)
+    return _late() if seconds is None else net.path(min(PATH_WAIT, seconds))
 
 
 def _late() -> dict:

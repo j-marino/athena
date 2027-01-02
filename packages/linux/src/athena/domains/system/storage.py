@@ -87,60 +87,17 @@ LOW_RAM_FOR_NO_SWAP_KIB = 8 * 1024 * 1024  # 8 GiB
 
 # Pseudo, virtual, or naturally read-only image filesystems excluded from real-filesystem checks.
 VIRTUAL_FSTYPES = frozenset(
-    {
-        "autofs",
-        "binfmt_misc",
-        "bpf",
-        "cgroup",
-        "cgroup2",
-        "configfs",
-        "cramfs",
-        "debugfs",
-        "devpts",
-        "devtmpfs",
-        "efivarfs",
-        "erofs",
-        "fuse.gvfsd-fuse",
-        "fuse.lxcfs",
-        "fuse.portal",
-        "fuse.snapfuse",
-        "fusectl",
-        "hugetlbfs",
-        "iso9660",
-        "mqueue",
-        "nsfs",
-        "overlay",
-        "proc",
-        "pstore",
-        "ramfs",
-        "romfs",
-        "rpc_pipefs",
-        "securityfs",
-        "selinuxfs",
-        "squashfs",
-        "sysfs",
-        "tmpfs",
-        "tracefs",
-        "udf",
-    }
+    """
+    autofs binfmt_misc bpf cgroup cgroup2 configfs cramfs debugfs devpts devtmpfs efivarfs erofs
+    fuse.gvfsd-fuse fuse.lxcfs fuse.portal fuse.snapfuse fusectl hugetlbfs iso9660 mqueue nsfs
+    overlay proc pstore ramfs romfs rpc_pipefs securityfs selinuxfs squashfs sysfs tmpfs tracefs
+    udf
+    """.split()
 )
 WRITABLE_FSTYPES = frozenset(
-    {
-        "bcachefs",
-        "btrfs",
-        "exfat",
-        "ext2",
-        "ext3",
-        "ext4",
-        "f2fs",
-        "jfs",
-        "ntfs",
-        "ntfs3",
-        "reiserfs",
-        "vfat",
-        "xfs",
-        "zfs",
-    }
+    """
+    bcachefs btrfs exfat ext2 ext3 ext4 f2fs jfs ntfs ntfs3 reiserfs vfat xfs zfs
+    """.split()
 )
 
 _SIZE_RE = re.compile(r"take up ([0-9.]+)\s*([KMGT]?)i?B?\b")
@@ -158,6 +115,32 @@ _MD_HEADER = re.compile(r"^(md\d+)\s*:\s*(\S+)\s+(.*)$")
 _MD_STATUS = re.compile(r"\[(\d+)/(\d+)\]\s+\[([U_]+)\]")
 _MD_PROGRESS = re.compile(r"(recovery|resync|reshape|check)\s*=\s*([0-9.]+%)")
 _FINDMNT_ISSUE = re.compile(r"^\s*\[([EW])\]\s+(.+)$")
+
+
+def _quote(source: str, key: str, text: str) -> Evidence:
+    """Text that came from the machine, so it's never trusted."""
+    return Evidence(source, "excerpt", key, text=text, trust="external")
+
+
+def _count(source: str, key: str, value: int | float, unit: str = "") -> Evidence:
+    return Evidence(source, "metric", key, value, unit)
+
+
+def _found(
+    rule: str,
+    subject: str,
+    severity: str,
+    basis: str,
+    title: str,
+    detail: str,
+    evidence: tuple[Evidence, ...],
+    actions: tuple[Action, ...] = (),
+    confidence: str = "certain",
+) -> Finding:
+    return Finding(
+        rule, subject, DOMAIN, severity, confidence,
+        basis, title, detail, evidence, actions, (), True
+    )  # fmt: skip
 
 
 def _one_line(text: str, limit: int = 200) -> str:
@@ -978,7 +961,7 @@ def collect() -> dict:
     }
 
     mounts = parse_mountinfo(files["mountinfo"] or "")
-    df_rows = parse_df(results["df"].stdout) if results["df"].ok else []
+    df_rows = parse_df(results["df"].stdout)
     real_fs = _dedupe_filesystems(df_rows, mounts)
 
     # Probe each distinct mounted btrfs filesystem once (only via validated probe functions).
@@ -1176,7 +1159,7 @@ def _cleanup_action(place: dict, has_gio: bool) -> Action | None:
     }
     if pid in fixed:
         aid, title, cmd, effect, root = fixed[pid]
-        return Action(aid, title, cmd, effect, needs_root=root)  # type: ignore[arg-type]
+        return Action(aid, title, cmd, effect, needs_root=root)
     if pid == "trash":
         if has_gio:
             return Action(
@@ -1193,7 +1176,7 @@ def _cleanup_action(place: dict, has_gio: bool) -> Action | None:
         return Action(
             "prune_cache",
             "Delete cache files not modified in over 30 days",
-            ("find", path, "-mindepth", "1", "-mtime", "+30", "-delete"),
+            ("find", path, "-type", "f", "-mtime", "+30", "-delete"),
             "destructive",
         )
     return None
@@ -1204,9 +1187,11 @@ def _judge_filesystems(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding
     checks: list[Check] = []
     df_src = snapshot["sources"]["df"]
     df_failure = df_src.get("failure") or ""
-    df_rows = parse_df(df_src.get("stdout", "")) if not df_failure else []
+    df_rows = parse_df(df_src.get("stdout", ""))
 
-    if df_failure:
+    # df fails when it can't read one mount, such as another program's FUSE folder, and still
+    # lists all the others.
+    if df_failure and not df_rows:
         status = "unsupported" if df_failure == "missing_program" else "failed"
         checks.append(Check("sys.storage.space", status, df_failure))
         return findings, checks
@@ -1215,6 +1200,8 @@ def _judge_filesystems(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding
         return findings, checks
 
     checks.append(Check("sys.storage.space", "ran"))
+    if df_failure:
+        checks.append(Check("sys.storage.space_rest", "failed", df_failure))
     real_fs = _dedupe_filesystems(df_rows, mounts)
     btrfs_map = snapshot.get("btrfs") if isinstance(snapshot.get("btrfs"), dict) else {}
     btrfs_any_needs_root = False
@@ -1238,16 +1225,16 @@ def _judge_filesystems(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding
         )
         detail_parts: list[str] = []
         fs_ev: list[Evidence] = [
-            Evidence("df", "excerpt", "mountpoint", text=mp_label, trust="external"),
-            Evidence("df", "excerpt", "fstype", text=fstype, trust="external"),
-            Evidence("df", "metric", "used_bytes", fs["used"], "B"),
-            Evidence("df", "metric", "size_bytes", fs["size"], "B"),
-            Evidence("df", "metric", "avail_bytes", fs["avail"], "B"),
+            _quote("df", "mountpoint", mp_label),
+            _quote("df", "fstype", fstype),
+            _count("df", "used_bytes", fs["used"], "B"),
+            _count("df", "size_bytes", fs["size"], "B"),
+            _count("df", "avail_bytes", fs["avail"], "B"),
         ]
         if pct is not None:
-            fs_ev.append(Evidence("df", "metric", "use_pct", pct, "%"))
+            fs_ev.append(_count("df", "use_pct", pct, "%"))
         if fs["itotal"] > 0 and fs["inode_pct"] is not None:
-            fs_ev.append(Evidence("df", "metric", "inode_pct", fs["inode_pct"], "%"))
+            fs_ev.append(_count("df", "inode_pct", fs["inode_pct"], "%"))
             detail_parts.append(
                 f"Inodes: {fs['iused']} of {fs['itotal']} used ({fs['inode_pct']}%)."
             )
@@ -1288,12 +1275,8 @@ def _judge_filesystems(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding
                             f"{_fmt_bytes(ov.get('device_unallocated', 0))}{min_str}{meta_str}."
                         ]
                         fs_ev.append(
-                            Evidence(
-                                "btrfs",
-                                "metric",
-                                "device_unallocated",
-                                ov.get("device_unallocated", 0),
-                                "B",
+                            _count(
+                                "btrfs", "device_unallocated", ov.get("device_unallocated", 0), "B"
                             )
                         )
                         if btrfs_usage_parsed["needs_root_detail"]:
@@ -1304,19 +1287,14 @@ def _judge_filesystems(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding
                             )
 
         findings.append(
-            Finding(
+            _found(
                 "sys.storage.filesystem",
                 f"fs_info:{mp}",
-                DOMAIN,
                 "info",
-                "certain",
                 "Read from df and /proc/self/mountinfo.",
                 title,
                 " ".join(detail_parts),
                 tuple(fs_ev),
-                (),
-                (),
-                True,
             )
         )
 
@@ -1325,24 +1303,19 @@ def _judge_filesystems(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding
                 "high" if pct >= SPACE_CRIT_PCT else ("medium" if pct >= SPACE_WARN_PCT else "low")
             )
             findings.append(
-                Finding(
+                _found(
                     "sys.storage.space_low",
                     f"fs:{mp}",
-                    DOMAIN,
                     sev,
-                    "certain",
                     "Read from df.",
                     f"{mp} is {pct}% full ({_fmt_bytes(fs['avail'])} free)",
                     "When a filesystem fills up, updates, logs and apps start failing. Check the "
                     "big places listed below before deleting anything by hand.",
                     (
-                        Evidence("df", "metric", "use_pct", pct, "%"),
-                        Evidence("df", "metric", "avail_bytes", fs["avail"], "B"),
-                        Evidence("df", "excerpt", "mountpoint", text=mp, trust="external"),
+                        _count("df", "use_pct", pct, "%"),
+                        _count("df", "avail_bytes", fs["avail"], "B"),
+                        _quote("df", "mountpoint", mp),
                     ),
-                    (),
-                    (),
-                    True,
                 )
             )
         if fs["itotal"] > 0 and fs["inode_pct"] is not None and fs["inode_pct"] >= INODE_LOW_PCT:
@@ -1353,25 +1326,20 @@ def _judge_filesystems(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding
                 else ("medium" if ipct >= INODE_WARN_PCT else "low")
             )
             findings.append(
-                Finding(
+                _found(
                     "sys.storage.inodes_low",
                     f"inodes:{mp}",
-                    DOMAIN,
                     sev,
-                    "certain",
                     "Read from df.",
                     f"{mp} is using {ipct}% of its inodes ({fs['iavail']} left)",
                     "Running out of inodes stops new files being created even when gigabytes of "
                     "space are still free. It usually comes from a folder with hundreds of "
                     "thousands of tiny files.",
                     (
-                        Evidence("df", "metric", "inode_pct", ipct, "%"),
-                        Evidence("df", "metric", "iavail", fs["iavail"]),
-                        Evidence("df", "excerpt", "mountpoint", text=mp, trust="external"),
+                        _count("df", "inode_pct", ipct, "%"),
+                        _count("df", "iavail", fs["iavail"]),
+                        _quote("df", "mountpoint", mp),
                     ),
-                    (),
-                    (),
-                    True,
                 )
             )
         if btrfs_usage_parsed:
@@ -1392,12 +1360,10 @@ def _judge_filesystems(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding
                     else ()
                 )
                 findings.append(
-                    Finding(
+                    _found(
                         "sys.storage.btrfs_space",
                         f"btrfs_space:{mp}",
-                        DOMAIN,
-                        pressure,  # type: ignore[arg-type]
-                        "certain",
+                        pressure,
                         "Read from btrfs filesystem usage.",
                         f"btrfs on {mp} has only "
                         f"{_fmt_bytes(ov.get('device_unallocated', 0))} unallocated",
@@ -1405,25 +1371,13 @@ def _judge_filesystems(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding
                         "Once it runs dry, writes can fail with 'No space left on device' even "
                         "when df still shows free space.",
                         (
-                            Evidence(
-                                "btrfs",
-                                "metric",
-                                "device_unallocated",
-                                ov.get("device_unallocated", 0),
-                                "B",
+                            _count(
+                                "btrfs", "device_unallocated", ov.get("device_unallocated", 0), "B"
                             ),
-                            Evidence(
-                                "btrfs",
-                                "metric",
-                                "device_allocated",
-                                ov.get("device_allocated", 0),
-                                "B",
-                            ),
-                            Evidence("btrfs", "excerpt", "mountpoint", text=mp, trust="external"),
+                            _count("btrfs", "device_allocated", ov.get("device_allocated", 0), "B"),
+                            _quote("btrfs", "mountpoint", mp),
                         ),
                         actions,
-                        (),
-                        True,
                     )
                 )
 
@@ -1463,25 +1417,22 @@ def _judge_filesystems(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding
             )
             action = _cleanup_action(place, has_gio)
             findings.append(
-                Finding(
+                _found(
                     "sys.storage.big_place",
                     f"big_place:{place.get('id', label)}:{mp}",
-                    DOMAIN,
                     "low",
-                    "likely" if place.get("partial") or unreadable else "certain",
                     "Measured on the filling filesystem without following links or crossing "
                     "mounts.",
                     f"{label} on {mp} uses {prefix}{size_text}{suffix}",
                     "This is one of the usual places that grows large on a filling filesystem."
                     + unreadable_note,
                     (
-                        Evidence("big_places", "metric", "bytes", int(place["bytes"]), "B"),
-                        Evidence("big_places", "excerpt", "label", text=label, trust="external"),
-                        Evidence("big_places", "excerpt", "mountpoint", text=mp, trust="external"),
+                        _count("big_places", "bytes", int(place["bytes"]), "B"),
+                        _quote("big_places", "label", label),
+                        _quote("big_places", "mountpoint", mp),
                     ),
                     (action,) if action else (),
-                    (),
-                    True,
+                    confidence="likely" if place.get("partial") or unreadable else "certain",
                 )
             )
         denied = [
@@ -1490,24 +1441,15 @@ def _judge_filesystems(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding
         if denied:
             names = ", ".join(_one_line(str(p.get("label", p.get("id", ""))), 60) for p in denied)
             findings.append(
-                Finding(
+                _found(
                     "sys.storage.big_place_unreadable",
                     "big_places:unreadable",
-                    DOMAIN,
                     "info",
-                    "certain",
                     "Checked permissions on the filling filesystem.",
                     f"Couldn't measure without root: {names}",
                     "These folders live on the filling filesystem, but your account can't read "
                     "inside them. They may still hold significant space.",
-                    (
-                        Evidence(
-                            "big_places", "excerpt", "unreadable", text=names, trust="external"
-                        ),
-                    ),
-                    (),
-                    (),
-                    True,
+                    (_quote("big_places", "unreadable", names),),
                 )
             )
     return findings, checks
@@ -1594,19 +1536,14 @@ def _judge_disks(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 )
             )
             findings.append(
-                Finding(
+                _found(
                     "sys.storage.disk_no_smart",
                     f"disk:{label}",
-                    DOMAIN,
                     "info",
-                    "certain",
                     "Read from UDisks2 over D-Bus.",
                     f"{label}{size_str}: SMART health not available",
                     why + " Health cannot be confirmed without SMART.",
-                    (Evidence("udisks", "excerpt", "model", text=label, trust="external"),),
-                    (),
-                    (),
-                    True,
+                    (_quote("udisks", "model", label),),
                 )
             )
             continue
@@ -1637,12 +1574,12 @@ def _judge_disks(snapshot: dict) -> tuple[list[Finding], list[Check]]:
         # Build drive summary line (never claims "healthy" if problems exist or attrs failed).
         parts: list[str] = [f"last read {when}"]
         ev: list[Evidence] = [
-            Evidence("udisks", "excerpt", "model", text=label, trust="external"),
-            Evidence("udisks", "metric", "smart_updated", updated, "epoch_s"),
+            _quote("udisks", "model", label),
+            _count("udisks", "smart_updated", updated, "epoch_s"),
         ]
         if temp_c is not None:
             parts.append(f"{temp_c:.0f} C")
-            ev.append(Evidence("udisks", "metric", "temperature_c", temp_c, "C"))
+            ev.append(_count("udisks", "temperature_c", temp_c, "C"))
 
         problems = False
 
@@ -1656,88 +1593,64 @@ def _judge_disks(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             cctemp_k = d.get("nvme_cctemp_k")
             if isinstance(spare, int):
                 parts.append(f"spare {spare}%")
-                ev.append(Evidence("udisks", "metric", "avail_spare_pct", spare, "%"))
+                ev.append(_count("udisks", "avail_spare_pct", spare, "%"))
             if isinstance(wear, int):
                 parts.append(f"wear {wear}%")
-                ev.append(Evidence("udisks", "metric", "percent_used", wear, "%"))
+                ev.append(_count("udisks", "percent_used", wear, "%"))
             if isinstance(media_errs, int) and media_errs > 0:
                 parts.append(f"{media_errs} media errors")
-                ev.append(Evidence("udisks", "metric", "media_errors", media_errs))
+                ev.append(_count("udisks", "media_errors", media_errs))
 
             if warnings:
                 problems = True
                 w_text = ", ".join(_one_line(w, 40) for w in warnings)
                 findings.append(
-                    Finding(
+                    _found(
                         "sys.storage.nvme_critical_warning",
                         f"nvme_warn:{label}",
-                        DOMAIN,
                         "high",
-                        "certain",
                         "Reported by UDisks2 NVMe.Controller SmartCriticalWarning.",
                         f"{label}: NVMe critical warning ({w_text})",
                         "The NVMe controller itself is flagging a hardware fault. Back up "
                         "important files right away and inspect the full SMART log.",
-                        (
-                            Evidence("udisks", "excerpt", "model", text=label, trust="external"),
-                            Evidence(
-                                "udisks", "excerpt", "warnings", text=w_text, trust="external"
-                            ),
-                        ),
-                        (),
-                        (),
-                        True,
+                        (_quote("udisks", "model", label), _quote("udisks", "warnings", w_text)),
                     )
                 )
             if isinstance(spare, int) and isinstance(spare_thresh, int) and spare_thresh > 0:
                 if spare <= spare_thresh:
                     problems = True
                     findings.append(
-                        Finding(
+                        _found(
                             "sys.storage.nvme_spare_low",
                             f"nvme_spare:{label}",
-                            DOMAIN,
                             "high",
-                            "certain",
                             "NVMe available spare is at or below the drive's own spare threshold.",
                             f"{label}: NVMe spare blocks at {spare}% (threshold {spare_thresh}%)",
                             "Reserve flash blocks are nearly exhausted. Back up your data and plan "
                             "to replace the drive.",
                             (
-                                Evidence(
-                                    "udisks", "excerpt", "model", text=label, trust="external"
-                                ),
-                                Evidence("udisks", "metric", "avail_spare_pct", spare, "%"),
-                                Evidence("udisks", "metric", "spare_thresh_pct", spare_thresh, "%"),
+                                _quote("udisks", "model", label),
+                                _count("udisks", "avail_spare_pct", spare, "%"),
+                                _count("udisks", "spare_thresh_pct", spare_thresh, "%"),
                             ),
-                            (),
-                            (),
-                            True,
                         )
                     )
                 elif spare <= spare_thresh + NVME_SPARE_MARGIN:
                     problems = True
                     findings.append(
-                        Finding(
+                        _found(
                             "sys.storage.nvme_spare_low",
                             f"nvme_spare:{label}",
-                            DOMAIN,
                             "medium",
-                            "certain",
                             "NVMe available spare is close to the drive's own spare threshold.",
                             f"{label}: NVMe spare blocks down to {spare}% "
                             f"(threshold {spare_thresh}%)",
                             "Reserve flash blocks are getting low. Keep current backups.",
                             (
-                                Evidence(
-                                    "udisks", "excerpt", "model", text=label, trust="external"
-                                ),
-                                Evidence("udisks", "metric", "avail_spare_pct", spare, "%"),
-                                Evidence("udisks", "metric", "spare_thresh_pct", spare_thresh, "%"),
+                                _quote("udisks", "model", label),
+                                _count("udisks", "avail_spare_pct", spare, "%"),
+                                _count("udisks", "spare_thresh_pct", spare_thresh, "%"),
                             ),
-                            (),
-                            (),
-                            True,
                         )
                     )
             if isinstance(wear, int) and wear >= NVME_WEAR_LOW:
@@ -1748,45 +1661,35 @@ def _judge_disks(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                     else ("medium" if wear >= NVME_WEAR_WARN else "low")
                 )
                 findings.append(
-                    Finding(
+                    _found(
                         "sys.storage.nvme_wear",
                         f"nvme_wear:{label}",
-                        DOMAIN,
                         sev,
-                        "certain",
                         "NVMe Percentage Used estimate from UDisks2 SmartGetAttributes.",
                         f"{label}: NVMe endurance wear is at {wear}%",
                         "100% means the drive has reached its rated write endurance (values can "
                         "pass 100%). Watch spare blocks and keep backups.",
                         (
-                            Evidence("udisks", "excerpt", "model", text=label, trust="external"),
-                            Evidence("udisks", "metric", "percent_used", wear, "%"),
+                            _quote("udisks", "model", label),
+                            _count("udisks", "percent_used", wear, "%"),
                         ),
-                        (),
-                        (),
-                        True,
                     )
                 )
             if isinstance(media_errs, int) and media_errs > 0:
                 problems = True
                 findings.append(
-                    Finding(
+                    _found(
                         "sys.storage.nvme_media_errors",
                         f"nvme_media:{label}",
-                        DOMAIN,
                         "high" if media_errs >= 10 else "medium",
-                        "certain",
                         "NVMe unrecovered media and data integrity errors from UDisks2.",
                         f"{label}: {media_errs} NVMe media error{'' if media_errs == 1 else 's'}",
                         "The controller recorded unrecovered data integrity errors. Back up "
                         "important data and watch whether this count climbs.",
                         (
-                            Evidence("udisks", "excerpt", "model", text=label, trust="external"),
-                            Evidence("udisks", "metric", "media_errors", media_errs),
+                            _quote("udisks", "model", label),
+                            _count("udisks", "media_errors", media_errs),
                         ),
-                        (),
-                        (),
-                        True,
                     )
                 )
             warn_c = (
@@ -1810,23 +1713,18 @@ def _judge_disks(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             if failing or n_fail > 0:
                 problems = True
                 findings.append(
-                    Finding(
+                    _found(
                         "sys.storage.smart_failing",
                         f"smart_fail:{label}",
-                        DOMAIN,
                         "high",
-                        "certain",
                         "Reported by UDisks2 Drive.Ata SMART assessment.",
                         f"{label}: SMART reports this disk is failing",
                         f"SMART failing={failing}, failing attributes={n_fail}. Back up your files "
                         "immediately and replace the drive.",
                         (
-                            Evidence("udisks", "excerpt", "model", text=label, trust="external"),
-                            Evidence("udisks", "metric", "smart_num_attrs_failing", n_fail),
+                            _quote("udisks", "model", label),
+                            _count("udisks", "smart_num_attrs_failing", n_fail),
                         ),
-                        (),
-                        (),
-                        True,
                     )
                 )
             sector_bits = []
@@ -1847,38 +1745,33 @@ def _judge_disks(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                     or (isinstance(bad, int) and bad >= 10)
                 )
                 findings.append(
-                    Finding(
+                    _found(
                         "sys.storage.smart_sectors",
                         f"smart_sectors:{label}",
-                        DOMAIN,
                         "high" if severe else "medium",
-                        "certain",
                         "Reported by UDisks2 ATA SMART attributes.",
                         f"{label}: {', '.join(sector_bits)} sector(s)",
                         "Pending and uncorrectable sectors mean the drive failed to read data; "
                         "reallocated sectors mean spare sectors already replaced bad ones. Back up "
                         "important files and monitor for growth.",
                         (
-                            Evidence("udisks", "excerpt", "model", text=label, trust="external"),
+                            _quote("udisks", "model", label),
                             *(
-                                (Evidence("udisks", "metric", "pending_sectors", pending),)
+                                (_count("udisks", "pending_sectors", pending),)
                                 if isinstance(pending, int)
                                 else ()
                             ),
                             *(
-                                (Evidence("udisks", "metric", "reallocated_sectors", realloc),)
+                                (_count("udisks", "reallocated_sectors", realloc),)
                                 if isinstance(realloc, int)
                                 else ()
                             ),
                             *(
-                                (Evidence("udisks", "metric", "uncorrectable_sectors", uncorr),)
+                                (_count("udisks", "uncorrectable_sectors", uncorr),)
                                 if isinstance(uncorr, int)
                                 else ()
                             ),
                         ),
-                        (),
-                        (),
-                        True,
                     )
                 )
                 parts.append(", ".join(sector_bits) + " sectors")
@@ -1889,23 +1782,18 @@ def _judge_disks(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             problems = True
             sev = "high" if temp_c >= crit_c else "medium"
             findings.append(
-                Finding(
+                _found(
                     "sys.storage.disk_temp",
                     f"disk_temp:{label}",
-                    DOMAIN,
                     sev,
-                    "certain",
                     "Temperature read from UDisks2 SMART data.",
                     f"{label} is running hot at {temp_c:.0f} C",
                     f"Warning threshold is {warn_c:.0f} C (critical {crit_c:.0f} C). "
                     "Sustained heat shortens drive life; check airflow and dust.",
                     (
-                        Evidence("udisks", "excerpt", "model", text=label, trust="external"),
-                        Evidence("udisks", "metric", "temperature_c", temp_c, "C"),
+                        _quote("udisks", "model", label),
+                        _count("udisks", "temperature_c", temp_c, "C"),
                     ),
-                    (),
-                    (),
-                    True,
                 )
             )
 
@@ -1926,19 +1814,15 @@ def _judge_disks(snapshot: dict) -> tuple[list[Finding], list[Check]]:
         )
         kind_label = "NVMe" if kind == "nvme" else "ATA"
         findings.append(
-            Finding(
+            _found(
                 "sys.storage.disk",
                 f"disk:{label}",
-                DOMAIN,
                 "info",
-                "likely" if stale or attrs_note else "certain",
                 "Read from UDisks2 over D-Bus without root.",
                 f"{label}{size_str}: {status_word}",
                 f"{kind_label} SMART: {', '.join(parts)}.{stale_note}{attrs_note}",
                 tuple(ev),
-                (),
-                (),
-                True,
+                confidence="likely" if stale or attrs_note else "certain",
             )
         )
 
@@ -1961,8 +1845,8 @@ def _judge_readonly(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding], 
     checks = [Check("sys.storage.readonly_mounts", "ran")]
     fstab = parse_fstab(snapshot["files"].get("fstab") or "")
     journal_io = snapshot["sources"]["journal_io"].get("stdout", "")
-    remount_logged = bool(
-        re.search(r"Remounting filesystem read-only|Forced readonly", journal_io, re.IGNORECASE)
+    remounts = re.findall(
+        r"^.*(?:Remounting filesystem read-only|Forced readonly).*$", journal_io, re.I | re.M
     )
     findings: list[Finding] = []
     seen_devs: set[str] = set()
@@ -1977,22 +1861,19 @@ def _judge_readonly(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding], 
         mp = _one_line(m["mountpoint"], 120)
         fstab_opts = fstab.get(m["mountpoint"])
         configured_ro = fstab_opts is not None and "ro" in fstab_opts
-        if configured_ro and not ("rw" in m["mount_opts"] or remount_logged):
+        # The kernel turned it: the superblock is ro while the mount still says rw, or it logged so
+        # for this device. Another disk's log line says nothing about this one.
+        device = re.escape(m["source"].rsplit("/", 1)[-1])
+        logged = any(re.search(rf"\b{device}\b", line) for line in remounts)
+        forced = "rw" in m["mount_opts"] or logged
+        if configured_ro and not forced:
             continue
-        # Superblock switched to ro while mount still says rw, fstab says rw, or kernel logged it.
-        forced = (
-            "rw" in m["mount_opts"]
-            or (fstab_opts is not None and not configured_ro)
-            or remount_logged
-        )
         fstype = _one_line(m["fstype"], 32)
         findings.append(
-            Finding(
+            _found(
                 "sys.storage.readonly_fs",
                 f"ro:{mp}",
-                DOMAIN,
-                "high" if forced else "low",
-                "certain" if forced else "possible",
+                "high" if forced else "medium" if fstab_opts is not None else "low",
                 "Read from /proc/self/mountinfo and /etc/fstab.",
                 f"{mp} ({fstype}) is mounted read-only"
                 + (" (forced by the kernel)" if forced else ""),
@@ -2003,10 +1884,7 @@ def _judge_readonly(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding], 
                 else "This writable filesystem's superblock is read-only and isn't listed as "
                 "read-only in /etc/fstab. That's fine if you mounted it read-only on purpose; "
                 "otherwise check the kernel log.",
-                (
-                    Evidence("mountinfo", "excerpt", "mountpoint", text=mp, trust="external"),
-                    Evidence("mountinfo", "excerpt", "fstype", text=fstype, trust="external"),
-                ),
+                (_quote("mountinfo", "mountpoint", mp), _quote("mountinfo", "fstype", fstype)),
                 (
                     Action(
                         "check_log",
@@ -2014,8 +1892,7 @@ def _judge_readonly(snapshot: dict, mounts: list[dict]) -> tuple[list[Finding], 
                         ("journalctl", "-k", "-b", "--no-pager"),
                     ),
                 ),
-                (),
-                True,
+                confidence="certain" if forced else "possible",
             )
         )
     return findings, checks
@@ -2045,12 +1922,10 @@ def _judge_kernel_io(snapshot: dict) -> tuple[list[Finding], list[Check]]:
 
     samples = list(dict.fromkeys(lines))[:5]
     return [
-        Finding(
+        _found(
             "sys.storage.kernel_io_errors",
             "kernel_io",
-            DOMAIN,
             "high",
-            "certain",
             "Read from this boot's kernel journal.",
             f"Kernel logged {len(lines)} storage I/O error "
             f"line{'' if len(lines) == 1 else 's'} this boot",
@@ -2059,11 +1934,8 @@ def _judge_kernel_io(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             + "\nStorage errors in the kernel log point to a failing disk, cable, controller, or "
             "corrupted filesystem.",
             (
-                Evidence("journal_io", "metric", "count", len(lines)),
-                *(
-                    Evidence("journal_io", "excerpt", "line", text=sample, trust="external")
-                    for sample in samples
-                ),
+                _count("journal_io", "count", len(lines)),
+                *(_quote("journal_io", "line", sample) for sample in samples),
             ),
             (
                 Action(
@@ -2072,8 +1944,6 @@ def _judge_kernel_io(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                     ("journalctl", "-k", "-b", "--no-pager"),
                 ),
             ),
-            (),
-            True,
         )
     ], checks
 
@@ -2108,17 +1978,15 @@ def _judge_mdraid(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             if arr["progress"]:
                 bits.append(arr["progress"])
             findings.append(
-                Finding(
+                _found(
                     "sys.storage.md_degraded",
                     f"md:{name}",
-                    DOMAIN,
                     "high",
-                    "certain",
                     "Read from /proc/mdstat.",
                     f"Software RAID array {name} is degraded ({', '.join(bits)})",
                     "A degraded array has lost redundancy (or stopped). Inspect the array before "
                     "another disk fails.",
-                    (Evidence("mdstat", "excerpt", "array", text=name, trust="external"),),
+                    (_quote("mdstat", "array", name),),
                     (
                         Action(
                             "mdadm_detail",
@@ -2130,8 +1998,6 @@ def _judge_mdraid(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                     )
                     if re.fullmatch(r"md\d{1,4}", name)
                     else (),
-                    (),
-                    True,
                 )
             )
     return findings, checks
@@ -2183,28 +2049,17 @@ def _judge_btrfs_health(snapshot: dict, mounts: list[dict]) -> tuple[list[Findin
                     )
                     summary = ", ".join(f"{k}={v}" for k, v in sorted(nonzero.items()))
                     findings.append(
-                        Finding(
+                        _found(
                             "sys.storage.btrfs_errors",
                             f"btrfs_err:{mp_clean}",
-                            DOMAIN,
                             "high" if severe else "medium",
-                            "certain",
                             "Read from btrfs device stats.",
                             f"btrfs on {mp_clean} recorded device errors ({summary})",
                             "Non-zero btrfs device error counters mean the filesystem saw I/O, "
                             "checksum corruption, or generation mismatches on its device.",
                             (
-                                Evidence(
-                                    "btrfs",
-                                    "excerpt",
-                                    "mountpoint",
-                                    text=mp_clean,
-                                    trust="external",
-                                ),
-                                *(
-                                    Evidence("btrfs", "metric", k, v)
-                                    for k, v in sorted(nonzero.items())
-                                ),
+                                _quote("btrfs", "mountpoint", mp_clean),
+                                *(_count("btrfs", k, v) for k, v in sorted(nonzero.items())),
                             ),
                             (
                                 Action(
@@ -2215,8 +2070,6 @@ def _judge_btrfs_health(snapshot: dict, mounts: list[dict]) -> tuple[list[Findin
                             )
                             if probe.valid_mountpoint(mp_clean)
                             else (),
-                            (),
-                            True,
                         )
                     )
 
@@ -2245,9 +2098,7 @@ def _judge_btrfs_health(snapshot: dict, mounts: list[dict]) -> tuple[list[Findin
                     f"btrfs recorded device errors ({summary})",
                     "The kernel's btrfs error counters are non-zero, pointing to disk I/O or "
                     "checksum errors.",
-                    tuple(
-                        Evidence("btrfs_sysfs", "metric", k, v) for k, v in sorted(sys_errs.items())
-                    ),
+                    tuple(_count("btrfs_sysfs", k, v) for k, v in sorted(sys_errs.items())),
                 )
             )
 
@@ -2259,17 +2110,15 @@ def _judge_btrfs_health(snapshot: dict, mounts: list[dict]) -> tuple[list[Findin
             else f"btrfs filesystem on {mp_clean} is degraded (missing device)"
         )
         findings.append(
-            Finding(
+            _found(
                 "sys.storage.btrfs_degraded",
                 f"btrfs_degraded:{mp_clean}",
-                DOMAIN,
                 "high",
-                "certain",
                 "Read from mount options, btrfs filesystem usage, or /sys/fs/btrfs.",
                 title,
                 "A device belonging to this btrfs filesystem is missing. Back up important data "
                 "and check which device dropped out before writing heavily.",
-                (Evidence("btrfs", "excerpt", "mountpoint", text=mp_clean, trust="external"),),
+                (_quote("btrfs", "mountpoint", mp_clean),),
                 (
                     Action(
                         "btrfs_show",
@@ -2279,8 +2128,6 @@ def _judge_btrfs_health(snapshot: dict, mounts: list[dict]) -> tuple[list[Findin
                         needs_root=True,
                     ),
                 ),
-                (),
-                True,
             )
         )
 
@@ -2307,7 +2154,12 @@ def _judge_fstab(snapshot: dict) -> tuple[list[Finding], list[Check]]:
         return [], [Check("sys.storage.fstab", "failed", failure)]
 
     checks = [Check("sys.storage.fstab", "ran")]
-    issues = parse_findmnt_verify(stdout)
+    found = parse_findmnt_verify(stdout)
+    # These say what findmnt couldn't look at, not what's wrong: it needs root to read a disk, and
+    # a CD drive may be empty.
+    issues = [i for i in found if not re.search(r"Permission denied|No medium", i["message"])]
+    if any("Permission denied" in i["message"] for i in found):
+        checks.append(Check("sys.storage.fstab_types", "skipped", "needs_root"))
     if not issues:
         return [], checks
 
@@ -2324,12 +2176,10 @@ def _judge_fstab(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     )
     severity = "high" if required_err else ("medium" if errors else "low")
     return [
-        Finding(
+        _found(
             "sys.storage.fstab_invalid",
             "fstab",
-            DOMAIN,
             severity,
-            "certain",
             "Checked by findmnt --verify.",
             f"/etc/fstab verification found {len(errors)} error{'' if len(errors) == 1 else 's'}"
             + (
@@ -2341,12 +2191,9 @@ def _judge_fstab(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             + "\nA broken entry without 'nofail' in /etc/fstab can drop the machine into "
             "emergency mode on the next boot.",
             (
-                Evidence("findmnt_verify", "metric", "errors", len(errors)),
-                Evidence("findmnt_verify", "metric", "warnings", len(warnings)),
-                *(
-                    Evidence("findmnt_verify", "excerpt", "issue", text=line, trust="external")
-                    for line in lines
-                ),
+                _count("findmnt_verify", "errors", len(errors)),
+                _count("findmnt_verify", "warnings", len(warnings)),
+                *(_quote("findmnt_verify", "issue", line) for line in lines),
             ),
             (
                 Action(
@@ -2355,8 +2202,6 @@ def _judge_fstab(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                     ("findmnt", "--verify", "--verbose"),
                 ),
             ),
-            (),
-            True,
         )
     ], checks
 
@@ -2403,7 +2248,7 @@ def _judge_swap(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 "On machines with 8 GiB of RAM or less, zram swap gives useful headroom."
                 if 0 < mem_total <= LOW_RAM_FOR_NO_SWAP_KIB
                 else "No swap partition, swap file, or zram swap is active.",
-                (Evidence("swaps", "metric", "swap_total_kib", 0, "KiB"),),
+                (_count("swaps", "swap_total_kib", 0, "KiB"),),
             )
         )
         return findings, checks
@@ -2423,9 +2268,9 @@ def _judge_swap(snapshot: dict) -> tuple[list[Finding], list[Check]]:
             f"Swap: {_fmt_bytes(used_kib * 1024)} of {_fmt_bytes(total_kib * 1024)} used ({pct}%)",
             f"Active swap: {names}.{zram_detail}",
             (
-                Evidence("swaps", "metric", "swap_used_kib", used_kib, "KiB"),
-                Evidence("swaps", "metric", "swap_total_kib", total_kib, "KiB"),
-                Evidence("swaps", "metric", "swap_pct", pct, "%"),
+                _count("swaps", "swap_used_kib", used_kib, "KiB"),
+                _count("swaps", "swap_total_kib", total_kib, "KiB"),
+                _count("swaps", "swap_pct", pct, "%"),
             ),
         )
     )
@@ -2443,7 +2288,7 @@ def _judge_swap(snapshot: dict) -> tuple[list[Finding], list[Check]]:
                 f"Swap is {pct}% full ({_fmt_bytes((total_kib - used_kib) * 1024)} left)",
                 "Heavy swap use slows everything down and leaves little cushion before the OOM "
                 "killer steps in. Check what's using memory with `athena system bottlenecks`.",
-                (Evidence("swaps", "metric", "swap_pct", pct, "%"),),
+                (_count("swaps", "swap_pct", pct, "%"),),
             )
         )
     return findings, checks

@@ -117,9 +117,9 @@ def family(address: str, **over) -> dict:
         "tcp": {"status": "ok", "reason": ""},
         "http": {
             "status": "ok",
-            "code": 204,
+            "code": 200,
             "redirect": False,
-            "empty": True,
+            "expected": True,
             "date": DATE,
             "local": NOW,
         },
@@ -132,7 +132,7 @@ def family(address: str, **over) -> dict:
 
 def walk_ok(**over) -> dict:
     data = {
-        "families": {"ipv4": family(V4, path={"status": "ok"}), "ipv6": family(V6)},
+        "families": {"ipv4": family(V4, path={"status": "ok", "mtu": 1500}), "ipv6": family(V6)},
         "tamper": {
             "invalid": {"status": "none", "reason": "", "addresses": []},
             "random": {"status": "none", "reason": "", "addresses": []},
@@ -236,6 +236,9 @@ def test_a_certificate_that_does_not_verify_breaks_at_https():
     findings, checks = judged(walk=walk)
     assert check_status(checks, "ipv4.https") == "failed"
     assert any(f.rule == "recon.here.outside.break" and "HTTPS" in f.title for f in findings)
+    # It's the plainest sign of someone in the middle, so it's never followed by "none seen".
+    assert "recon.here.outside.unverified" in rules(findings)
+    assert "recon.here.outside.none_seen" not in rules(findings)
 
 
 # ---- Tampering: the captive portal first
@@ -247,7 +250,7 @@ def test_a_redirect_from_the_connectivity_check_is_a_possible_captive_portal():
         "status": "ok",
         "code": 302,
         "redirect": True,
-        "empty": True,
+        "expected": False,
         "date": DATE,
         "local": NOW,
     }
@@ -257,24 +260,17 @@ def test_a_redirect_from_the_connectivity_check_is_a_possible_captive_portal():
     assert captive[0].severity == "medium" and captive[0].confidence == "possible"
 
 
-def test_an_empty_204_is_the_documented_answer_and_is_no_portal():
+def test_the_known_word_is_no_portal():
     findings, checks = judged()
     assert "recon.here.outside.captive" not in rules(findings)
     assert check_status(checks, "ipv4.captive") == "ran"
 
 
-def test_an_empty_200_is_also_accepted_by_the_documented_check():
+def test_a_login_page_with_a_200_is_a_possible_captive_portal():
     walk = walk_ok()
-    walk["families"]["ipv6"]["http"] = {
-        "status": "ok",
-        "code": 200,
-        "redirect": False,
-        "empty": True,
-        "date": DATE,
-        "local": NOW,
-    }
+    walk["families"]["ipv6"]["http"]["expected"] = False
     findings, _checks = judged(walk=walk)
-    assert "recon.here.outside.captive" not in rules(findings)
+    assert "recon.here.outside.captive" in rules(findings)
 
 
 def test_a_failed_plain_http_request_is_a_failed_check_not_a_clear_result():
@@ -283,6 +279,29 @@ def test_a_failed_plain_http_request_is_a_failed_check_not_a_clear_result():
     findings, checks = judged(walk=walk)
     assert check_status(checks, "ipv4.captive") == "failed"
     assert "recon.here.outside.captive" not in rules(findings)
+
+
+def test_the_real_sender_works_over_both_families(monkeypatch):
+    """Only the wire is fake here: a fake `Net` can't catch a mistake in the real one."""
+    bound = []
+
+    def answer(request):
+        if request.url.host == outside.DOH_HOST:
+            return httpx.Response(200, json={"Status": 0, "Answer": [{"type": 1, "data": V4}]})
+        return httpx.Response(200, text="success\n", headers={"Date": DATE})
+
+    def transport(local_address, **_rest):
+        bound.append(local_address)
+        return httpx.MockTransport(answer)
+
+    monkeypatch.setattr(httpx, "HTTPTransport", transport)
+    net = outside_net.Net()
+    for version in (4, 6):
+        got = net.http(outside_net.FAMILY[version], outside.CAPTIVE_URL, 1.0, lambda: NOW)
+        assert got["code"] == 200 and got["expected"] is True and got["date"] == DATE
+    doh = net.doh(outside_net.FAMILY[4], outside.WALK_HOST, "A", 1.0)
+    assert doh == {"status": "ok", "addresses": [V4]}
+    assert bound == ["0.0.0.0", "::", "0.0.0.0"]
 
 
 # ---- Tampering: DNS
@@ -376,12 +395,21 @@ def test_an_unreadable_date_header_is_a_failed_check():
     assert check_status(checks, "tamper.clock") == "failed"
 
 
-def test_a_large_packet_that_gets_no_answer_while_a_small_one_does_is_a_low_possible_finding():
+@pytest.mark.parametrize(
+    "path, status, found",
+    [
+        ({"status": "ok", "mtu": 1492}, "ran", True),
+        ({"status": "ok", "mtu": 1500}, "ran", False),
+        ({"status": "silent"}, "skipped", False),
+        ({"status": "failed", "reason": "Network is down"}, "failed", False),
+    ],
+)
+def test_path_size_is_only_told_from_what_a_router_said(path, status, found):
     walk = walk_ok()
-    walk["families"]["ipv4"]["path"] = {"status": "lost_large"}
-    findings, _checks = judged(walk=walk)
-    path = [f for f in findings if f.rule == "recon.here.outside.path"]
-    assert path and path[0].severity == "low" and path[0].confidence == "possible"
+    walk["families"]["ipv4"]["path"] = path
+    findings, checks = judged(walk=walk)
+    assert check_status(checks, "ipv4.path") == status
+    assert ("recon.here.outside.path" in rules(findings)) is found
 
 
 def test_path_size_over_ipv6_is_unsupported_and_says_why():
@@ -437,13 +465,13 @@ def test_the_announcement_names_every_host_and_says_nothing_is_kept():
 
 def test_the_fixed_host_list_is_the_only_list_and_has_no_address_in_it():
     assert set(outside.HOSTS) == {
-        "firefox-portal-detection.com",
+        "detectportal.firefox.com",
         "www.kernel.org",
         "www.debian.org",
         "cloudflare-dns.com",
         "1.1.1.1",
     }
-    assert outside.CAPTIVE_URL == "http://firefox-portal-detection.com/generate_204"
+    assert outside.CAPTIVE_URL == "http://detectportal.firefox.com/success.txt"
 
 
 # ---- The sending, through a fake Net
@@ -471,9 +499,9 @@ class FakeNet(outside_net.Net):
         self.asked.append(("http", httpx.URL(url).host))
         return {
             "status": "ok",
-            "code": 204,
+            "code": 200,
             "redirect": False,
-            "empty": True,
+            "expected": True,
             "date": DATE,
             "local": NOW,
         }
@@ -482,9 +510,9 @@ class FakeNet(outside_net.Net):
         self.asked.append(("doh", outside.DOH_HOST))
         return {"status": "ok", "addresses": [V4]}
 
-    def udp(self, size, seconds):
+    def path(self, seconds):
         self.asked.append(("udp", outside.RESOLVER_V4))
-        return True
+        return {"status": "ok", "mtu": 1500}
 
 
 def test_the_walk_uses_only_listed_hosts_and_keeps_to_the_time_limit():
@@ -497,7 +525,7 @@ def test_the_walk_uses_only_listed_hosts_and_keeps_to_the_time_limit():
     assert result["families"]["ipv4"]["https"]["hosts"][0]["status"] == "ok"
     assert len(result["families"]["ipv4"]["https"]["hosts"]) == 2
     assert result["clock"] == {"date": DATE, "local": NOW}
-    assert result["families"]["ipv4"]["path"] == {"status": "ok"}
+    assert result["families"]["ipv4"]["path"] == {"status": "ok", "mtu": 1500}
 
 
 def test_the_walk_asks_for_two_random_names_that_cannot_exist():

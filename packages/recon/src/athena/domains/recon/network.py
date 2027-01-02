@@ -428,6 +428,7 @@ OUTSIDE = {
     "none": "no outside address, so nothing outside can reach it",
     "unknown": "an address Athena couldn't read",
 }
+TAILSCALE_PORT = 41641  # UDP, its default (tailscale.com/kb/1082/firewall-ports).
 CARRIER = ipaddress.ip_network("100.64.0.0/10")  # RFC 6598 shared address space.
 
 
@@ -1033,6 +1034,19 @@ def _doors(data: dict, found: list[dict]) -> list[Finding]:
                     "treat the port as open until you check."
                 )
                 severity = "medium"
+            fix = (
+                f"Do: in the router's port forwarding (or NAT) list, delete the rule for {proto} "
+                f"port {ext} to {where}, then save. If nothing you use needs UPnP, turn it off "
+                "there too. To list what's open, run upnpc -l (from the miniupnpc package)."
+            )
+            if proto == "UDP" and item["internal"] == TAILSCALE_PORT:
+                severity = "info"
+                means = (
+                    "probably Tailscale, which opens this port itself so its devices can connect "
+                    "directly. It answers only devices on its own network. This is a guess from "
+                    "the port number."
+                )
+                fix = "Do: nothing, if that device runs Tailscale. If it doesn't, close the port."
             said = f", named '{item['description']}' by it" if item["description"] else ""
             out.append(
                 section.finding(
@@ -1047,10 +1061,7 @@ def _doors(data: dict, found: list[dict]) -> list[Finding]:
                             f"Saw: {shown_name(router)} forwards {proto} port {ext} to port "
                             f"{item['internal']} on {where}{said}.",
                             f"Means: {means}",
-                            f"Do: in the router's port forwarding (or NAT) list, delete the rule "
-                            f"for {proto} port {ext} to {where}, then save. If nothing you use "
-                            "needs UPnP, turn it off there too. To list what's open, run upnpc -l "
-                            "(from the miniupnpc package).",
+                            fix,
                         ]
                     ),
                     Action(
@@ -1225,7 +1236,7 @@ def _new(found: list[dict]) -> list[Finding]:
             f"{len(fresh)} new {'device' if len(fresh) == 1 else 'devices'} since your last scan",
             "\n".join(
                 [
-                    f"Saw: {_who(fresh)} weren't there in earlier scans.",
+                    f"Saw, and not in earlier scans: {_who(fresh)}.",
                     "Means: something joined your network: a guest's phone, a new gadget, or a "
                     "phone that changed its private address. Rarely, someone who shouldn't be "
                     "there.",

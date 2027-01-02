@@ -14,6 +14,7 @@ from athena.domains.fleet import team
 from athena.tools.team import github, hub, remote
 
 HOST_KEY = "/etc/ssh/ssh_host_ed25519_key.pub"
+ONLY_GITHUB_NAME = "--as goes with --github. On a hub, the owner's invite gives each name."
 ONLY_A_PERSON = "Only a person can do this, at a terminal. Ask them to run it."
 ERRORS = (team.TeamError, board.BoardError, OSError)
 TAILSCALE_SSH_PORT = 22
@@ -50,6 +51,10 @@ def _parser() -> argparse.ArgumentParser:
     made["start"].add_argument(
         "--github", action="store_true", help="Keep the board in this project's GitHub repo."
     )
+    for command in ("start", "join"):
+        made[command].add_argument(
+            "--as", dest="name", help="Your name on a GitHub board. Random if you don't give one."
+        )
     made["invite"].add_argument("name", help="A short name for them, like sam.")
     made["invite"].add_argument("key", nargs="?", help="Their public key, in quotes. Or --github.")
     made["invite"].add_argument("--github", help="A GitHub name: its ed25519 keys are used.")
@@ -143,8 +148,9 @@ def _start_github(project: Path, options) -> dict:
     _no_team_yet(project)
     url = github.origin(project)
     _agree(github.START_WARNING.format(where=github.where(url)), "yes")
-    github.create(project, url)
+    github.create(project, url, options.name or "")
     return {
+        "you": str(board.teams()[str(project)]["name"]),
         "board": f"made on {github.where(url)}, as branch {github.BRANCH}, and it's empty",
         "next": "Each person runs, in their own copy of this project: athena team join --github",
     }
@@ -153,6 +159,8 @@ def _start_github(project: Path, options) -> dict:
 def _start(project: Path, options) -> dict:
     if options.github:
         return _start_github(project, options)
+    if options.name:
+        raise team.TeamError(ONLY_GITHUB_NAME)
     if (options.address is None) != (options.port is None):
         raise team.TeamError("Give --address and --port together, or neither.")
     where = None if options.address is None else team.address(options.address, options.port)
@@ -261,9 +269,10 @@ def _join_github(project: Path, options) -> dict:
     _no_team_yet(project)
     url = github.origin(project)
     _agree(github.JOIN_WARNING.format(where=github.where(url), name=project.name), "yes")
-    tasks = github.join(project, url)
+    tasks = github.join(project, url, options.name or "")
     ready = remote.open_board(project, board.teams()[str(project)]).ready(tasks)
     return {
+        "you": str(board.teams()[str(project)]["name"]),
         "board": f"ok, {len(tasks)} tasks, kept in {github.where(url)}'s repository",
         "agent": board.known_agent() or "none seen, and none is needed",
         "next": "Tell any agent: athena agent task next --format agent",
@@ -274,6 +283,8 @@ def _join_github(project: Path, options) -> dict:
 def _join(project: Path, options) -> dict:
     if options.github:
         return _join_github(project, options)
+    if options.name:
+        raise team.TeamError(ONLY_GITHUB_NAME)
     if not options.invite:
         raise team.TeamError("Give the invite, in quotes, or use --github for a GitHub board.")
     invite = team.read_invite(" ".join(options.invite))

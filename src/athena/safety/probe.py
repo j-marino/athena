@@ -30,7 +30,7 @@ _PERMISSION = re.compile(
     re.IGNORECASE,
 )
 _UNAVAILABLE = re.compile(
-    rb"name is not activatable|serviceunknown|namehasnoowner"
+    rb"name is not activatable|serviceunknown|namehasnoowner|not provided by any \.service"
     rb"|failed to connect to (?:system )?bus|could not connect to bus",
     re.IGNORECASE,
 )

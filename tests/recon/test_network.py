@@ -907,6 +907,18 @@ def test_each_open_door_says_where_it_leads_and_how_to_close_it(scanned):
     assert data["hosts"][ROUTER]["port_maps"]["outside"] == "public"
 
 
+def test_a_port_tailscale_opened_itself_is_not_something_to_fix():
+    router = {"mac": "", "address": "192.0.2.1", "names": [], "label": ""}
+    item = {"external": 41642, "internal": 41641, "protocol": "UDP", "client": "192.0.2.9"}
+    item |= {"enabled": True, "description": "NAT-PMP 41642 udp"}
+    router["port_maps"] = {"outside": "public", "mappings": [item, {**item, "internal": 5000}]}
+    data = {"range": "192.0.2.0/24", "self": ["192.0.2.9"]}
+    tailscale, other = network._doors(data, [router])
+    assert tailscale.severity == "info" and "Tailscale" in tailscale.detail
+    assert "delete" not in tailscale.detail
+    assert other.severity == "medium" and "delete the rule" in other.detail
+
+
 def test_the_scan_sends_only_the_two_read_actions(scanned):
     _data, lan = scanned
     posts = [r for r in lan.requests if r.method == "POST"]

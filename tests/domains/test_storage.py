@@ -392,8 +392,8 @@ def test_filling_filesystem_names_big_places_with_exact_cleanup_commands():
     assert actions_by_id["prune_cache"].argv == (
         "find",
         "/home/u/.cache",
-        "-mindepth",
-        "1",
+        "-type",
+        "f",
         "-mtime",
         "+30",
         "-delete",
@@ -629,6 +629,44 @@ def test_readonly_filesystem_distinguishes_kernel_remount_from_intentional_mount
     assert "ro:/bind_ro" not in ro
     assert "ro:/snap/app" not in ro
     assert "ro:/manual_ro" in ro and ro["ro:/manual_ro"].severity == "low"
+
+
+def test_what_findmnt_could_not_read_is_not_a_warning_about_fstab():
+    """From Debian 13 without root, where every entry gets one of these."""
+    said = (
+        "/\n   [W] cannot detect on-disk filesystem type (Permission denied)\n"
+        "/media/cdrom0\n   [W] cannot detect on-disk filesystem type (No medium found)\n"
+    )
+    source = {"exit_code": 0, "failure": "", "stdout": said, "truncated": False}
+    rep = storage.report(make_snapshot(sources={"findmnt_verify": source}))
+    assert not [f for f in rep.findings if f.rule == "sys.storage.fstab_invalid"]
+    assert checks_map(rep)["sys.storage.fstab_types"] == ("skipped", "needs_root")
+
+
+def test_one_disks_kernel_remount_says_nothing_about_another():
+    mountinfo = """\
+10 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw
+14 10 8:4 / /manual_ro ro,relatime - ext4 /dev/sdb4 ro
+"""
+    log = "EXT4-fs (sda1): Remounting filesystem read-only\n"
+    for line, severity in ((log, "low"), (log.replace("sda1", "sdb4"), "high")):
+        source = {"exit_code": 0, "failure": "", "stdout": line, "truncated": False}
+        rep = storage.report(
+            make_snapshot(
+                files={"mountinfo": mountinfo, "fstab": ""}, sources={"journal_io": source}
+            )
+        )
+        [found] = [f for f in rep.findings if f.rule == "sys.storage.readonly_fs"]
+        assert found.subject == "ro:/manual_ro" and found.severity == severity
+
+
+def test_one_unreadable_mount_does_not_hide_the_others():
+    """df exits with 1 for another program's FUSE folder, and still lists every other mount."""
+    source = {"exit_code": 1, "failure": "permission_denied", "stdout": DF_CLEAN}
+    rep = storage.report(make_snapshot(sources={"df": {**source, "truncated": False}}))
+    assert any(f.rule == "sys.storage.filesystem" for f in rep.findings)
+    assert checks_map(rep)["sys.storage.space"][0] == "ran"
+    assert checks_map(rep)["sys.storage.space_rest"] == ("failed", "permission_denied")
 
 
 def test_kernel_io_errors_and_cant_read_logs():

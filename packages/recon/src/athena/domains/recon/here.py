@@ -860,6 +860,10 @@ def _dns_findings(dns: dict, active: set[str], v4: list[dict], v6: list[dict], c
     return findings
 
 
+# Where a machine waits for its own address to be given (RFC 2131 and RFC 8415). Not a service.
+_DHCP_CLIENT = frozenset({("udp", 68), ("udp", 546)})
+
+
 def _listener_findings(listeners: dict, firewall: dict, checks: list[Check]) -> list[Finding]:
     reason = _unread(listeners)
     if reason:
@@ -880,7 +884,11 @@ def _listener_findings(listeners: dict, firewall: dict, checks: list[Check]) -> 
     else:
         checks.append(_check("firewall", "ran"))
     items = _items(listeners)
-    exposed = [item for item in items if item.get("bind") in _EXPOSED]
+    exposed = [
+        item
+        for item in items
+        if item.get("bind") in _EXPOSED and (item["proto"], item["port"]) not in _DHCP_CLIENT
+    ]
     if not exposed:
         loopback = sum(1 for item in items if item.get("bind") == "loopback")
         tunnel = sum(1 for item in items if item.get("bind") == "tunnel")

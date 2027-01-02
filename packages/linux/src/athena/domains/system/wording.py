@@ -57,6 +57,7 @@ CHECK_NAMES = {
     "bottleneck.cpu_use": "what's using the processor",
     "bottleneck.disks": "how busy your disks are",
     "sys.storage.space": "how full your filesystems and inodes are",
+    "sys.storage.space_rest": "filesystems that df couldn't read",
     "sys.storage.btrfs_chunks": "per-device btrfs chunk allocation",
     "sys.storage.big_places": "what is using space on a filling filesystem",
     "sys.storage.big_places_complete": "the rest of a large folder on a filling filesystem",
@@ -69,6 +70,7 @@ CHECK_NAMES = {
     "sys.storage.mdraid": "software RAID arrays in /proc/mdstat",
     "sys.storage.btrfs": "btrfs degraded state and device error counters",
     "sys.storage.fstab": "whether /etc/fstab entries verify cleanly",
+    "sys.storage.fstab_types": "whether each /etc/fstab type matches its disk",
     "sys.storage.swap": "swap and zram usage",
     "sys.storage.trim": "whether your SSD is trimmed each week",
 }
