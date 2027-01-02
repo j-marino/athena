@@ -691,6 +691,11 @@
   "--format",
   "--json"
  ],
+ "recon network changes": [
+  "--detail",
+  "--format",
+  "--json"
+ ],
  "recon network devices": [
   "--detail",
   "--format",

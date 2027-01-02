@@ -6,8 +6,10 @@ range is checked against this machine's own interfaces before it's saved.
 
 The memory is in ~/.local/share/athena/recon/network.json, mode 0600, keyed by the scope's range
 only. It holds, per device: hardware address, maker, names, kind, your label, first and last
-seen, and how many scans saw it. Never a Wi-Fi name, a router's hardware address as a network's
-identity, a location, or any address. A range removed from the scope is forgotten with it.
+seen, how many scans saw it, and its open ports as the last scan found them. Per range, it holds
+what the last scan changed (`changes`: hardware addresses, ports and kinds, never addresses).
+Never a Wi-Fi name, a router's hardware address as a network's identity, a location, or any
+address. A range removed from the scope is forgotten with it.
 """
 
 import json
@@ -115,7 +117,10 @@ def judge_and_remember(data: dict, scope: str):
     findings, checks = network.judge(data)
     if not data.get("stopped"):
         now = datetime.now(UTC).isoformat(timespec="seconds")
-        save_memory(network.remember(memory, scope, network.devices(data), now))
+        found = network.devices(data)
+        # A first scan has nothing to compare with, so it saves no changes.
+        changes = network.compare(data["known"], found) if data["previous_scans"] else None
+        save_memory(network.remember(memory, scope, found, now, changes))
     return findings, checks
 
 

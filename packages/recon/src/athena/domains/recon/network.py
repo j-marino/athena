@@ -276,7 +276,8 @@ def estimate(network: str, rate: int = RATE, limit: int = LIMIT) -> dict:
     """Roughly what a scan sends and how long it takes, before anything is sent."""
     net = ipaddress.ip_network(network)
     sweep = 0 if net.version == 6 else max(net.num_addresses - 2, 1)
-    fixed = 2 + 5 + 3  # Waiting for answers: after the pings, mDNS and SSDP.
+    # Waiting for answers: after the pings, then mDNS, SSDP, WS-Discovery and the port maps.
+    fixed = 2 + 5 + 3 + 2 + 2
     seconds = min(limit, round(sweep / rate + fixed + 20 * (len(PORTS) + 3) / rate))
     return {"addresses": sweep, "seconds": seconds, "rate": rate, "limit": limit}
 
@@ -298,11 +299,14 @@ def what_is_sent(network: str, rate: int = RATE, limit: int = LIMIT) -> str:
     )
     return (
         f"This scans {network}, and only {network}. It sends {sweep}then asks devices to "
-        "describe themselves (mDNS on 224.0.0.251, SSDP on 239.255.255.250 and NetBIOS), tries "
+        "describe themselves (mDNS on 224.0.0.251, SSDP on 239.255.255.250:1900, WS-Discovery on "
+        "239.255.255.250:3702 for Windows PCs, printers and cameras, and NetBIOS), tries "
         f"{len(PORTS)} common ports on each device found, and reads web pages' titles and UPnP "
-        f"descriptions from devices in the range. At most {rate} probes a second, and it stops "
-        f"after {limit} seconds. It usually takes about {guess['seconds']} seconds. Ctrl+C stops "
-        "it. It needs no root, and changes nothing on any device."
+        "descriptions from devices in the range. If a UPnP internet gateway answers, it also reads "
+        "that router's port-forwarding list and outside address. Those are read-only: nothing is "
+        f"added or removed. At most {rate} probes a second, and it stops after {limit} seconds. "
+        f"It usually takes about {guess['seconds']} seconds. Ctrl+C stops it. It needs no root, "
+        "and changes nothing on any device."
     )
 
 
@@ -407,6 +411,24 @@ _SSDP_TYPES = (
     (r"device:Printer", "printer", 3),
     (r"DigitalSecurityCamera|NetworkCamera", "camera", 3),
 )
+# WS-Discovery's device types, as a PC, printer or ONVIF camera names itself.
+_WSD_TYPES = (
+    (r"PrintDeviceType|ScanDeviceType", "printer", 3),
+    (r"NetworkVideoTransmitter|NetworkVideoDisplay", "camera", 3),
+    (r"pub:Computer", "computer", 2),
+)
+# The only source whose evidence alone can't make a guess "likely". Two agreeing sources can.
+LONE_SOURCE = "wsd"
+# What a router's outside address can be, and what's said about each. The address itself is never
+# printed or remembered: only its kind.
+OUTSIDE = {
+    "public": "a public address, so the internet can reach it",
+    "private": "a private address, so another router sits in front of it",
+    "carrier": "a carrier's shared address, so another router sits in front of it",
+    "none": "no outside address, so nothing outside can reach it",
+    "unknown": "an address Athena couldn't read",
+}
+CARRIER = ipaddress.ip_network("100.64.0.0/10")  # RFC 6598 shared address space.
 
 
 def classify(device: dict) -> dict:
@@ -415,45 +437,52 @@ def classify(device: dict) -> dict:
         return {"kind": "router", "confidence": "likely", "why": ["it's your default router"]}
     score: Counter = Counter()
     why: dict[str, list[str]] = {}
+    sources: dict[str, set[str]] = {}
 
-    def add(kind: str, weight: int, reason: str) -> None:
+    def add(kind: str, weight: int, reason: str, source: str) -> None:
         score[kind] += weight
+        sources.setdefault(kind, set()).add(source)
         if reason not in why.setdefault(kind, []):
             why[kind].append(reason)
 
     for service in device.get("services", []):
         for pattern, kind, weight in _SERVICES:
             if re.fullmatch(pattern, service):
-                add(kind, weight, f"it offers {service}")
+                add(kind, weight, f"it offers {service}", "mdns")
     model_text = " ".join(
         [*device.get("models", []), *(device.get("names", [])[:3]), device.get("title", "")]
     ).casefold()
     for pattern, kind, weight in _MODELS:
         if re.search(pattern, model_text):
-            add(kind, weight, "its model or name says so")
+            add(kind, weight, "its model or name says so", "model")
             break
     maker = device.get("maker", "").casefold()
     for pattern, kind, weight in _MAKERS:
         if maker and re.search(pattern, maker):
-            add(kind, weight, f"{device['maker']} makes them")
+            add(kind, weight, f"{device['maker']} makes them", "maker")
     ports = set(device.get("ports", []))
     for needed, kind, weight in _PORT_KINDS:
         if set(needed) <= ports:
-            add(kind, weight, f"port {'+'.join(map(str, needed))} is open")
+            add(kind, weight, f"port {'+'.join(map(str, needed))} is open", "ports")
     for pattern, kind, weight in _SSDP_TYPES:
         if any(re.search(pattern, t) for t in device.get("upnp_types", [])):
-            add(kind, weight, "its UPnP description says so")
+            add(kind, weight, "its UPnP description says so", "upnp")
     if device.get("igd"):
-        add("router", 3, "it offers UPnP port forwarding")
+        add("router", 3, "it offers UPnP port forwarding", "upnp")
+    for pattern, kind, weight in _WSD_TYPES:
+        if any(re.search(pattern, t) for t in device.get("wsd_types", [])):
+            add(kind, weight, "WS-Discovery says it is one", LONE_SOURCE)
     if device.get("random_mac"):
-        add("phone", 1, "it uses a private (random) hardware address, as phones do")
+        add("phone", 1, "it uses a private (random) hardware address, as phones do", "address")
     if device.get("netbios"):
-        add("computer", 1, "it has a Windows network name")
+        add("computer", 1, "it has a Windows network name", "netbios")
     if not score:
         return {"kind": "unknown", "confidence": "possible", "why": []}
     order = list(KINDS)
     kind, best = min(score.items(), key=lambda item: (-item[1], order.index(item[0])))
-    confidence = "likely" if best >= 3 else "possible"
+    # Two sources must agree before a guess is "likely". WS-Discovery alone never makes one.
+    agreed = sources[kind] != {LONE_SOURCE}
+    confidence = "likely" if best >= 3 and agreed else "possible"
     return {"kind": kind, "confidence": confidence, "why": why[kind]}
 
 
@@ -495,9 +524,11 @@ def _device(address: str, raw: dict, gateway: bool) -> dict:
     mdns = raw.get("mdns") if isinstance(raw.get("mdns"), dict) else {}
     web = raw.get("web") if isinstance(raw.get("web"), dict) else {}
     # Best first: what a service calls itself, then UPnP's friendly name, then host names.
+    wsd = raw.get("wsd") if isinstance(raw.get("wsd"), dict) else {}
     names = [text(n, 60) for n in _strings(mdns.get("names"))]
     if upnp.get("friendly_name"):
         names.append(text(upnp["friendly_name"], 60))
+    names += [text(n, 60) for n in _strings(wsd.get("names"))]
     names += [text(n, 60) for n in _strings(mdns.get("hosts"))]
     if raw.get("netbios"):
         names.append(text(raw["netbios"], 15))
@@ -538,11 +569,73 @@ def _device(address: str, raw: dict, gateway: bool) -> dict:
         "title": next((p["title"] for p in pages.values() if p["title"]), ""),
         "upnp_types": [text(t, 120) for t in _strings(upnp.get("device_types"))][:10],
         "igd": upnp.get("igd") is True,
+        "port_maps": _port_maps_in(raw.get("port_maps")),
+        "wsd_types": [text(t, 120) for t in _strings(wsd.get("types"))][:10],
         "upnp_name": text(upnp.get("friendly_name", ""), 60),
         "netbios": text(raw.get("netbios", ""), 15),
         "gateway": gateway,
         "ping": raw.get("ping") is True,
     }
+
+
+MAX_PORT_MAPS = 20
+
+
+def _port_maps_in(value: object) -> dict | None:
+    """A router's port maps as the scan read them, checked again. None when none were read."""
+    if not isinstance(value, dict):
+        return None
+    mappings = []
+    for item in value.get("mappings") if isinstance(value.get("mappings"), list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("external"), int):
+            continue
+        protocol = item.get("protocol") if item.get("protocol") in ("TCP", "UDP") else ""
+        if not (0 < item["external"] < 65536 and protocol):
+            continue
+        client = item.get("client") if isinstance(item.get("client"), str) else ""
+        mappings.append(
+            {
+                "external": item["external"],
+                "internal": item["internal"]
+                if isinstance(item.get("internal"), int) and 0 < item["internal"] < 65536
+                else 0,
+                "protocol": protocol,
+                "client": client if _is_ipv4(client) else "",
+                "enabled": item.get("enabled") is True,
+                "description": text(item.get("description", ""), 40),
+            }
+        )
+        if len(mappings) >= MAX_PORT_MAPS:
+            break
+    return {
+        "outside": value.get("outside") if value.get("outside") in OUTSIDE else "unknown",
+        "mappings": mappings,
+        "unreadable": value.get("unreadable") if isinstance(value.get("unreadable"), int) else 0,
+        "truncated": value.get("truncated") is True,
+        "problem": text(value.get("problem", ""), 120),
+    }
+
+
+def _is_ipv4(value: str) -> bool:
+    try:
+        return ipaddress.ip_address(value).version == 4
+    except ValueError:
+        return False
+
+
+def outside_kind(address: str) -> str:
+    """What a router's outside address is, as one word. The address itself is never returned."""
+    try:
+        ip = ipaddress.ip_address(address.strip())
+    except ValueError:
+        return "unknown"
+    if ip.is_unspecified:
+        return "none"
+    if ip in CARRIER:
+        return "carrier"
+    if ip.is_private or ip.is_loopback or ip.is_link_local:
+        return "private"
+    return "public" if ip.is_global else "unknown"
 
 
 # Names a phone makes up for a service, like a UUID or "_!@#$%_runestone_...". Kept, but shown
@@ -576,6 +669,7 @@ def judge(data: dict) -> tuple[list[Finding], list[Check]]:
     findings = [_device_finding(d) for d in found]
     findings += _summary(data, found)
     findings += _camera(found) + _telnet(found) + _plain_web(found) + _upnp(found)
+    findings += _doors(data, found) + _changed(data, found)
     findings += _mqtt(found) + _unknown(found) + _new(found)
     findings.append(_sent(data))
     return findings, checks
@@ -588,6 +682,8 @@ _STEP_NAMES = {
     "mdns": "names and services from mDNS",
     "ssdp": "UPnP devices, from SSDP",
     "upnp": "UPnP descriptions",
+    "upnp_maps": "the router's port maps, read only",
+    "wsd": "names and kinds from WS-Discovery",
     "netbios": "Windows network names",
     "ports": "open ports",
     "web": "web page titles",
@@ -901,6 +997,127 @@ def _upnp(found: list[dict]) -> list[Finding]:
     ]
 
 
+def _doors(data: dict, found: list[dict]) -> list[Finding]:
+    """Each port a router forwards from outside to a device, as its own port-map list says."""
+    by_address = {d["address"]: d for d in found}
+    scope = ipaddress.ip_network(data.get("range", "0.0.0.0/32"), strict=False)
+    out = []
+    for router in found:
+        maps = router.get("port_maps")
+        if not maps:
+            continue
+        for item in maps["mappings"]:
+            if not item["enabled"]:
+                continue
+            where = _leads_to(item["client"], by_address, data, scope)
+            proto, ext = item["protocol"], item["external"]
+            if maps["outside"] == "public":
+                means = (
+                    f"the router's outside address is public, so anyone on the internet can reach "
+                    f"{where} on that port, if it answers there. Scanners look for exactly this."
+                )
+                severity = "medium"
+            elif maps["outside"] in ("private", "carrier"):
+                means = (
+                    f"the router's outside address is {OUTSIDE[maps['outside']].split(', ')[0]}, "
+                    "so the internet can't reach it through this router alone. Another router may "
+                    "still be in front of it, so check that one too."
+                )
+                severity = "low"
+            elif maps["outside"] == "none":
+                means = "the router has no outside address, so nothing outside can reach this port."
+                severity = "low"
+            else:
+                means = (
+                    "Athena couldn't tell whether the router's outside address is public, so "
+                    "treat the port as open until you check."
+                )
+                severity = "medium"
+            said = f", named '{item['description']}' by it" if item["description"] else ""
+            out.append(
+                section.finding(
+                    "recon.network.port_open",
+                    f"{router['mac'] or router['address']} {proto} {ext}",
+                    severity,
+                    "certain",
+                    "The router's own port-map list, read without changing it.",
+                    f"Port {ext} {proto} from outside leads to {where}",
+                    "\n".join(
+                        [
+                            f"Saw: {shown_name(router)} forwards {proto} port {ext} to port "
+                            f"{item['internal']} on {where}{said}.",
+                            f"Means: {means}",
+                            f"Do: in the router's port forwarding (or NAT) list, delete the rule "
+                            f"for {proto} port {ext} to {where}, then save. If nothing you use "
+                            "needs UPnP, turn it off there too. To list what's open, run upnpc -l "
+                            "(from the miniupnpc package).",
+                        ]
+                    ),
+                    Action(
+                        "open",
+                        "Open the router's settings",
+                        ("xdg-open", f"http://{_url_host(router['address'])}/"),
+                    ),
+                )
+            )
+    return out
+
+
+def _leads_to(client: str, by_address: dict, data: dict, scope) -> str:
+    if not client:
+        return "an address Athena couldn't read"
+    if client in data.get("self", []):
+        return "this machine"
+    if client in by_address:
+        return called(by_address[client])
+    if ipaddress.ip_address(client) in scope:
+        return "a device Athena didn't find in this scan"
+    return "an address outside your scope"
+
+
+def _changed(data: dict, found: list[dict]) -> list[Finding]:
+    """A port that's newly open, or a device whose kind changed, since the last finished scan."""
+    if not data.get("previous_scans"):
+        return []
+    changes = compare(data.get("known") or {}, found)
+    by_mac = {d["mac"]: d for d in found if d["mac"]}
+    opened = [
+        f"{called(by_mac[mac])}: {', '.join(map(str, p['opened']))}"
+        for mac, p in changes["ports"].items()
+        if p["opened"] and mac in by_mac
+    ]
+    switched = [
+        f"{called(by_mac[mac])} from {KINDS[c['from']][0]} to {KINDS[c['to']][0]}"
+        for mac, c in changes["kinds"].items()
+        if mac in by_mac
+    ]
+    if not (opened or switched):
+        return []
+    lines = []
+    if opened:
+        lines.append(f"Saw: ports now open that weren't before: {'; '.join(opened[:10])}.")
+    if switched:
+        lines.append(f"Saw: kind changed: {'; '.join(switched[:10])}. Kinds are guesses.")
+    lines += [
+        "Means: a newly open port is a service that started or was turned on. A kind change "
+        "usually means the device's services changed.",
+        "Do: see every change since the last scan, including devices not seen this time, with "
+        "athena recon network changes.",
+    ]
+    return [
+        section.finding(
+            "recon.network.changed",
+            "changes",
+            "low",
+            "certain",
+            "Compared with the last finished scan, from what was saved.",
+            "Changes since your last scan",
+            "\n".join(lines),
+            Action("changes", "See every change", ("athena", "recon", "network", "changes")),
+        )
+    ]
+
+
 def _mqtt(found: list[dict]) -> list[Finding]:
     out = []
     for device in found:
@@ -1033,8 +1250,10 @@ def _sent(data: dict) -> Finding:
         "tcp": "connection attempts",
         "mdns": "mDNS queries",
         "ssdp": "SSDP searches",
+        "wsd": "WS-Discovery probes",
         "netbios": "NetBIOS name queries",
         "http": "web requests",
+        "soap": "read-only UPnP port-map questions",
     }
     parts = [
         f"{int(n)} {words[k]}" for k, n in sent.items() if k in words and isinstance(n, int) and n
@@ -1099,21 +1318,110 @@ def checked_memory(data: object, scope: list[str]) -> dict:
                 "last_seen": text(device.get("last_seen", ""), 30),
                 "scans": _count(device.get("scans")),
             }
+            # Older files have no ports. They stay without them, so no port change is made up.
+            if isinstance(device.get("ports"), list):
+                kept[mac]["ports"] = _ports(device["ports"])
         memory["ranges"][network] = {
             "scans": _count(entry.get("scans")),
             "last_scan": text(entry.get("last_scan", ""), 30),
             "devices": kept,
         }
+        if isinstance(entry.get("changes"), dict):
+            memory["ranges"][network]["changes"] = _changes_in(entry["changes"])
     return memory
+
+
+CHANGE_LIMIT = 500  # Per list in a saved change: about a whole /22 of devices, never a silent cut.
+
+
+def _ports(value: list) -> list[int]:
+    found = {p for p in value if isinstance(p, int) and not isinstance(p, bool) and 0 < p < 65536}
+    return sorted(found)[:30]
+
+
+def _macs(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    found = [m for m in value if isinstance(m, str) and _MAC.fullmatch(m)]
+    return list(dict.fromkeys(found))[:CHANGE_LIMIT]
+
+
+def _changes_in(value: dict) -> dict:
+    """A saved change, with anything odd dropped. Only hardware addresses, ports and kinds."""
+    ports = value.get("ports") if isinstance(value.get("ports"), dict) else {}
+    kinds = value.get("kinds") if isinstance(value.get("kinds"), dict) else {}
+    kept_ports, kept_kinds = {}, {}
+    for mac, change in list(ports.items())[:CHANGE_LIMIT]:
+        if isinstance(mac, str) and _MAC.fullmatch(mac) and isinstance(change, dict):
+            kept_ports[mac] = {
+                "opened": _ports(change["opened"])
+                if isinstance(change.get("opened"), list)
+                else [],
+                "closed": _ports(change["closed"])
+                if isinstance(change.get("closed"), list)
+                else [],
+            }
+    for mac, change in list(kinds.items())[:CHANGE_LIMIT]:
+        if isinstance(mac, str) and _MAC.fullmatch(mac) and isinstance(change, dict):
+            if change.get("from") in KINDS and change.get("to") in KINDS:
+                kept_kinds[mac] = {"from": change["from"], "to": change["to"]}
+    return {
+        "at": text(value.get("at", ""), 30),
+        "since": text(value.get("since", ""), 30),
+        "new": _macs(value.get("new")),
+        "not_seen": _macs(value.get("not_seen")),
+        "ports": kept_ports,
+        "kinds": kept_kinds,
+    }
+
+
+def compare(known: dict, found: list[dict]) -> dict:
+    """What changed since the scan before, by hardware address. Pure: no clock is read.
+
+    `known` is what memory held for the range before this scan. A device that didn't answer this
+    time is "not seen this time", never gone: phones sleep and change their private addresses.
+    Ports and kinds are compared only for a device memory already had. A kind only counts as
+    changed when both the old and new guesses name a kind, so "unknown" is never a change.
+    """
+    now = {d["mac"]: d for d in found if d["mac"]}
+    ports, kinds = {}, {}
+    for mac, device in now.items():
+        old = known.get(mac)
+        if not isinstance(old, dict):
+            continue
+        if isinstance(old.get("ports"), list):
+            before, after = set(_ports(old["ports"])), set(device["ports"])
+            if before != after:
+                ports[mac] = {
+                    "opened": sorted(after - before)[:30],
+                    "closed": sorted(before - after)[:30],
+                }
+        was, is_now = old.get("kind"), device["kind"]
+        if was in KINDS and is_now in KINDS and "unknown" not in (was, is_now) and was != is_now:
+            kinds[mac] = {"from": was, "to": is_now}
+    return {
+        "new": [mac for mac in now if mac not in known][:CHANGE_LIMIT],
+        "not_seen": [mac for mac in known if mac not in now][:CHANGE_LIMIT],
+        "ports": dict(list(ports.items())[:CHANGE_LIMIT]),
+        "kinds": dict(list(kinds.items())[:CHANGE_LIMIT]),
+    }
 
 
 def _count(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
 
 
-def remember(memory: dict, network: str, found: list[dict], now: str) -> dict:
-    """Memory after one finished scan. Keeps only what the plan lists: no address, no SSID."""
+def remember(
+    memory: dict, network: str, found: list[dict], now: str, changes: dict | None = None
+) -> dict:
+    """Memory after one finished scan. Keeps only what the plan lists: no address, no SSID.
+
+    `changes` is `compare` against what was remembered before. It's kept with the scan it came
+    from, so `athena recon network changes` can read it later. A first scan has none.
+    """
     entry = memory["ranges"].setdefault(network, {"scans": 0, "last_scan": "", "devices": {}})
+    if changes is not None:
+        entry["changes"] = {**changes, "at": now, "since": entry["last_scan"]}
     entry["scans"] += 1
     entry["last_scan"] = now
     for device in found:
@@ -1129,6 +1437,7 @@ def remember(memory: dict, network: str, found: list[dict], now: str) -> dict:
             "first_seen": old.get("first_seen") or now,
             "last_seen": now,
             "scans": old.get("scans", 0) + 1,
+            "ports": _ports(device.get("ports", [])),
         }
     return memory
 
