@@ -1,0 +1,96 @@
+{
+ "schema": "athena.packages-snapshot/0",
+ "kind": "packages",
+ "collected_at": "2027-01-02T01:05:16+00:00",
+ "host": {
+  "os_id": "almalinux",
+  "os_version": "8.10",
+  "os_like": "rhel centos fedora",
+  "arch": "x86_64",
+  "init": "unknown",
+  "managers": [
+   "dnf"
+  ],
+  "container": true,
+  "wsl": false,
+  "image_based": false
+ },
+ "cache_updated": "2027-01-02T01:05:12+00:00",
+ "sources": {
+  "security": {
+   "argv": [
+    "dnf",
+    "-C",
+    "-q",
+    "--setopt=cachedir=/var/cache/dnf",
+    "--setopt=logdir=(temporary)",
+    "updateinfo",
+    "list",
+    "--security"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "ALSA-2026:102194 Moderate/Sec.  curl-7.61.1-34.el8_10.21.x86_64\nALSA-2026:113918 Important/Sec. dbus-1:1.12.8-29.el8_10.x86_64\nALSA-2026:113918 Important/Sec. dbus-common-1:1.12.8-29.el8_10.noarch\nALSA-2026:113918 Important/Sec. dbus-daemon-1:1.12.8-29.el8_10.x86_64\nALSA-2026:113918 Important/Sec. dbus-libs-1:1.12.8-29.el8_10.x86_64\nALSA-2026:113918 Important/Sec. dbus-tools-1:1.12.8-29.el8_10.x86_64\nALSA-2026:100671 Important/Sec. expat-2.5.0-10.el8_10.x86_64\nALSA-2026:114262 Important/Sec. expat-2.5.0-12.el8_10.x86_64\nALSA-2026:109206 Moderate/Sec.  glib2-2.56.4-179.el8_10.x86_64\nALSA-2026:116483 Important/Sec. glibc-2.28-251.el8_10.55.1.x86_64\nALSA-2026:110773 Important/Sec. glibc-2.28-251.el8_10.55.x86_64\nALSA-2026:116483 Important/Sec. glibc-common-2.28-251.el8_10.55.1.x86_64\nALSA-2026:110773 Important/Sec. glibc-common-2.28-251.el8_10.55.x86_64\nALSA-2026:116483 Important/Sec. glibc-minimal-langpack-2.28-251.el8_10.55.1.x86_64\nALSA-2026:110773 Important/Sec. glibc-minimal-langpack-2.28-251.el8_10.55.x86_64\nALSA-2026:104755 Important/Sec. krb5-libs-1.18.2-34.el8_10.1.x86_64\nALSA-2026:102194 Moderate/Sec.  libcurl-minimal-7.61.1-34.el8_10.21.x86_64\nALSA-2026:104763 Moderate/Sec.  libmodulemd-2.13.0-2.el8_10.x86_64\nALSA-2026:117437 Important/Sec. libxml2-2.9.7-21.el8_10.11.x86_64\nALSA-2026:103486 Moderate/Sec.  openssl-libs-1:1.1.1k-19.el8_10.x86_64\nALSA-2026:106698 Important/Sec. platform-python-3.6.8-82.el8_10.alma.1.x86_64\nALSA-2026:106698 Important/Sec. python3-libs-3.6.8-82.el8_10.alma.1.x86_64\nALSA-2026:100637 Moderate/Sec.  python3-rpm-4.14.3-34.el8_10.x86_64\nALSA-2026:113969 Moderate/Sec.  python3-rpm-4.14.3-36.el8_10.x86_64\nALSA-2026:100637 Moderate/Sec.  rpm-4.14.3-34.el8_10.x86_64\nALSA-2026:113969 Moderate/Sec.  rpm-4.14.3-36.el8_10.x86_64\nALSA-2026:100637 Moderate/Sec.  rpm-build-libs-4.14.3-34.el8_10.x86_64\nALSA-2026:113969 Moderate/Sec.  rpm-build-libs-4.14.3-36.el8_10.x86_64\nALSA-2026:100637 Moderate/Sec.  rpm-libs-4.14.3-34.el8_10.x86_64\nALSA-2026:113969 Moderate/Sec.  rpm-libs-4.14.3-36.el8_10.x86_64\nALSA-2026:121604 Important/Sec. shadow-utils-2:4.6-24.el8_10.x86_64\nALSA-2026:102648 Important/Sec. sqlite-libs-3.26.0-28.el8_10.x86_64\nALSA-2026:120404 Important/Sec. sqlite-libs-3.26.0-29.el8_10.x86_64\n",
+   "truncated": false
+  },
+  "upgrades": {
+   "argv": [
+    "dnf",
+    "-C",
+    "-q",
+    "--setopt=cachedir=/var/cache/dnf",
+    "--setopt=logdir=(temporary)",
+    "check-upgrade"
+   ],
+   "exit_code": 100,
+   "failure": "failed",
+   "stdout": "\ncurl.x86_64                             7.61.1-34.el8_10.21               baseos\ndbus.x86_64                             1:1.12.8-29.el8_10                baseos\ndbus-common.noarch                      1:1.12.8-29.el8_10                baseos\ndbus-daemon.x86_64                      1:1.12.8-29.el8_10                baseos\ndbus-libs.x86_64                        1:1.12.8-29.el8_10                baseos\ndbus-tools.x86_64                       1:1.12.8-29.el8_10                baseos\nexpat.x86_64                            2.5.0-12.el8_10                   baseos\nglib2.x86_64                            2.56.4-179.el8_10                 baseos\nglibc.x86_64                            2.28-251.el8_10.55.1              baseos\nglibc-common.x86_64                     2.28-251.el8_10.55.1              baseos\nglibc-minimal-langpack.x86_64           2.28-251.el8_10.55.1              baseos\nkrb5-libs.x86_64                        1.18.2-34.el8_10.1                baseos\nlibcurl-minimal.x86_64                  7.61.1-34.el8_10.21               baseos\nlibmodulemd.x86_64                      2.13.0-2.el8_10                   baseos\nlibxml2.x86_64                          2.9.7-21.el8_10.11                baseos\nopenssl-libs.x86_64                     1:1.1.1k-19.el8_10                baseos\nplatform-python.x86_64                  3.6.8-82.el8_10.alma.1            baseos\npython3-libs.x86_64                     3.6.8-82.el8_10.alma.1            baseos\npython3-rpm.x86_64                      4.14.3-36.el8_10                  baseos\nrpm.x86_64                              4.14.3-36.el8_10                  baseos\nrpm-build-libs.x86_64                   4.14.3-36.el8_10                  baseos\nrpm-libs.x86_64                         4.14.3-36.el8_10                  baseos\nshadow-utils.x86_64                     2:4.6-24.el8_10                   baseos\nsqlite-libs.x86_64                      3.26.0-29.el8_10                  baseos\nsystemd.x86_64                          239-82.el8_10.21                  baseos\nsystemd-libs.x86_64                     239-82.el8_10.21                  baseos\nsystemd-pam.x86_64                      239-82.el8_10.21                  baseos\n",
+   "truncated": false
+  },
+  "unneeded": {
+   "argv": [
+    "dnf",
+    "-C",
+    "-q",
+    "--setopt=cachedir=/var/cache/dnf",
+    "--setopt=logdir=(temporary)",
+    "repoquery",
+    "--unneeded"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "\n",
+   "truncated": false
+  },
+  "extras": {
+   "argv": [
+    "dnf",
+    "-C",
+    "-q",
+    "--setopt=cachedir=/var/cache/dnf",
+    "--setopt=logdir=(temporary)",
+    "repoquery",
+    "--extras"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "\n",
+   "truncated": false
+  },
+  "duplicates": {
+   "argv": [
+    "dnf",
+    "-C",
+    "-q",
+    "--setopt=cachedir=/var/cache/dnf",
+    "--setopt=logdir=(temporary)",
+    "repoquery",
+    "--duplicates"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "\n",
+   "truncated": false
+  }
+ }
+}
