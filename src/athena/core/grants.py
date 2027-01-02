@@ -21,9 +21,11 @@ from athena.core import settings
 
 KINDS = {
     "scan": "scan one network range that's in your scope",
+    "deep-scan": "scan one range and ask its smart devices what they are",
     "fix": "apply small fixes that can be undone and need no root",
     "outside": "contact the fixed internet hosts that `athena recon here --outside` names",
 }
+RANGED = ("scan", "deep-scan")
 MOST_USES, MOST_MINUTES, MOST_BYTES = 20, 24 * 60, 64 * 1024
 
 
@@ -63,7 +65,7 @@ def checked(kind: str, target: str = "") -> str:
     """The grant's name, like "scan 192.168.1.0/24", or why there's no such grant."""
     if kind not in KINDS:
         raise GrantError(f"An agent can be allowed: {', '.join(KINDS)}.")
-    if kind != "scan":
+    if kind not in RANGED:
         if target:
             raise GrantError(f"{kind} takes no range.")
         return kind
@@ -73,7 +75,7 @@ def checked(kind: str, target: str = "") -> str:
         raise GrantError("Name the range to scan, like 192.168.1.0/24.") from None
     if not (network.is_private or network.is_link_local):
         raise GrantError("Only a private range can be scanned.")
-    return f"scan {network}"
+    return f"{kind} {network}"
 
 
 def _left(row: object, now: float) -> tuple[int, int]:

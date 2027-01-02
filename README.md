@@ -23,7 +23,7 @@ Or pick the parts you want, like `'.[linux,recon]'`:
 | Part | What it does | Start with |
 |---|---|---|
 | `linux` | Health, security, packages, logs and boot time | `athena overview` |
-| `recon` | USB devices, connections, nearby radios and your own network. On a strange network, `athena recon here` checks for VPN leaks and other risks without sending anything, and `--outside` finds where a broken connection stops | `athena recon` |
+| `recon` | USB devices, connections, nearby radios and your own network. On a strange network, `athena recon here` checks for VPN leaks and other risks without sending anything, and `--outside` finds where a broken connection stops. `athena recon network scan --deep` asks smart devices what they are and points out the risky ones, and `listen` hears them without asking | `athena recon` |
 | `fleet` | Your own machines on Tailscale | `athena fleet status` |
 | `library` | Notes your AI agents keep, which you check | `athena lib status` |
 | `ctf` | Flags, hidden data, decoding, web challenges and wordlists | `athena ctf analyze PATH` |

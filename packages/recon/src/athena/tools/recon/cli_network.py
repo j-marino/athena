@@ -95,6 +95,7 @@ def main(ctx: typer.Context, as_json: JsonOption = False) -> None:
     output.console.print(
         Text(
             "athena recon network scan     find the devices in your scope, after you agree\n"
+            "athena recon network listen   hear what devices announce, contacting none of them\n"
             "athena recon network devices  what Athena remembers from earlier scans",
             style="dim",
         )
@@ -244,12 +245,19 @@ def scan(
             help="Stop after this many seconds. Default 120.",
         ),
     ] = network.LIMIT,
+    deep: Annotated[
+        bool,
+        typer.Option(
+            "--deep",
+            help="Also ask smart devices their model and firmware, and try riskier ports.",
+        ),
+    ] = False,
     graph: Annotated[
         bool, typer.Option("--graph", help="Print the devices as nodes and edges, as JSON.")
     ] = False,
 ) -> None:
     """Find the devices in your scope and what they are. Asks for your sudo password."""
-    data, findings, checks = run_scan(value, rate, limit, options.as_json or graph)
+    data, findings, checks = run_scan(value, rate, limit, options.as_json or graph, deep)
     if graph:
         typer.echo(json.dumps(network.graph(data), indent=1, sort_keys=True))
         return
@@ -259,7 +267,7 @@ def scan(
     options.show(_report(data, findings, checks), shown, output.console)
 
 
-def run_scan(value: str, rate: int, limit: int, as_json: bool):
+def run_scan(value: str, rate: int, limit: int, as_json: bool, deep: bool = False):
     """Check the range, ask, scan, and remember a finished scan. Returns data, findings, checks.
 
     `athena recon map --scan` uses this too, so both ask the same question the same way.
@@ -270,11 +278,11 @@ def run_scan(value: str, rate: int, limit: int, as_json: bool):
         network.check_range(item["range"], local["interfaces"], item["interface"])
     except network.ScopeRefused as exc:
         output.fail(f"Not scanned. {exc}", as_json, contract.EXIT_USAGE)
-    sent = network.what_is_sent(item["range"], rate, limit)
+    sent = network.what_is_sent(item["range"], rate, limit, deep)
     question = f"sudo password to scan {item['range']} now: "
     if board.known_agent() or not terminal():
         try:
-            left = grants.spend("scan", item["range"])
+            left = grants.spend("deep-scan" if deep else "scan", item["range"])
         except grants.GrantError as exc:
             if not terminal():
                 output.fail(f"{NO_TERMINAL} {exc}", as_json, contract.EXIT_USAGE)
@@ -290,7 +298,7 @@ def run_scan(value: str, rate: int, limit: int, as_json: bool):
         output.err_console.print(Text(message, style="dim"))
 
     try:
-        data = lan_scan.scan(item, local, rate, limit, progress=progress)
+        data = lan_scan.scan(item, local, rate, limit, progress=progress, deep=deep)
     except lan_scan.Refused as exc:
         output.fail(str(exc), as_json, contract.EXIT_USAGE)
     findings, checks = lan_store.judge_and_remember(data, item["range"])
@@ -299,6 +307,47 @@ def run_scan(value: str, rate: int, limit: int, as_json: bool):
             Text("Stopped early. Here's what was found; none of it was remembered.", style="yellow")
         )
     return data, findings, checks
+
+
+@app.command()
+@shared_options("stable", "details", "brief")
+def listen(
+    options: Options,
+    value: Annotated[
+        str, typer.Argument(metavar="[RANGE]", help="Which range in your scope.")
+    ] = "",
+    seconds: Annotated[
+        int, typer.Option("--seconds", min=10, max=600, help="How long to listen. Default 60.")
+    ] = 60,
+) -> None:
+    """Hear what devices announce by themselves. Contacts none of them, and remembers nothing."""
+    from athena.tools.recon import lan_hear
+
+    item = _chosen(value, options.as_json)
+    local = _local()
+    try:
+        network.check_range(item["range"], local["interfaces"], item["interface"])
+        data = lan_hear.listen(
+            item,
+            local,
+            seconds,
+            progress=lambda message: output.err_console.print(Text(message, style="dim")),
+        )
+    except (network.ScopeRefused, lan_scan_refused()) as exc:
+        output.fail(str(exc), options.as_json, contract.EXIT_USAGE)
+    memory = lan_store.load_memory()["ranges"].get(item["range"], {})
+    data["known"] = memory.get("devices", {})
+    findings, checks = network.judge_heard(data)
+    shown = partial(
+        rv.renderables, view(data, findings, checks), options.details, options.brief, tip=TIP
+    )
+    options.show(_report(data, findings, checks, "network listen"), shown, output.console)
+
+
+def lan_scan_refused() -> type[Exception]:
+    from athena.tools.recon import lan_scan
+
+    return lan_scan.Refused
 
 
 def view(data: dict, findings, checks) -> rv.View:
@@ -317,11 +366,18 @@ def _upper(words: str) -> str:
     return words[:1].upper() + words[1:]
 
 
-def _report(data: dict, findings, checks) -> Report:
-    bad = any(check.status in ("failed", "skipped") for check in checks)
+# Left out on purpose, and said so, which doesn't make the rest of a report partial.
+_OPTIONAL = frozenset({"recon.network.identify", "recon.network.silent"})
+
+
+def _report(data: dict, findings, checks, command: str = "network scan") -> Report:
+    bad = any(
+        check.status == "failed" or (check.status == "skipped" and check.id not in _OPTIONAL)
+        for check in checks
+    )
     return Report(
         "recon",
-        "network scan",
+        command,
         "partial" if bad else "ok",
         {"range": data["range"]},
         (),

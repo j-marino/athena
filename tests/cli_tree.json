@@ -705,12 +705,25 @@
   "--all",
   "target"
  ],
+ "recon network listen": [
+  "--brief",
+  "--detail",
+  "--details",
+  "--finding",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--seconds",
+  "--stable",
+  "value"
+ ],
  "recon network name": [
   "label",
   "mac"
  ],
  "recon network scan": [
   "--brief",
+  "--deep",
   "--detail",
   "--details",
   "--finding",

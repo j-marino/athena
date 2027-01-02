@@ -170,6 +170,29 @@
     "what is open from outside"
    ],
    "says": "athena recon network scan reads your router's UPnP port list without changing it, and says which device each open port leads to. Ports added by hand may not be in that list."
+  },
+  {
+   "id": "recon.network.listen",
+   "question": "What devices can I hear without scanning?",
+   "ask": [
+    "listen for devices on my network",
+    "find devices without scanning",
+    "what is announcing itself on my network",
+    "passive network discovery"
+   ],
+   "says": "athena recon network listen waits and reads what devices announce to everyone, and contacts none of them. Quiet devices stay unseen, so it's not the whole list. It needs a range you added with athena recon network scope add."
+  },
+  {
+   "id": "recon.network.smart",
+   "question": "Are my smart devices safe?",
+   "ask": [
+    "are my smart home devices secure",
+    "can someone control my smart plug",
+    "iot security check",
+    "does my smart device have a password",
+    "which smart devices need updating"
+   ],
+   "says": "athena recon network scan --deep asks smart devices their model and firmware, and says which can be controlled without a password, which are waiting to be set up, and which product lines attackers are known to use. It never tries a password or switches anything."
   }
  ]
 }

@@ -421,8 +421,8 @@ def person(monkeypatch):
 def scans(monkeypatch):
     calls = []
 
-    def fake(item, local, rate, limit, progress=None):
-        calls.append(item)
+    def fake(item, local, rate, limit, progress=None, deep=False):
+        calls.append({**item, "deep": True} if deep else item)
         data, _lan = run_scan()
         return data
 
@@ -832,7 +832,7 @@ def test_removing_a_range_forgets_its_devices(scans, person):
 def test_a_stopped_scan_is_not_remembered(monkeypatch, person):
     lan_store.add(RANGE, local=LOCAL)
 
-    def stopped(item, local, rate, limit, progress=None):
+    def stopped(item, local, rate, limit, progress=None, deep=False):
         return run_scan(rate=1, limit=10)[0]
 
     monkeypatch.setattr(lan_scan, "scan", stopped)

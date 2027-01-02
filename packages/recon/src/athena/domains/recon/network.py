@@ -24,7 +24,7 @@ from collections import Counter
 from athena.contract import Action, Check, Finding
 from athena.core import distro
 from athena.core.sanitize import sanitize, strip_ansi
-from athena.domains.recon import radio, section
+from athena.domains.recon import iot, known_exploited, radio, section
 from athena.safety import probe
 
 NAME = "network"
@@ -290,7 +290,15 @@ YOURS = (
 )
 
 
-def what_is_sent(network: str, rate: int = RATE, limit: int = LIMIT) -> str:
+DEEP_SENT = (
+    "Deep: it also tries {ports} more ports on each device, reads what SSH, telnet and FTP servers "
+    "say first, and asks devices that look like a smart plug, light, TV, speaker or hub for their "
+    "model and firmware (one web request, or one packet to UDP 9999 or 38899). Those questions "
+    "only read: nothing is switched, and no password is tried."
+)
+
+
+def what_is_sent(network: str, rate: int = RATE, limit: int = LIMIT, deep: bool = False) -> str:
     """What the question before a scan says, so a person knows what they're agreeing to."""
     guess = estimate(network, rate, limit)
     sweep = (
@@ -305,7 +313,9 @@ def what_is_sent(network: str, rate: int = RATE, limit: int = LIMIT) -> str:
         f"{len(PORTS)} common ports on each device found, and reads web pages' titles and UPnP "
         "descriptions from devices in the range. If a UPnP internet gateway answers, it also reads "
         "that router's port-forwarding list and outside address. Those are read-only: nothing is "
-        f"added or removed. At most {rate} probes a second, and it stops after {limit} seconds. "
+        "added or removed. "
+        + (DEEP_SENT.format(ports=len(iot.DEEP_PORTS)) + " " if deep else "")
+        + f"At most {rate} probes a second, and it stops after {limit} seconds. "
         f"It usually takes about {guess['seconds']} seconds. Ctrl+C stops it. It needs no root, "
         "and changes nothing on any device."
     )
@@ -336,6 +346,12 @@ _SERVICES = (
     (r"_nearbypresence\._tcp|_nearby\._tcp", "phone", 2),
     (r"_rtsp\._tcp", "camera", 2),
     (r"_mqtt\._tcp", "smart_home", 1),
+    (r"_shelly\._tcp|_wled\._tcp|_ewelink\._tcp|_miio\._udp", "smart_home", 3),
+    (r"_matterc\._udp", "smart_home", 2),
+    (r"_home-assistant\._tcp", "smart_home", 3),
+    (r"_meshcop\._udp", "smart_home", 1),
+    (r"_androidtvremote2\._tcp", "tv", 3),
+    (r"_axis-video\._tcp", "camera", 3),
 )
 _MODELS = (
     (r"iphone|ipad|ipod|pixel|galaxy|sm-[a-z]\d", "phone", 3),
@@ -403,10 +419,12 @@ _PORT_KINDS = (
     ((445, 5000), "nas", 2),
     ((22,), "computer", 1),
     ((445,), "computer", 1),
+    *iot.DEEP_PORT_KINDS,
 )
 _SSDP_TYPES = (
     (r"InternetGatewayDevice|WANDevice|WFADevice", "router", 3),
     (r"MediaRenderer|dial-multiscreen", "tv", 2),
+    (r"roku:ecp", "tv", 3),
     (r"ZonePlayer", "speaker", 3),
     (r"MediaServer", "nas", 1),
     (r"device:Printer", "printer", 3),
@@ -447,6 +465,9 @@ def classify(device: dict) -> dict:
         if reason not in why.setdefault(kind, []):
             why[kind].append(reason)
 
+    if device.get("said_kind") in KINDS:
+        what = device.get("what") or KINDS[device["said_kind"]][0]
+        add(device["said_kind"], 5, f"it announces itself as a {what}", "announced")
     for service in device.get("services", []):
         for pattern, kind, weight in _SERVICES:
             if re.fullmatch(pattern, service):
@@ -476,6 +497,8 @@ def classify(device: dict) -> dict:
             add(kind, weight, "WS-Discovery says it is one", LONE_SOURCE)
     if device.get("random_mac"):
         add("phone", 1, "it uses a private (random) hardware address, as phones do", "address")
+    if {"Dropbox", "Steam"} & set(device.get("programs", [])):
+        add("computer", 3, "it runs a desktop program", "programs")
     if device.get("netbios"):
         add("computer", 1, "it has a Windows network name", "netbios")
     if not score:
@@ -515,6 +538,8 @@ def devices(data: dict) -> list[dict]:
         device["label"] = text(remembered.get("label", ""), 60) if remembered else ""
         device["new"] = bool(previous and device["mac"] and not remembered)
         device.update(classify(device))
+        if device["what"] and device["kind"] != device["said_kind"]:
+            device["what"] = ""  # Something stronger says it's another kind, so don't mix them.
         found.append(device)
     return sorted(found, key=lambda d: ipaddress.ip_address(d["address"]))
 
@@ -553,6 +578,10 @@ def _device(address: str, raw: dict, gateway: bool) -> dict:
                 "server": text(page.get("server", ""), 60),
                 "title": text(page.get("title", ""), 80),
             }
+    said = iot.facts(raw, text)
+    models += said["models"]
+    if said["name"]:
+        names.insert(0, said["name"])
     maker = text(raw.get("maker", ""), 60) or text(upnp.get("manufacturer", ""), 60)
     return {
         "address": address,
@@ -564,7 +593,16 @@ def _device(address: str, raw: dict, gateway: bool) -> dict:
         "names": _readable_first(
             [re.sub(rf"\s*[-:]?\s*{re.escape(address)}\s*", "", n).strip() for n in names]
         )[:6],
-        "models": [m for m in models if m][:4],
+        "models": [m for m in dict.fromkeys(models) if m][:4],
+        "what": said["what"],
+        "said_kind": said["kind"],
+        "waiting": said["waiting"],
+        "locked": said["locked"],
+        "why_open": said["why_open"],
+        "firmware": said["firmware"],
+        "banners": said["banners"],
+        "programs": [text(p, 20) for p in _strings(raw.get("programs"))][:5],
+        "asks_for": [text(a, 40) for a in _strings(raw.get("asks_for"))][:8],
         "services": sorted(set(services)),
         "ports": ports,
         "web": pages,
@@ -673,6 +711,8 @@ def judge(data: dict) -> tuple[list[Finding], list[Check]]:
     findings += _camera(found) + _telnet(found) + _plain_web(found) + _upnp(found)
     findings += _doors(data, found) + _changed(data, found)
     findings += _mqtt(found) + _unknown(found) + _new(found)
+    findings += iot.findings(found, called) + iot.shared_network(found, called)
+    findings += known_exploited.findings(found, text(data.get("today", ""), 10))
     findings.append(_sent(data))
     return findings, checks
 
@@ -690,6 +730,7 @@ _STEP_NAMES = {
     "ports": "open ports",
     "web": "web page titles",
     "makers": "the makers' names",
+    "identify": "smart devices' models, firmware and riskier ports",
 }
 CHECK_NAMES = {f"recon.network.{step}": words for step, words in _STEP_NAMES.items()} | {
     "recon.network.time": "the whole range, before the scan stopped"
@@ -701,6 +742,10 @@ def _checks(data: dict) -> list[Check]:
     checks = []
     for step in _STEP_NAMES:
         entry = steps.get(step)
+        if step == "identify" and not data.get("deep"):
+            reason = "Only a deep scan asks. Add --deep to include it."
+            checks.append(Check("recon.network.identify", "skipped", reason))
+            continue
         if not isinstance(entry, dict):
             checks.append(Check(f"recon.network.{step}", "skipped", "It didn't run."))
             continue
@@ -723,7 +768,7 @@ def _checks(data: dict) -> list[Check]:
 
 
 def _kind_word(device: dict) -> str:
-    return KINDS[device["kind"]][0]
+    return device["what"] or KINDS[device["kind"]][0]
 
 
 def _device_finding(device: dict) -> Finding:
@@ -744,6 +789,8 @@ def _device_finding(device: dict) -> Finding:
         saw.append(f"  Names it gave: {'; '.join(device['names'])}")
     if device["models"]:
         saw.append(f"  Model: {'; '.join(device['models'])}")
+    if device["firmware"]:
+        saw.append(f"  Firmware: {device['firmware']}")
     if device["services"]:
         saw.append(f"  Services (mDNS): {', '.join(device['services'])}")
     if device["ports"]:
@@ -752,6 +799,12 @@ def _device_finding(device: dict) -> Finding:
         bits = [b for b in (page["title"] and f"title {page['title']!r}", page["server"]) if b]
         if bits:
             saw.append(f"  Web page on {port}: {', '.join(bits)}")
+    for port, words in sorted(device["banners"].items()):
+        saw.append(f"  Says on {port}: {words}")
+    if device["programs"]:
+        saw.append(f"  Runs: {', '.join(device['programs'])}")
+    if device["asks_for"]:
+        saw.append(f"  Looks for: {', '.join(device['asks_for'])}")
     if device["kind"] == "unknown":
         means = "Means: Athena couldn't tell what this is. It said nothing that names a kind."
     else:
@@ -821,8 +874,10 @@ def _summary(data: dict, found: list[dict]) -> list[Finding]:
 
 
 def called(device: dict) -> str:
-    """A device's name and address, or just its address when it gave no name."""
+    """A device's name and address, or its model if it gave no name, or just its address."""
     name = shown_name(device)
+    if name == device["address"] and device["models"]:
+        name = device["models"][0]
     return name if name == device["address"] else f"{name} ({device['address']})"
 
 
@@ -927,7 +982,7 @@ def _plain_web(found: list[dict]) -> list[Finding]:
             page["scheme"] == "https" and page["status"] for page in device["web"].values()
         )
         lines.append(
-            f"  {shown_name(device)} ({device['address']}): HTTP on {', '.join(map(str, ports))}"
+            f"  {called(device)}: HTTP on {', '.join(map(str, ports))}"
             + ("; it has HTTPS too" if secure else "; no HTTPS")
         )
     first = plain[0]
@@ -1259,6 +1314,75 @@ def _new(found: list[dict]) -> list[Finding]:
     ]
 
 
+HEAR_NAMES = {
+    "hear_mdns": "announcements over mDNS",
+    "hear_ssdp": "announcements from UPnP devices",
+    "hear_wsd": "announcements from Windows PCs, printers and cameras",
+    "hear_shelly": "announcements from older Shelly devices",
+    "hear_tuya": "announcements from Tuya smart devices",
+    "hear_programs": "announcements from Dropbox, Spotify and Steam",
+}
+CHECK_NAMES |= {f"recon.network.{step}": words for step, words in HEAR_NAMES.items()} | {
+    "recon.network.silent": "devices that announce nothing"
+}
+
+
+def judge_heard(data: dict) -> tuple[list[Finding], list[Check]]:
+    """What `athena recon network listen` heard. A device that's quiet isn't shown to be absent."""
+    found = devices(data)
+    steps = data.get("steps") if isinstance(data.get("steps"), dict) else {}
+    checks = []
+    for step in HEAR_NAMES:
+        entry = steps.get(step) if isinstance(steps.get(step), dict) else {}
+        ran = entry.get("status") == "ran"
+        why = "" if ran else text(entry.get("reason", ""), 300) or "It didn't run."
+        checks.append(Check(f"recon.network.{step}", "ran" if ran else "failed", why))
+    checks.append(
+        Check(
+            "recon.network.silent",
+            "skipped",
+            "Listening can't find them. Only a scan can: athena recon network scan.",
+        )
+    )
+    findings = [_device_finding(d) for d in found]
+    findings += iot.findings(found, called) + iot.shared_network(found, called)
+    findings += known_exploited.findings(found, text(data.get("today", ""), 10))
+    findings.append(_heard(data, found))
+    return findings, checks
+
+
+def _heard(data: dict, found: list[dict]) -> Finding:
+    seconds, packets = _count(data.get("seconds")), _count(data.get("packets"))
+    lines = [f"Saw: {len(found)} devices in {packets} announcements, over {seconds} seconds."]
+    if outside := _count(data.get("outside")):
+        lines.append(f"  {outside} more came from outside your range, and were dropped.")
+    if data.get("stopped") == "flood":
+        lines.append("  It stopped early, because far too many arrived.")
+    if not packets:
+        lines.append(
+            "Means: nothing was heard at all. This machine's firewall or the Wi-Fi may hold "
+            "announcements back, so this says nothing about what's there."
+        )
+    else:
+        lines.append(
+            "Means: these devices are on and talking. Others may be there and quiet, and many "
+            "only announce themselves every few minutes."
+        )
+    lines.append(
+        "Do: listen for longer with --seconds 600 to hear more. No device was contacted. This "
+        "machine only told the router it wants these announcements (IGMP). Nothing was remembered."
+    )
+    return section.finding(
+        "recon.network.heard",
+        data.get("range", "network") or "network",
+        "info",
+        "certain",
+        "Counted from the announcements that arrived.",
+        f"{len(found)} {'device' if len(found) == 1 else 'devices'} heard without asking",
+        "\n".join(lines),
+    )
+
+
 def _sent(data: dict) -> Finding:
     sent = data.get("sent") if isinstance(data.get("sent"), dict) else {}
     words = {
@@ -1270,6 +1394,7 @@ def _sent(data: dict) -> Finding:
         "netbios": "NetBIOS name queries",
         "http": "web requests",
         "soap": "read-only UPnP port-map questions",
+        "ask": "questions to smart devices about what they are",
     }
     parts = [
         f"{int(n)} {words[k]}" for k, n in sent.items() if k in words and isinstance(n, int) and n

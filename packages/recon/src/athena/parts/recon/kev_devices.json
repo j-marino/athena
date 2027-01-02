@@ -1,0 +1,805 @@
+{
+  "catalogue_version": "2026.12.31",
+  "entries": [
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2020-5735",
+      "eol": false,
+      "product": "Cameras and Network Video Recorder (NVR)",
+      "vendor": "Amcrest"
+    },
+    {
+      "added": "2025-06-02",
+      "cve": "CVE-2021-32030",
+      "eol": false,
+      "product": "Routers",
+      "vendor": "ASUS"
+    },
+    {
+      "added": "2025-06-02",
+      "cve": "CVE-2023-39780",
+      "eol": false,
+      "product": "RT-AX55 Routers",
+      "vendor": "ASUS"
+    },
+    {
+      "added": "2022-06-08",
+      "cve": "CVE-2019-15271",
+      "eol": false,
+      "product": "RV Series Routers",
+      "vendor": "Cisco"
+    },
+    {
+      "added": "2025-03-03",
+      "cve": "CVE-2023-20118",
+      "eol": false,
+      "product": "Small Business RV Series Routers",
+      "vendor": "Cisco"
+    },
+    {
+      "added": "2022-03-03",
+      "cve": "CVE-2022-20699",
+      "eol": false,
+      "product": "Small Business RV160, RV260, RV340, and RV345 Series Routers",
+      "vendor": "Cisco"
+    },
+    {
+      "added": "2022-03-03",
+      "cve": "CVE-2022-20700",
+      "eol": false,
+      "product": "Small Business RV160, RV260, RV340, and RV345 Series Routers",
+      "vendor": "Cisco"
+    },
+    {
+      "added": "2022-03-03",
+      "cve": "CVE-2022-20701",
+      "eol": false,
+      "product": "Small Business RV160, RV260, RV340, and RV345 Series Routers",
+      "vendor": "Cisco"
+    },
+    {
+      "added": "2022-03-03",
+      "cve": "CVE-2022-20703",
+      "eol": false,
+      "product": "Small Business RV160, RV260, RV340, and RV345 Series Routers",
+      "vendor": "Cisco"
+    },
+    {
+      "added": "2022-03-03",
+      "cve": "CVE-2022-20708",
+      "eol": false,
+      "product": "Small Business RV160, RV260, RV340, and RV345 Series Routers",
+      "vendor": "Cisco"
+    },
+    {
+      "added": "2022-03-03",
+      "cve": "CVE-2019-1652",
+      "eol": false,
+      "product": "Small Business RV320 and RV325 Dual Gigabit WAN VPN Routers",
+      "vendor": "Cisco"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2019-1653",
+      "eol": false,
+      "product": "Small Business RV320 and RV325 Routers",
+      "vendor": "Cisco"
+    },
+    {
+      "added": "2025-08-05",
+      "cve": "CVE-2020-25078",
+      "eol": false,
+      "product": "DCS-2530L and DCS-2670L Devices",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2025-08-05",
+      "cve": "CVE-2020-25079",
+      "eol": false,
+      "product": "DCS-2530L and DCS-2670L Devices",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2022-03-25",
+      "cve": "CVE-2016-11021",
+      "eol": true,
+      "product": "DCS-930L Devices",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2022-09-08",
+      "cve": "CVE-2011-4723",
+      "eol": true,
+      "product": "DIR-300 Router",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2024-05-16",
+      "cve": "CVE-2014-100005",
+      "eol": true,
+      "product": "DIR-600 Router",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2024-05-16",
+      "cve": "CVE-2021-40655",
+      "eol": true,
+      "product": "DIR-605 Router",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2022-03-25",
+      "cve": "CVE-2020-9377",
+      "eol": true,
+      "product": "DIR-610 Devices",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2022-02-10",
+      "cve": "CVE-2015-2051",
+      "eol": true,
+      "product": "DIR-645 Router",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2024-09-30",
+      "cve": "CVE-2023-25280",
+      "eol": true,
+      "product": "DIR-820 Router",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2022-09-08",
+      "cve": "CVE-2022-26258",
+      "eol": true,
+      "product": "DIR-820L",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2026-04-24",
+      "cve": "CVE-2025-29635",
+      "eol": false,
+      "product": "DIR-823X",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2020-29557",
+      "eol": false,
+      "product": "DIR-825 R1 Devices",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2023-06-29",
+      "cve": "CVE-2019-17621",
+      "eol": false,
+      "product": "DIR-859 Router",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2025-06-25",
+      "cve": "CVE-2024-0769",
+      "eol": true,
+      "product": "DIR-859 Router",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2025-08-05",
+      "cve": "CVE-2022-40799",
+      "eol": false,
+      "product": "DNR-322L",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2020-25506",
+      "eol": false,
+      "product": "DNS-320 Device",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2022-04-15",
+      "cve": "CVE-2019-16057",
+      "eol": true,
+      "product": "DNS-320 Storage Device",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2024-01-08",
+      "cve": "CVE-2016-20017",
+      "eol": false,
+      "product": "DSL-2750B Devices",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2022-03-25",
+      "cve": "CVE-2013-5223",
+      "eol": false,
+      "product": "DSL-2760U",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2023-06-29",
+      "cve": "CVE-2019-20500",
+      "eol": false,
+      "product": "DWL-2600AP Access Point",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2024-04-11",
+      "cve": "CVE-2024-3272",
+      "eol": true,
+      "product": "Multiple NAS Devices",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2024-04-11",
+      "cve": "CVE-2024-3273",
+      "eol": true,
+      "product": "Multiple NAS Devices",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2022-09-08",
+      "cve": "CVE-2018-6530",
+      "eol": false,
+      "product": "Multiple Routers",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2022-03-25",
+      "cve": "CVE-2019-16920",
+      "eol": true,
+      "product": "Multiple Routers",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2022-04-04",
+      "cve": "CVE-2021-45382",
+      "eol": true,
+      "product": "Multiple Routers",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2025-12-08",
+      "cve": "CVE-2022-37055",
+      "eol": false,
+      "product": "Routers",
+      "vendor": "D-Link"
+    },
+    {
+      "added": "2022-03-25",
+      "cve": "CVE-2015-1187",
+      "eol": true,
+      "product": "Multiple Devices",
+      "vendor": "D-Link and TRENDnet"
+    },
+    {
+      "added": "2024-08-21",
+      "cve": "CVE-2021-33044",
+      "eol": false,
+      "product": "IP Camera Firmware",
+      "vendor": "Dahua"
+    },
+    {
+      "added": "2024-08-21",
+      "cve": "CVE-2021-33045",
+      "eol": false,
+      "product": "IP Camera Firmware",
+      "vendor": "Dahua"
+    },
+    {
+      "added": "2022-03-31",
+      "cve": "CVE-2018-10561",
+      "eol": true,
+      "product": "Gigabit Passive Optical Network (GPON) Routers",
+      "vendor": "Dasan"
+    },
+    {
+      "added": "2022-03-31",
+      "cve": "CVE-2018-10562",
+      "eol": true,
+      "product": "Gigabit Passive Optical Network (GPON) Routers",
+      "vendor": "Dasan"
+    },
+    {
+      "added": "2025-12-22",
+      "cve": "CVE-2023-52163",
+      "eol": false,
+      "product": "DS-2105 Pro",
+      "vendor": "Digiever"
+    },
+    {
+      "added": "2024-09-30",
+      "cve": "CVE-2020-15415",
+      "eol": false,
+      "product": "Multiple Vigor Routers",
+      "vendor": "DrayTek"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2020-8515",
+      "eol": false,
+      "product": "Multiple Vigor Routers",
+      "vendor": "DrayTek"
+    },
+    {
+      "added": "2025-05-15",
+      "cve": "CVE-2024-12987",
+      "eol": false,
+      "product": "Vigor Routers",
+      "vendor": "DrayTek"
+    },
+    {
+      "added": "2025-03-19",
+      "cve": "CVE-2025-1316",
+      "eol": false,
+      "product": "IC-7100 IP Camera",
+      "vendor": "Edimax"
+    },
+    {
+      "added": "2025-05-07",
+      "cve": "CVE-2024-11120",
+      "eol": false,
+      "product": "Multiple Devices",
+      "vendor": "GeoVision"
+    },
+    {
+      "added": "2025-05-07",
+      "cve": "CVE-2024-6047",
+      "eol": false,
+      "product": "Multiple Devices",
+      "vendor": "GeoVision"
+    },
+    {
+      "added": "2026-03-05",
+      "cve": "CVE-2017-7921",
+      "eol": false,
+      "product": "Multiple Products",
+      "vendor": "Hikvision"
+    },
+    {
+      "added": "2022-01-10",
+      "cve": "CVE-2021-36260",
+      "eol": false,
+      "product": "Security cameras web server",
+      "vendor": "Hikvision"
+    },
+    {
+      "added": "2021-12-01",
+      "cve": "CVE-2018-14847",
+      "eol": false,
+      "product": "RouterOS",
+      "vendor": "MikroTik"
+    },
+    {
+      "added": "2022-09-08",
+      "cve": "CVE-2018-7445",
+      "eol": false,
+      "product": "RouterOS",
+      "vendor": "MikroTik"
+    },
+    {
+      "added": "2026-09-10",
+      "cve": "CVE-2026-67277",
+      "eol": false,
+      "product": "RouterOS",
+      "vendor": "MikroTik"
+    },
+    {
+      "added": "2026-09-25",
+      "cve": "CVE-2026-67279",
+      "eol": false,
+      "product": "RouterOS",
+      "vendor": "MikroTik"
+    },
+    {
+      "added": "2026-09-10",
+      "cve": "CVE-2026-86060",
+      "eol": false,
+      "product": "RouterOS",
+      "vendor": "MikroTik"
+    },
+    {
+      "added": "2022-03-25",
+      "cve": "CVE-2017-6334",
+      "eol": true,
+      "product": "DGN2200 Devices",
+      "vendor": "NETGEAR"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2020-26919",
+      "eol": false,
+      "product": "JGS516PE Devices",
+      "vendor": "NETGEAR"
+    },
+    {
+      "added": "2022-09-08",
+      "cve": "CVE-2017-5521",
+      "eol": false,
+      "product": "Multiple Devices",
+      "vendor": "NETGEAR"
+    },
+    {
+      "added": "2022-06-08",
+      "cve": "CVE-2017-6862",
+      "eol": false,
+      "product": "Multiple Devices",
+      "vendor": "NETGEAR"
+    },
+    {
+      "added": "2022-03-07",
+      "cve": "CVE-2016-6277",
+      "eol": false,
+      "product": "Multiple Routers",
+      "vendor": "NETGEAR"
+    },
+    {
+      "added": "2022-03-25",
+      "cve": "CVE-2016-1555",
+      "eol": false,
+      "product": "Wireless Access Point (WAP) Devices",
+      "vendor": "NETGEAR"
+    },
+    {
+      "added": "2022-03-07",
+      "cve": "CVE-2017-6077",
+      "eol": false,
+      "product": "Wireless Router DGN2200",
+      "vendor": "NETGEAR"
+    },
+    {
+      "added": "2022-03-25",
+      "cve": "CVE-2016-10174",
+      "eol": false,
+      "product": "WNR2000v5 Router",
+      "vendor": "NETGEAR"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2019-19356",
+      "eol": false,
+      "product": "WF2419 Devices",
+      "vendor": "Netis"
+    },
+    {
+      "added": "2024-12-18",
+      "cve": "CVE-2018-14933",
+      "eol": true,
+      "product": "NVRmini Devices",
+      "vendor": "NUUO"
+    },
+    {
+      "added": "2024-12-18",
+      "cve": "CVE-2022-23227",
+      "eol": true,
+      "product": "NVRmini2 Devices",
+      "vendor": "NUUO"
+    },
+    {
+      "added": "2024-11-04",
+      "cve": "CVE-2024-8956",
+      "eol": false,
+      "product": "PT30X-SDI/NDI Cameras",
+      "vendor": "PTZOptics"
+    },
+    {
+      "added": "2024-11-04",
+      "cve": "CVE-2024-8957",
+      "eol": false,
+      "product": "PT30X-SDI/NDI Cameras",
+      "vendor": "PTZOptics"
+    },
+    {
+      "added": "2022-05-24",
+      "cve": "CVE-2018-19943",
+      "eol": false,
+      "product": "Network Attached Storage (NAS)",
+      "vendor": "QNAP"
+    },
+    {
+      "added": "2022-05-24",
+      "cve": "CVE-2018-19949",
+      "eol": false,
+      "product": "Network Attached Storage (NAS)",
+      "vendor": "QNAP"
+    },
+    {
+      "added": "2022-05-24",
+      "cve": "CVE-2018-19953",
+      "eol": false,
+      "product": "Network Attached Storage (NAS)",
+      "vendor": "QNAP"
+    },
+    {
+      "added": "2022-03-31",
+      "cve": "CVE-2021-28799",
+      "eol": false,
+      "product": "Network Attached Storage (NAS)",
+      "vendor": "QNAP"
+    },
+    {
+      "added": "2022-06-08",
+      "cve": "CVE-2019-7192",
+      "eol": false,
+      "product": "Photo Station",
+      "vendor": "QNAP"
+    },
+    {
+      "added": "2022-06-08",
+      "cve": "CVE-2019-7194",
+      "eol": false,
+      "product": "Photo Station",
+      "vendor": "QNAP"
+    },
+    {
+      "added": "2022-06-08",
+      "cve": "CVE-2019-7195",
+      "eol": false,
+      "product": "Photo Station",
+      "vendor": "QNAP"
+    },
+    {
+      "added": "2022-09-08",
+      "cve": "CVE-2022-27593",
+      "eol": false,
+      "product": "Photo Station",
+      "vendor": "QNAP"
+    },
+    {
+      "added": "2022-04-11",
+      "cve": "CVE-2020-2509",
+      "eol": false,
+      "product": "QNAP Network-Attached Storage (NAS)",
+      "vendor": "QNAP"
+    },
+    {
+      "added": "2022-06-08",
+      "cve": "CVE-2019-7193",
+      "eol": false,
+      "product": "QTS",
+      "vendor": "QNAP"
+    },
+    {
+      "added": "2023-12-21",
+      "cve": "CVE-2023-47565",
+      "eol": false,
+      "product": "VioStor NVR",
+      "vendor": "QNAP"
+    },
+    {
+      "added": "2024-12-18",
+      "cve": "CVE-2019-11001",
+      "eol": false,
+      "product": "Multiple IP Cameras",
+      "vendor": "Reolink"
+    },
+    {
+      "added": "2024-12-18",
+      "cve": "CVE-2021-40407",
+      "eol": false,
+      "product": "RLC-410W IP Camera",
+      "vendor": "Reolink"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2020-10181",
+      "eol": false,
+      "product": "Enhanced Multimedia Router (EMR)",
+      "vendor": "Sumavision"
+    },
+    {
+      "added": "2026-11-18",
+      "cve": "CVE-2024-10441",
+      "eol": false,
+      "product": "DiskStation Manager (DSM)",
+      "vendor": "Synology"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2021-31755",
+      "eol": false,
+      "product": "AC11 Router",
+      "vendor": "Tenda"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2020-10987",
+      "eol": false,
+      "product": "AC1900 Router AC15 Model",
+      "vendor": "Tenda"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2018-14558",
+      "eol": false,
+      "product": "AC7, AC9, and AC10 Routers",
+      "vendor": "Tenda"
+    },
+    {
+      "added": "2023-02-10",
+      "cve": "CVE-2022-24990",
+      "eol": false,
+      "product": "TerraMaster OS",
+      "vendor": "TerraMaster"
+    },
+    {
+      "added": "2023-05-01",
+      "cve": "CVE-2023-1389",
+      "eol": false,
+      "product": "Archer AX21",
+      "vendor": "TP-Link"
+    },
+    {
+      "added": "2022-03-25",
+      "cve": "CVE-2015-3035",
+      "eol": false,
+      "product": "Multiple Archer Devices",
+      "vendor": "TP-Link"
+    },
+    {
+      "added": "2025-06-16",
+      "cve": "CVE-2023-33538",
+      "eol": false,
+      "product": "Multiple Routers",
+      "vendor": "TP-Link"
+    },
+    {
+      "added": "2025-09-03",
+      "cve": "CVE-2025-9377",
+      "eol": false,
+      "product": "Multiple Routers",
+      "vendor": "TP-Link"
+    },
+    {
+      "added": "2025-09-02",
+      "cve": "CVE-2020-24363",
+      "eol": false,
+      "product": "TL-WA855RE",
+      "vendor": "TP-Link"
+    },
+    {
+      "added": "2025-09-03",
+      "cve": "CVE-2023-50224",
+      "eol": false,
+      "product": "TL-WR841N",
+      "vendor": "TP-Link"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2019-20085",
+      "eol": false,
+      "product": "NVMS-1000",
+      "vendor": "TVT"
+    },
+    {
+      "added": "2022-04-15",
+      "cve": "CVE-2010-5330",
+      "eol": false,
+      "product": "AirOS",
+      "vendor": "Ubiquiti"
+    },
+    {
+      "added": "2026-06-23",
+      "cve": "CVE-2026-34908",
+      "eol": false,
+      "product": "UniFi OS",
+      "vendor": "Ubiquiti"
+    },
+    {
+      "added": "2026-06-23",
+      "cve": "CVE-2026-34909",
+      "eol": false,
+      "product": "UniFi OS",
+      "vendor": "Ubiquiti"
+    },
+    {
+      "added": "2026-06-23",
+      "cve": "CVE-2026-34910",
+      "eol": false,
+      "product": "UniFi OS",
+      "vendor": "Ubiquiti"
+    },
+    {
+      "added": "2025-02-11",
+      "cve": "CVE-2024-40890",
+      "eol": false,
+      "product": "DSL CPE Devices",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2025-02-11",
+      "cve": "CVE-2024-40891",
+      "eol": false,
+      "product": "DSL CPE Devices",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2023-09-18",
+      "cve": "CVE-2017-6884",
+      "eol": false,
+      "product": "EMG2926 Routers",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2026-09-21",
+      "cve": "CVE-2026-7273",
+      "eol": false,
+      "product": "GS1900 Series Switches",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2026-12-16",
+      "cve": "CVE-2022-0342",
+      "eol": false,
+      "product": "Multiple Firewalls",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2022-05-16",
+      "cve": "CVE-2022-30525",
+      "eol": false,
+      "product": "Multiple Firewalls",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2023-05-31",
+      "cve": "CVE-2023-28771",
+      "eol": false,
+      "product": "Multiple Firewalls",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2023-06-05",
+      "cve": "CVE-2023-33009",
+      "eol": false,
+      "product": "Multiple Firewalls",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2023-06-05",
+      "cve": "CVE-2023-33010",
+      "eol": false,
+      "product": "Multiple Firewalls",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2024-12-03",
+      "cve": "CVE-2024-11667",
+      "eol": false,
+      "product": "Multiple Firewalls",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2022-03-25",
+      "cve": "CVE-2020-9054",
+      "eol": false,
+      "product": "Multiple Network-Attached Storage (NAS) Devices",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2023-06-23",
+      "cve": "CVE-2023-27992",
+      "eol": false,
+      "product": "Multiple Network-Attached Storage (NAS) Devices",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2021-11-03",
+      "cve": "CVE-2020-29583",
+      "eol": false,
+      "product": "Multiple Products",
+      "vendor": "Zyxel"
+    },
+    {
+      "added": "2023-08-07",
+      "cve": "CVE-2017-18368",
+      "eol": false,
+      "product": "P660HN-T1A Routers",
+      "vendor": "Zyxel"
+    }
+  ],
+  "released": "2026-12-31",
+  "source": "CISA Known Exploited Vulnerabilities catalogue (public domain)"
+}
