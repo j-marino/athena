@@ -23,7 +23,7 @@ athena packages --json        the same, for a script or an AI to read
 
 It only uses what your package manager has already downloaded, so nothing goes over the network,
 and it says how old that is. It changes nothing. Any command it suggests is yours to run, and it
-asks before changing anything. dnf and apt are understood so far."""
+asks before changing anything. dnf, apt, pacman, zypper and apk are understood so far."""
 app = typer.Typer(epilog=EXAMPLES)
 console = Console()
 err_console = Console(stderr=True)
@@ -42,6 +42,10 @@ WORDS = replace(
         **wording.REASONS,
         "slow_add_deep": "it's slow, so add --deep to include it",
         "missing_program": "the package manager isn't on this system",
+        "no_backend": "Athena doesn't read this system's package manager yet",
+        "not_marked": "the package manager doesn't mark which updates fix security problems",
+        "no_package_lists": "a repository's package list was never downloaded",
+        "expired_data": "some repository data has expired, so what's missing can't be known",
         "failed": "the package manager couldn't answer, maybe because its data hasn't been "
         "downloaded yet",
     },

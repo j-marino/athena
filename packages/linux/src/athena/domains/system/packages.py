@@ -1,44 +1,74 @@
 """Package health: updates, security fixes, leftovers and broken dependencies.
 
 Everything comes from what's already downloaded, so nothing goes over the network. It says how old
-that is. dnf and apt are understood. Other package managers are reported as not supported yet.
-Which one applies comes from the snapshot's host, so a saved snapshot answers the same anywhere.
+that is. apt, dnf (5 and 4), pacman, zypper and apk are read. Which one applies comes from the
+snapshot's host, so a saved snapshot answers the same anywhere.
 """
 
 from datetime import UTC, datetime
 
 from athena import contract
 from athena.contract import Check, Finding, Report
-from athena.domains.system import backends
 from athena.domains.system import host as system_host
-from athena.domains.system.backends import MAX_LISTED, STALE_DAYS, apt, dnf
+from athena.domains.system.backends import (
+    ALL_CHECKS,
+    EVERYTHING,
+    FAST,
+    MAX_LISTED,
+    STALE_DAYS,
+    apk,
+    apt,
+    dnf,
+    dnf4,
+    name_for,
+    pacman,
+    unsupported_hint,
+    zypper,
+)
 
 __all__ = ["MAX_LISTED", "STALE_DAYS"]
 SNAPSHOT_SCHEMA = "athena.packages-snapshot/0"
 DOMAIN = "system"
 CACHE_DIR = dnf.CACHE_DIR
 MAX_AT_ONCE = dnf.MAX_AT_ONCE
-FAST = dnf.FAST
-EVERYTHING = dnf.EVERYTHING
 parse_advisories = dnf.parse_advisories
 parse_upgrades = dnf.parse_upgrades
+MODULES = {
+    "apt": apt,
+    "dnf": dnf,
+    "dnf4": dnf4,
+    "pacman": pacman,
+    "zypper": zypper,
+    "apk": apk,
+}
+# The program each backend runs, for the message when it isn't there.
+PROGRAMS = {
+    "apt": "apt-get",
+    "dnf": "dnf",
+    "dnf4": "dnf",
+    "pacman": "pacman",
+    "zypper": "zypper",
+    "apk": "apk",
+}
 
 
 def _backend(host: dict):
-    return apt if backends.name_for(host) == "apt" else dnf
+    return MODULES.get(name_for(host))
 
 
 def collect_sources(names: tuple[str, ...] = EVERYTHING, host: dict | None = None) -> dict:
-    """Ask the package manager. `names` are dnf's questions, and apt gets its nearest ones."""
-    if _backend(host or {}) is apt:
+    """Ask the package manager. `names` are dnf's questions; each backend takes its nearest ones."""
+    module = _backend(host or {})
+    if module is None:
+        return {}
+    if module is apt:
         return apt.collect_sources(fast=names == FAST)
-    return dnf.collect_sources(names)
+    return module.collect_sources(names)
 
 
 def cache_updated(host: dict | None = None) -> str:
-    if _backend(host or {}) is apt:
-        return apt.cache_updated()
-    return dnf.cache_updated(CACHE_DIR)
+    module = _backend(host or {})
+    return module.cache_updated() if module else ""
 
 
 def collect(deep: bool = False) -> dict:
@@ -70,17 +100,44 @@ def check_snapshot(data: object) -> dict:
     return data
 
 
+def _none_checks(ids: tuple[str, ...] = ALL_CHECKS) -> tuple[Check, ...]:
+    """Checks for a system no backend reads: each is unsupported, so none looks fine."""
+    return tuple(Check(check_id, "unsupported", "no_backend") for check_id in ids)
+
+
 def security(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     """Security fixes and ordinary updates, for the overview too."""
-    return _backend(snapshot.get("host", {})).security(snapshot)
+    module = _backend(snapshot.get("host", {}))
+    if module is None:
+        return [], list(_none_checks(ALL_CHECKS[:2]))
+    return module.security(snapshot)
 
 
 def leftovers(snapshot: dict) -> tuple[list[Finding], list[Check]]:
-    return _backend(snapshot.get("host", {})).leftovers(snapshot)
+    module = _backend(snapshot.get("host", {}))
+    if module is None:
+        return [], list(_none_checks(ALL_CHECKS[2:]))
+    return module.leftovers(snapshot)
 
 
 def report(snapshot: dict, version: str = "") -> Report:
-    manager = backends.name_for(snapshot["host"])
+    host = snapshot["host"]
+    stamp = str(snapshot.get("collected_at", ""))
+    module = _backend(host)
+    if module is None:
+        return Report(
+            "packages",
+            "check",
+            "error",
+            host,
+            (),
+            _none_checks(),
+            (),
+            (unsupported_hint(host),),
+            version,
+            stamp,
+            contract.EXIT_MISSING_CAPABILITY,
+        )
     found_a, ran_a = security(snapshot)
     found_b, ran_b = leftovers(snapshot)
     findings, checks = found_a + found_b, ran_a + ran_b
@@ -101,21 +158,19 @@ def report(snapshot: dict, version: str = "") -> Report:
     unsupported = bool(asked) and all(check.status == "unsupported" for check in asked)
     errors = ()
     if unsupported:
-        errors = (
-            "Athena only understands dnf and apt so far, and this system doesn't have "
-            f"{'apt-get' if manager == 'apt' else manager}.",
-        )
+        program = PROGRAMS.get(name_for(host), "the package manager")
+        errors = (f"{program} isn't installed or can't run, so Athena can't read these packages.",)
     bad = any(check.status in ("failed", "unsupported") for check in checks)
     return Report(
         "packages",
         "check",
         "error" if unsupported else ("partial" if bad else "ok"),
-        snapshot["host"],
+        host,
         sources,
         tuple(checks),
         tuple(findings),
         errors,
         version,
-        str(snapshot.get("collected_at", "")),
+        stamp,
         contract.EXIT_MISSING_CAPABILITY if unsupported else contract.EXIT_OK,
     )
