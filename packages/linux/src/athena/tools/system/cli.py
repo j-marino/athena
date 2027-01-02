@@ -16,6 +16,7 @@ athena system bottlenecks              what's holding your machine back right no
 athena system journal                  this boot's warnings and errors, grouped
 athena system storage                  disk health, space, mounts, RAID, TRIM and swap
 athena system services                 why services fail, and what needs a restart
+athena system changes                  what changed lately, and just before a failure
 athena system boot --json              the same, for a script or an AI to read
 athena system boot --format agent      short lines for an AI agent
 athena system boot --save-snapshot f   keep what was read, to compare or share
@@ -77,6 +78,24 @@ def services(options: Options) -> None:
     from athena.domains.system import services as checks
 
     _show("services", checks, checks.collect, options)
+
+
+@app.command()
+@shared_options("stable", "save_snapshot", "from_snapshot")
+def changes(
+    options: Options,
+    since: Annotated[
+        str, typer.Option("--since", help="How far back: 12h, 7d or 2w. At most 90 days.")
+    ] = "7d",
+) -> None:
+    """What changed here lately: packages, settings and restarts, and what came before a failure."""
+    from athena.domains.system import changes as checks
+
+    try:
+        period = checks.parse_period(since)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--since") from exc
+    _show("changes", checks, lambda: checks.collect(period), options)
 
 
 def _show(command: str, checks, collect, options: Options) -> None:

@@ -93,6 +93,8 @@ class Finding:
     actions: tuple[Action, ...] = ()
     lessons: tuple[str, ...] = ()
     contains_external_text: bool = False
+    # Where it goes among findings of its severity, lowest first, when their order means something.
+    rank: int = 0
 
     @property
     def id(self) -> str:
@@ -101,6 +103,7 @@ class Finding:
 
     def to_dict(self) -> dict:
         data = asdict(self)
+        del data["rank"]  # The order of the list already says it.
         data["id"] = self.id
         data["actions"] = [action.to_dict() for action in self.actions]
         return data
@@ -130,7 +133,9 @@ class Report:
     # Exercises that teach the fix for what was found, if any part offers them.
 
     def ordered_findings(self) -> list[Finding]:
-        return sorted(self.findings, key=lambda f: (SEVERITY_ORDER[f.severity], f.rule, f.id))
+        return sorted(
+            self.findings, key=lambda f: (SEVERITY_ORDER[f.severity], f.rank, f.rule, f.id)
+        )
 
     def to_dict(self, stable: bool = False) -> dict:
         data = {

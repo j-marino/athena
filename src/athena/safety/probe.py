@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from athena.contract import argv
@@ -119,6 +120,15 @@ USER_ENABLED_TIMERS_ARGV = (
     "--output=json",
     "--no-pager",
 )
+# What changed (`athena system changes`). Times are asked for in UTC, through TZ below.
+BOOTS_ARGV = ("journalctl", "--list-boots", "-o", "json", "--no-pager")
+RPM_INSTALL_TIMES_ARGV = ("rpm", "-qa", "--qf", "%{INSTALLTIME} %{NAME}\\n")
+FLATPAK_HISTORY_ARGV = ("flatpak", "history", "--columns=time,change,application")
+_FAILED_SHOW = argv(
+    "show --state=failed --all --no-pager -p Id,ActiveState,StateChangeTimestamp,FragmentPath"
+)
+SYSTEM_FAILED_SHOW_ARGV = ("systemctl", *_FAILED_SHOW)
+USER_FAILED_SHOW_ARGV = ("systemctl", "--user", *_FAILED_SHOW)
 # Commands whose answer is bigger than usual. What goes over is cut, and marked as truncated.
 OUTPUT_CAPS: dict[tuple[str, ...], int] = {JOURNAL_WARNINGS_ARGV: 8 * 1024 * 1024}
 _ENVIRONMENT = {
@@ -211,6 +221,11 @@ ALLOWED: frozenset[tuple[str, ...]] = frozenset(
         SYSTEM_ENABLED_TIMERS_ARGV,
         USER_ENABLED_TIMERS_ARGV,
         ("systemd-analyze", "security", "--json=short", "--no-pager"),
+        BOOTS_ARGV,
+        RPM_INSTALL_TIMES_ARGV,
+        FLATPAK_HISTORY_ARGV,
+        SYSTEM_FAILED_SHOW_ARGV,
+        USER_FAILED_SHOW_ARGV,
     }
 )
 # Recon's commands (docs/recon-plan.md, 9.4), each with how long it may take. Each only reads what
@@ -316,6 +331,11 @@ _UNIT_NAME = re.compile(
     rf"(?:[A-Za-z0-9_\\][A-Za-z0-9:_.@\\-]{{0,253}}\.(?:{_UNIT_TYPES})|-\.(?:mount|slice))"
 )
 
+_BOOT_ID = re.compile(r"[0-9a-f]{32}")
+_UNIT_FOLDERS = frozenset(
+    f"{root}/systemd/{scope}" for root in ("/usr/lib", "/lib") for scope in ("system", "user")
+)
+
 
 def run(argv: tuple[str, ...], timeout: int | None = None) -> ProbeResult:
     if argv not in ALLOWED:
@@ -342,6 +362,18 @@ def run_dnf(query: str) -> ProbeResult:
     a private folder that's thrown away, so asking it leaves nothing changed. As a normal user it
     also has no cache of its own, so it's pointed at the system's, which it only reads.
     """
+    return _dnf(DNF_QUERIES[query], _DNF_TIMEOUTS.get(query, DEFAULT_TIMEOUT))
+
+
+def dnf_history(numbers: Sequence[int] = ()) -> ProbeResult:
+    """dnf's list of what it did, or everything about the numbered ones. dnf 5 only."""
+    if any(type(number) is not int or number < 1 for number in numbers):
+        raise NotAllowed("dnf history info")
+    wanted = ("info", *map(str, numbers)) if numbers else ("list",)
+    return _dnf(("history", *wanted, "--json"), DEFAULT_TIMEOUT)
+
+
+def _dnf(question: tuple[str, ...], timeout: int) -> ProbeResult:
     with tempfile.TemporaryDirectory(prefix="athena-dnf-") as logs:
         argv = (
             "dnf",
@@ -349,9 +381,9 @@ def run_dnf(query: str) -> ProbeResult:
             "-q",
             "--setopt=cachedir=/var/cache/libdnf5",
             f"--setopt=logdir={logs}",
-            *DNF_QUERIES[query],
+            *question,
         )
-        result = _execute(argv, _DNF_TIMEOUTS.get(query, DEFAULT_TIMEOUT))
+        result = _execute(argv, timeout)
     # The folder's name changes every time, and means nothing to anyone reading a report.
     clean = (*argv[:4], "--setopt=logdir=(temporary)", *argv[5:])
     return ProbeResult(clean, result.stdout, result.exit_code, result.failure, result.truncated)
@@ -452,6 +484,32 @@ def read_unit_properties(name: str, *, user: bool = False) -> ProbeResult:
     scope = ("--user",) if user else ()
     command = ("systemctl", *scope, "show", "--no-pager", "-p", UNIT_PROPERTIES, "--", name)
     return _execute(command, 10)
+
+
+def boot_last_lines(boot_id: str) -> ProbeResult:
+    """The last lines one start of this machine logged, to see whether it was shut down."""
+    if not _BOOT_ID.fullmatch(boot_id):
+        raise NotAllowed("journalctl -b")
+    fields = "--output-fields=SYSLOG_IDENTIFIER,MESSAGE"
+    return _execute(
+        ("journalctl", "-b", boot_id, "-n", "40", "-o", "json", fields, "--no-pager"), 10
+    )
+
+
+def unit_file_owner(path: str) -> str:
+    """The package a unit's file came from, or nothing if no package manager says."""
+    folder, _, name = path.rpartition("/")
+    if folder not in _UNIT_FOLDERS or not valid_unit(name):
+        return ""
+    for question in (
+        ("rpm", "-qf", "--qf", "%{NAME}", "--", path),
+        ("dpkg-query", "-S", "--", path),
+        ("pacman", "-Qoq", "--", path),
+    ):
+        result = _execute(question, 10)
+        if result.ok and result.stdout.strip():
+            return result.stdout.split("\n")[0].partition(":")[0].partition(",")[0].strip()
+    return ""
 
 
 def run_as_root(argv: tuple[str, ...], timeout: int = DEFAULT_TIMEOUT) -> ProbeResult:

@@ -16,7 +16,7 @@ from athena.domains.system.wording import QUOTED_WORDS, WORDS
 
 # Unit names can hold backslashes (app-x\x2dy@autostart.service), which a shell would strip, so
 # these commands are quoted the way a shell needs them to be pasted.
-QUOTED_COMMANDS = frozenset({"services"})
+QUOTED_COMMANDS = frozenset({"changes", "services"})
 
 
 def renderables(report: Report) -> Iterator:

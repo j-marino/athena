@@ -588,6 +588,19 @@
     "do i need to restart any programs after an update"
    ],
    "says": "athena system services gives each failed or looping service its cause, from systemd and the service's own log lines, and a command to try. It also lists timers that never ran, and your programs still using files an update replaced."
+  },
+  {
+   "id": "changes.lately",
+   "question": "What changed before this broke?",
+   "ask": [
+    "what changed on this machine",
+    "what changed recently",
+    "it worked yesterday and now it is broken",
+    "what did the last update change",
+    "which settings files were edited lately",
+    "did this machine crash or restart"
+   ],
+   "says": "athena system changes lists package updates, changed settings files and restarts, newest first, and for each failed service what changed just before it. Settings files are never opened. Add --since 2w to look further back."
   }
  ]
 }
