@@ -10,6 +10,8 @@ from athena.tools.team import fast
 EXAMPLES = """\
 Examples:
 athena team start --address hub.example.ts.net --port 2222  on the hub, once: saved for invites
+athena team start --github                  in a project with an origin: the board goes in its repo
+athena team join --github                   each teammate, in their copy: joins that board
 athena team key                             each teammate: make a key, and send the line it prints
 athena team invite sam --github samhub      on the hub: their GitHub keys, after you confirm them
 athena team invite sam "ssh-ed25519 AAAA…"  or one key: prints an invite to send back
@@ -49,12 +51,17 @@ def start(
     port: Annotated[
         int | None, typer.Option("--port", help="The port sshd listens on. Not 22.")
     ] = None,
+    github: Annotated[
+        bool, typer.Option("--github", help="Keep the board in this project's GitHub repo.")
+    ] = False,
     as_json: JsonOption = False,
     fmt: FormatOption = None,
 ) -> None:
-    """Make this machine the hub that keeps this project's board, and check it's ready."""
+    """Make this machine the hub that keeps this project's board, or with --github, the board in
+    its GitHub repository. Asks a person first."""
     options = [] if address is None else [f"--address={address}"]
     options += [] if port is None else [f"--port={port}"]
+    options += ["--github"] if github else []
     _run("start", as_json, fmt, *options)
 
 
@@ -99,12 +106,17 @@ def invite(
 
 @app.command()
 def join(
-    invite: Annotated[list[str], typer.Argument(help="The invite, in quotes.")],
+    invite: Annotated[list[str] | None, typer.Argument(help="The invite, in quotes.")] = None,
+    github: Annotated[
+        bool, typer.Option("--github", help="Use the board in this project's GitHub repo.")
+    ] = False,
     as_json: JsonOption = False,
     fmt: FormatOption = None,
 ) -> None:
-    """Use the board an invite is for, in this project. Asks a person first."""
-    _run("join", as_json, fmt, "--", *invite)
+    """Use the board an invite is for, in this project, or with --github, the board in its GitHub
+    repository. Asks a person first."""
+    options = ["--github"] if github else []
+    _run("join", as_json, fmt, *options, "--", *(invite or []))
 
 
 @app.command()
