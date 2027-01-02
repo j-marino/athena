@@ -64,7 +64,7 @@ athena lib handoff                            # what the last session left for t
 athena agent stats                             # how much was sent, and what that saved
 ```
 
-In the terminal interface, **Agent tasks** shows who is doing what and copies a prompt for each agent. Athena can also start Claude agents on those tasks, once you allow it with `athena agent crew on`: you set how many, how long and how much they may spend, and each works on its own branch. To share one board with teammates, run `athena team start` on a machine they can reach over SSH, then `athena team invite sam --github samhub`. They paste the line it prints into `athena team join`. Their key can use the board and nothing else. **Agent memory** maps your agents' notes, and **Tokens saved** charts how much system output those short answers stood in for, as a range of tokens.
+In the terminal interface, **Agent tasks** shows who is doing what and copies a prompt for each agent. Athena can also start Claude agents on those tasks, once you allow it with `athena agent crew on`: you set how many, how long and how much they may spend, and each works on its own branch. With `--check`, work only counts once a command you name passes. To share one board with teammates, run `athena team start` on a machine they can reach over SSH, then `athena team invite sam --github samhub`. They paste the line it prints into `athena team join`. Their key can use the board and nothing else. **Agent memory** maps your agents' notes, and **Tokens saved** charts how much system output those short answers stood in for, as a range of tokens.
 
 | Agent memory | Tokens saved |
 |---|---|
