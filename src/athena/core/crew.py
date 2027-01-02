@@ -40,6 +40,8 @@ TOOLS = ("Bash", "Read", "Edit", "Write", "Glob", "Grep")
 ALWAYS = ("athena agent task", "athena lib preflight", "athena lib show", "athena lib record")
 MAX_ALLOWED, MAX_ANSWER, GRACE = 20, 1024 * 1024, 10
 QUICK_SECONDS, QUICK_FAILURES = 15, 2
+# What running code leaves behind. It isn't the agent's work, and two branches with it would clash.
+_LEFTOVERS = ("__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", "node_modules")
 _COMMAND = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._/:=@+-]{0,99}")
 _MODEL = re.compile(r"[a-z0-9][a-z0-9.\[\]-]{1,59}")
 # Allowing one of these on its own would allow every command there is.
@@ -87,6 +89,7 @@ class Worker:
     started: float
     base: str = ""  # The commit it started from.
     stopped: str = ""
+    saved: bool = False
     checking: subprocess.Popen | None = None
 
 
@@ -236,8 +239,9 @@ def worktree(project: Path, task: Task, tasks: dict[str, Task]) -> Path:
 
 def save(folder: Path, task: Task, who: str) -> bool:
     """Commit what an agent left in its own worktree. True if there was anything."""
-    _git(folder, "add", "--all")
-    if not _git(folder, "status", "--porcelain"):
+    skip = [f":(exclude,glob)**/{name}/**" for name in _LEFTOVERS]
+    _git(folder, "add", "--all", "--", ".", *skip)
+    if not _git(folder, "diff", "--cached", "--name-only"):
         return False
     title = agent_clean(task.title, 70).replace("\n", " ")
     _git(folder, "commit", "--quiet", "--no-verify", "-m", f"{task.id}: {title}\n\nBy {who}.")
@@ -411,7 +415,13 @@ class Crew:
         row = {"task": task.id, "branch": branch(task), "seconds": seconds}
         row |= {"turns": int(_number(answer.get("num_turns"))), "dollars": round(cost, 4)}
         try:
-            saved = save(worker.folder, task, worker.who)
+            if worker.checking:
+                # It was saved before the check, so anything new here is only what the check left.
+                _git(worker.folder, "reset", "--hard", "--quiet")
+                _git(worker.folder, "clean", "-fdq")
+                saved = worker.saved
+            else:
+                saved = save(worker.folder, task, worker.who)
         except BoardError as exc:
             saved, row["why"] = False, str(exc)
         row["changes"] = "committed" if saved else "none"
@@ -476,7 +486,7 @@ class Crew:
         if not grant or not grant.check or worker.stopped or task.state != "done":
             return False
         try:
-            save(worker.folder, task, worker.who)
+            worker.saved = save(worker.folder, task, worker.who)
             worker.checking = start_check(grant, worker.folder, worker.place)
         except (BoardError, OSError) as exc:
             self.tell(f"{task.id}: the check couldn't be run: {exc}")

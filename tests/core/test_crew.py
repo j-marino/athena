@@ -290,6 +290,29 @@ def test_what_was_done_is_joined_and_checked_as_a_whole(repo):
     assert "together" not in _git(repo, "worktree", "list")
 
 
+def test_what_a_check_or_a_run_leaves_behind_is_not_the_work(repo, monkeypatch):
+    """Found with real agents: Python's caches made two good branches clash."""
+    (repo / "check.sh").write_text("date +%N > made; mkdir -p __pycache__; date +%N > a.py\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "check")
+    for name in ("b.py", "c.py"):
+        board.Board().add(f"Make {name}", files=(name,))
+    _on(repo, check="sh check.sh")
+    real = crew.save
+
+    def ran_it(folder, task, who):
+        (folder / "__pycache__").mkdir(exist_ok=True)
+        (folder / "__pycache__" / "x.pyc").write_bytes(os.urandom(9))
+        return real(folder, task, who)
+
+    monkeypatch.setattr(crew, "save", ran_it)
+    ran = _run()
+    assert [row["changes"] for row in ran["runs"]] == ["committed"] * 2
+    assert len(ran["together"]["holds"]) == 2 and ran["together"]["check"] == "passed"
+    for row, name in zip(ran["runs"], ("b.py", "c.py"), strict=True):
+        assert _git(repo, "diff", "--name-only", f"HEAD...{row['branch']}") == name
+
+
 def test_branches_that_clash_are_named_and_left_out(repo):
     for title in ("one", "two"):
         board.Board().add(title, files=("b.py",))
