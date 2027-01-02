@@ -56,6 +56,21 @@ CHECK_NAMES = {
     "bottleneck.pressure_io": "how often programs wait for the disk",
     "bottleneck.cpu_use": "what's using the processor",
     "bottleneck.disks": "how busy your disks are",
+    "sys.storage.space": "how full your filesystems and inodes are",
+    "sys.storage.btrfs_chunks": "per-device btrfs chunk allocation",
+    "sys.storage.big_places": "what is using space on a filling filesystem",
+    "sys.storage.big_places_complete": "the rest of a large folder on a filling filesystem",
+    "sys.storage.disk_health": "disk SMART and NVMe health through UDisks2",
+    "sys.storage.disk_health_other": "SMART health on drives UDisks2 doesn't report SMART for",
+    "sys.storage.disk_attributes": "detailed SMART attributes on your drives",
+    "sys.storage.readonly_mounts": "whether any writable filesystem became read-only",
+    "sys.storage.kernel_io": "storage I/O errors in this boot's kernel log",
+    "sys.storage.kernel_io_more": "older storage I/O errors in this boot's kernel log",
+    "sys.storage.mdraid": "software RAID arrays in /proc/mdstat",
+    "sys.storage.btrfs": "btrfs degraded state and device error counters",
+    "sys.storage.fstab": "whether /etc/fstab entries verify cleanly",
+    "sys.storage.swap": "swap and zram usage",
+    "sys.storage.trim": "whether your SSD is trimmed each week",
 }
 # Why a check didn't run, finishing "because ...".
 REASONS = {
@@ -78,6 +93,11 @@ REASONS = {
     "no_ssd_or_unknown": "there's no SSD, or Athena couldn't tell",
     "empty": "nothing came back",
     "slow_add_deep": "it's slow, so it only runs when you ask for a deep check",
+    "no_udisks2": "UDisks2 isn't running on the system bus",
+    "service_unavailable": "the system service for it isn't running",
+    "no_drives": "UDisks2 reported no drives",
+    "smart_unavailable": "SMART isn't supported, enabled, or read on this drive",
+    "no_md_driver": "the kernel has no software RAID (/proc/mdstat) active",
 }
 # Read-only ways to check it yourself, or to make Athena able to next time.
 CHECK_YOURSELF = {
