@@ -24,6 +24,7 @@ def add_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--dollars", type=float, default=usual.dollars, help="The most per run.")
     parser.add_argument("--hours", type=int, default=24, help="How long it stays on.")
     parser.add_argument("--model", default=usual.model, help="Which Claude model.")
+    parser.add_argument("--check", default="", help="What must pass before a task is done.")
     parser.add_argument("--allow", action="append", default=[], help="A command they may run.")
 
 
@@ -34,6 +35,7 @@ def _words(grant: crew.Grant) -> list[str]:
         f"each at most {grant.minutes} minutes and ${grant.dollars:g}, "
         f"so ${grant.runs * grant.dollars:g} in all. ${grant.spent:.2f} so far",
         f"commands: {', '.join([*crew.ALWAYS, *grant.allow])}",
+        f"a task is done only if this passes: {grant.check}" if grant.check else "no check is set",
         f"ends in {left // 3600} h {left % 3600 // 60} min",
     ]
 
@@ -47,6 +49,7 @@ def _on(here: board.Board, options: argparse.Namespace) -> dict:
         options.dollars,
         options.model,
         options.allow,
+        check=options.check.strip(),
     )
     crew.checked(grant)
     if board.known_agent() or os.environ.get(crew.INSIDE) or not sys.stdin.isatty():
@@ -111,6 +114,8 @@ def run(options: argparse.Namespace, fmt: str) -> int:
         for key, value in data.items():
             if key == "runs":
                 continue  # Each was said as it ended.
+            if isinstance(value, dict):
+                value = [f"{name}: {item}" for name, item in value.items()]
             shown = "\n  ".join(["", *value]) if isinstance(value, list) else value
             print(f"{key.replace('_', ' ')}: {shown}")
     return 0

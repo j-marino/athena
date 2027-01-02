@@ -17,6 +17,7 @@
  ],
  "agent crew": [
   "--allow",
+  "--check",
   "--dollars",
   "--format",
   "--hours",

@@ -109,6 +109,9 @@ def build() -> typer.Typer:
         dollars: Annotated[float, typer.Option("--dollars", help="The most per run.")] = 1.0,
         hours: Annotated[int, typer.Option("--hours", help="How long it stays on.")] = 24,
         model: Annotated[str, typer.Option("--model", help="Which Claude model.")] = "haiku",
+        check: Annotated[
+            str, typer.Option("--check", help="What must pass before a task is done.")
+        ] = "",
         allow: Annotated[
             list[str] | None, typer.Option("--allow", help="A command they may run.")
         ] = None,
@@ -118,6 +121,7 @@ def build() -> typer.Typer:
         """Start agents on the board's tasks. Off until you turn it on, with limits."""
         argv = ["crew", f"--workers={workers}", f"--runs={runs}", f"--minutes={minutes}"]
         argv += [f"--dollars={dollars}", f"--hours={hours}", f"--model={model}"]
+        argv += [f"--check={check}"] if check else []
         argv += [f"--allow={words}" for words in allow or []]
         argv += ["--json"] if as_json else []
         argv += ["--format", fmt.value] if fmt else []

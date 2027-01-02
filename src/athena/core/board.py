@@ -323,7 +323,9 @@ class Board:
                     raise BoardError(f"{name} is already claimed by {task.who}.")
                 if missing := waits(task, tasks):
                     raise BoardError(f"{name} waits for {', '.join(missing)}.")
-            if task.state == "done" and kind != "note":
+            # Whoever finished it can take that back with a reason, as when a check of it failed.
+            back = kind == "release" and text and task.who == who
+            if task.state == "done" and kind != "note" and not back:
                 raise BoardError(f"{name} is already done.")
             if kind != "note" and not self._may_change(who, task, kind):
                 if task.who:
