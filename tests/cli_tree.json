@@ -7,8 +7,17 @@
   "-h"
  ],
  "agent": [],
+ "agent allow": [
+  "--format",
+  "--json",
+  "--minutes",
+  "--uses",
+  "action",
+  "target"
+ ],
  "agent crew": [
   "--allow",
+  "--check",
   "--dollars",
   "--format",
   "--hours",
@@ -165,6 +174,13 @@
   "--format",
   "--json",
   "topic"
+ ],
+ "fix": [
+  "--action",
+  "--format",
+  "--json",
+  "name",
+  "number"
  ],
  "fleet": [],
  "fleet enroll": [

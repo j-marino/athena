@@ -6,6 +6,11 @@ Every agent works in its own Git worktree, with a fixed list of tools, a time li
 limit, and can't start agents itself. What it changed is committed to a branch for someone to read.
 Nothing is ever merged into yours.
 
+An agent saying it's done isn't proof. With `--check`, Athena runs a command the person named in
+the agent's folder, and a task only counts as done if it passes. If not, the task goes back on the
+board with what the check said, for another try. At the end, the branches that fit together are
+joined on a new branch and checked as one.
+
 These limits hold for what Athena starts. An agent with a free shell of its own could start others
 without Athena, so they aren't a wall against one that means harm.
 """
@@ -14,6 +19,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -34,6 +40,8 @@ TOOLS = ("Bash", "Read", "Edit", "Write", "Glob", "Grep")
 ALWAYS = ("athena agent task", "athena lib preflight", "athena lib show", "athena lib record")
 MAX_ALLOWED, MAX_ANSWER, GRACE = 20, 1024 * 1024, 10
 QUICK_SECONDS, QUICK_FAILURES = 15, 2
+# What running code leaves behind. It isn't the agent's work, and two branches with it would clash.
+_LEFTOVERS = ("__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", "node_modules")
 _COMMAND = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._/:=@+-]{0,99}")
 _MODEL = re.compile(r"[a-z0-9][a-z0-9.\[\]-]{1,59}")
 # Allowing one of these on its own would allow every command there is.
@@ -59,6 +67,7 @@ class Grant:
     dollars: float = 1.0
     model: str = "haiku"
     allow: list[str] = field(default_factory=list)
+    check: str = ""  # What must pass before a task counts as done.
     used: int = 0
     spent: float = 0.0
 
@@ -78,7 +87,10 @@ class Worker:
     place: Path
     process: subprocess.Popen
     started: float
+    base: str = ""  # The commit it started from.
     stopped: str = ""
+    saved: bool = False
+    checking: subprocess.Popen | None = None
 
 
 def _file() -> Path:
@@ -128,6 +140,8 @@ def checked(grant: Grant) -> Grant:
             raise CrewError(f"Name a command in plain words, like: uv run pytest. Not {words!r}.")
         if " ".join(words.split()) in _ANYTHING:
             raise CrewError(f"{words!r} alone would let an agent run anything. Name more of it.")
+    if not isinstance(grant.check, str) or (grant.check and not _COMMAND.fullmatch(grant.check)):
+        raise CrewError("Name the check in plain words, like: uv run pytest -q")
     return grant
 
 
@@ -225,12 +239,62 @@ def worktree(project: Path, task: Task, tasks: dict[str, Task]) -> Path:
 
 def save(folder: Path, task: Task, who: str) -> bool:
     """Commit what an agent left in its own worktree. True if there was anything."""
-    _git(folder, "add", "--all")
-    if not _git(folder, "status", "--porcelain"):
+    skip = [f":(exclude,glob)**/{name}/**" for name in _LEFTOVERS]
+    _git(folder, "add", "--all", "--", ".", *skip)
+    if not _git(folder, "diff", "--cached", "--name-only"):
         return False
     title = agent_clean(task.title, 70).replace("\n", " ")
     _git(folder, "commit", "--quiet", "--no-verify", "-m", f"{task.id}: {title}\n\nBy {who}.")
     return True
+
+
+def changed(folder: Path, base: str) -> list[str]:
+    """The files an agent changed since it started."""
+    done = git_sync.run_git(folder, ("diff", "--name-only", "-z", base, "HEAD", "--"))
+    return [agent_clean(path, 200) for path in done.stdout.split("\0") if path][:200]
+
+
+def start_check(grant: Grant, folder: Path, place: Path) -> subprocess.Popen:
+    """Run the person's check in this folder, for at most as long as an agent may run."""
+    limit = (shutil.which("timeout") or "timeout", f"--kill-after={GRACE}", f"{grant.minutes * 60}")
+    with (place / "check.txt").open("wb") as out:
+        return subprocess.Popen(
+            [*limit, *shlex.split(grant.check)],
+            cwd=folder,
+            env={**os.environ, INSIDE: "1"},
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+
+
+def _tail(file: Path, limit: int = 600) -> str:
+    """The end of what a check printed, which is where the reason usually is."""
+    try:
+        with file.open("rb") as opened:
+            opened.seek(max(0, file.stat().st_size - 16384))
+            text = opened.read(16384).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    return agent_clean(text, 20000)[-limit:].strip()
+
+
+def join(project: Path, names: list[str]) -> tuple[str, list[str], list[str]]:
+    """Merge these branches one after another, without touching any folder or branch. Returns the
+    commit that holds them, which fitted, and which clashed with the ones before them."""
+    joined, fitted, clashed = _git(project, "rev-parse", "HEAD"), [], []
+    for name in names:
+        ref = f"refs/heads/{name}"
+        done = git_sync.run_git(project, ("merge-tree", "--write-tree", joined, ref))
+        tree = done.stdout.split("\n", 1)[0].strip()
+        if done.returncode or not re.fullmatch(r"[0-9a-f]{40,64}", tree):
+            clashed.append(name)
+            continue
+        words = ("commit-tree", tree, "-p", joined, "-p", ref, "-m", f"Join {name}")
+        joined = _git(project, *words)
+        fitted.append(name)
+    return joined, fitted, clashed
 
 
 def _answer(place: Path) -> dict:
@@ -248,6 +312,19 @@ def _number(value: object) -> float:
     return float(value) if good else 0.0
 
 
+def _end(process: subprocess.Popen) -> None:
+    """Stop a program and everything it started. It may have ended already."""
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, number)
+            process.wait(GRACE)
+        except (ProcessLookupError, PermissionError):
+            return
+        except subprocess.TimeoutExpired:
+            continue
+        return
+
+
 class Crew:
     """One run over a project's board. `tell` gets each thing that happens, as a line."""
 
@@ -263,6 +340,7 @@ class Crew:
         self.working: list[Worker] = []
         self.results: list[dict] = []
         self.ended, self.quick = "", 0
+        self.grant: Grant | None = None
         self.place = settings.state_dir() / "crew" / loop_guard._hash(str(self.project))
 
     def _mine(self, task: Task) -> bool:
@@ -302,6 +380,7 @@ class Crew:
             return False
         try:
             folder = worktree(self.project, held, tasks)
+            base = _git(folder, "rev-parse", "HEAD")
             place = self.place / f"{time.time_ns()}-{task.id}-{name}"
             place.mkdir(mode=0o700, parents=True)
             words = board.prompt(held, folder, name, held=True)
@@ -323,7 +402,9 @@ class Crew:
             self.tell(f"{task.id} not started: {exc}")
             return True
         _spend(self.project, runs=1)
-        self.working.append(Worker(task.id, held.who, name, folder, place, process, time.time()))
+        self.working.append(
+            Worker(task.id, held.who, name, folder, place, process, time.time(), base)
+        )
         self.tell(f"{task.id} started by {name}: {task.title}")
         return True
 
@@ -334,7 +415,13 @@ class Crew:
         row = {"task": task.id, "branch": branch(task), "seconds": seconds}
         row |= {"turns": int(_number(answer.get("num_turns"))), "dollars": round(cost, 4)}
         try:
-            saved = save(worker.folder, task, worker.who)
+            if worker.checking:
+                # It was saved before the check, so anything new here is only what the check left.
+                _git(worker.folder, "reset", "--hard", "--quiet")
+                _git(worker.folder, "clean", "-fdq")
+                saved = worker.saved
+            else:
+                saved = save(worker.folder, task, worker.who)
         except BoardError as exc:
             saved, row["why"] = False, str(exc)
         row["changes"] = "committed" if saved else "none"
@@ -351,20 +438,32 @@ class Crew:
             self.quick = self.quick + 1 if seconds < QUICK_SECONDS else 0
         else:
             row["result"], self.quick = task.state, 0
+            if worker.checking:
+                row |= self._judged(worker, task)
+        files = changed(worker.folder, worker.base)
+        if task.files and (other := [f for f in files if not board.share((f,), task.files)]):
+            row["not_in_plan"] = other[:10]
         self.results.append(row)
         self.tell(f"{task.id} {row['result']} after {seconds} s, ${cost:.3f}, {row['branch']}")
 
+    def _judged(self, worker: Worker, task: Task) -> dict:
+        """What the person's check said. A task that fails it goes back on the board."""
+        code = worker.checking.returncode
+        if code == 0:
+            return {"check": "passed"}
+        said = _tail(worker.place / "check.txt")
+        why = "stopped" if worker.stopped else "ran out of time" if code == 124 else f"exit {code}"
+        try:
+            words = f"Athena's check failed ({why}). Your work is kept. It ended with: {said}"
+            self.here.change("release", task.id, words, worker.name)
+        except BoardError as exc:
+            return {"result": "check failed", "check": why, "why": str(exc)}
+        return {"result": "check failed", "check": why, "why": said[-300:]}
+
     def _stop(self, worker: Worker, why: str) -> None:
         worker.stopped = worker.stopped or why
-        for number in (signal.SIGTERM, signal.SIGKILL):
-            try:
-                os.killpg(worker.process.pid, number)
-                worker.process.wait(GRACE)
-            except (ProcessLookupError, PermissionError):
-                break
-            except subprocess.TimeoutExpired:
-                continue
-            break
+        for process in filter(None, (worker.process, worker.checking)):
+            _end(process)
 
     def _stop_all(self, why: str) -> None:
         for worker in self.working:
@@ -374,9 +473,63 @@ class Crew:
         over = [worker for worker in self.working if worker.process.poll() is not None]
         if over:
             tasks = self.here.tasks()
+            over = [worker for worker in over if not self._being_checked(worker, tasks)]
             self.working = [worker for worker in self.working if worker not in over]
             for worker in over:
                 self._finish(worker, tasks)
+
+    def _being_checked(self, worker: Worker, tasks: dict[str, Task]) -> bool:
+        """Start the person's check once an agent says it's done. True until that ends."""
+        if worker.checking:
+            return worker.checking.poll() is None
+        grant, task = self.grant, tasks[worker.task]
+        if not grant or not grant.check or worker.stopped or task.state != "done":
+            return False
+        try:
+            worker.saved = save(worker.folder, task, worker.who)
+            worker.checking = start_check(grant, worker.folder, worker.place)
+        except (BoardError, OSError) as exc:
+            self.tell(f"{task.id}: the check couldn't be run: {exc}")
+            return False
+        self.tell(f"{task.id} says it's done. Checking: {grant.check}")
+        return True
+
+    def _together(self) -> dict:
+        """Join what was done on one new branch, and check it as a whole."""
+        good = [row["branch"] for row in self.results if row["result"] == "done"]
+        names = list(dict.fromkeys(good))
+        if len(names) < 2 or not self.grant:
+            return {}
+        try:
+            commit, fitted, clashed = join(self.project, names)
+            found = {"holds": fitted, "clashes": clashed}
+            if len(fitted) < 2:
+                return found
+            found["branch"] = f"athena/together-{time.strftime('%m%d-%H%M%S')}"
+            _git(self.project, "branch", found["branch"], commit)
+            if not self.grant.check:
+                return found
+            place = self.place / f"{time.time_ns()}-together"
+            place.mkdir(mode=0o700, parents=True)
+            folder = place / "work"
+            _git(self.project, "worktree", "add", "--quiet", "--detach", str(folder), commit)
+        except (BoardError, OSError) as exc:
+            return {"error": str(exc)}
+        self.tell(f"Checking all of it together: {self.grant.check}")
+        process = None
+        try:
+            process = start_check(self.grant, folder, place)
+            while process.poll() is None and grant_for(self.project):
+                time.sleep(self.tick)
+            passed = process.poll() == 0
+            found["check"] = "passed" if passed else f"failed: {_tail(place / 'check.txt')[-300:]}"
+        except (BoardError, OSError) as exc:
+            found["check"] = f"couldn't be run: {exc}"
+        finally:
+            if process:
+                _end(process)
+            git_sync.run_git(self.project, ("worktree", "remove", "--force", str(folder)))
+        return found
 
     def run(self) -> dict:
         """Work through the board until nothing is left to start, or a limit is reached."""
@@ -396,12 +549,14 @@ class Crew:
                 raise CrewError("Agents are already being started for this project.") from exc
             try:
                 self._work(program)
+                together = self._together()
             except BaseException:
                 # Ctrl+C too: no agent is left behind, and no task is left held.
                 self._stop_all("It was stopped.")
                 self._collect()
                 raise
-        return {"ended": self.ended, "runs": self.results}
+        joined = {"together": together} if together else {}
+        return {"ended": self.ended, "runs": self.results, **joined}
 
     def _work(self, program: str) -> None:
         looked = 0.0
@@ -412,7 +567,7 @@ class Crew:
                 self._collect()
                 self.ended = "Starting agents isn't turned on for this project."
                 return
-            before = len(self.working)
+            before, self.grant = len(self.working), grant
             self._collect()
             self.ended = grant.over()
             if self.quick >= QUICK_FAILURES:

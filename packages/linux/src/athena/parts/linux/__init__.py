@@ -16,11 +16,13 @@ PART = Part(
         "assist": "athena.domains.shell.assist",
         "command_help": "athena.domains.shell.command_help",
         "commands": "athena.domains.system.commands",
+        "fixes": "athena.domains.system.fixes",
         "overview_judge": "athena.domains.system.overview.rules",
         "overview_remote": "athena.domains.system.overview.remote",
     },
     help="""
 athena overview               your machine on one screen: who can get in, what to improve
+athena fix                    apply a fix it suggested, once you agree, and check it worked
 athena packages               updates, leftovers and broken packages
 athena tips                   where your commands could be shorter. Off unless you turn it on
 athena cmd explain "tar -xzf x"  what a command does, without running it

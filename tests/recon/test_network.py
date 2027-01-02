@@ -17,6 +17,7 @@ import pytest
 from typer.testing import CliRunner
 
 from athena.cli import build_app
+from athena.core import grants
 from athena.core import report_view as rv
 from athena.core.registry import discover
 from athena.domains.recon import network
@@ -385,6 +386,22 @@ def test_agreeing_scans_and_remembers(scans, person):
     rules = {f["rule"] for f in report["findings"]}
     assert {"recon.network.camera_open", "recon.network.mqtt", "recon.network.upnp_igd"} <= rules
     assert "recon.network.new_device" not in rules  # Same devices as last time.
+
+
+def test_an_agent_scans_only_while_a_person_allows_it(scans, monkeypatch):
+    monkeypatch.setattr(cli_network, "terminal", lambda: False)
+    monkeypatch.setattr(probe, "person_refused", lambda question: pytest.fail("asked"))
+    app = build_app(discover())
+    grants.give("scan", "192.168.99.0/24", 3, 60)  # Another range doesn't count.
+    assert runner.invoke(app, ["recon", "network", "scan"]).exit_code == 2 and scans == []
+    grants.give("scan", RANGE, 1, 60)
+    assert runner.invoke(app, ["recon", "network", "scan", "--json"]).exit_code == 0
+    assert len(scans) == 1
+    refused = runner.invoke(app, ["recon", "network", "scan"])
+    assert refused.exit_code == 2 and f"athena agent allow scan {RANGE}" in " ".join(
+        refused.output.split()
+    )
+    assert len(scans) == 1
 
 
 # ---- The rate limit

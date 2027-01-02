@@ -39,6 +39,7 @@ _OWN_COMMANDS = (
     "debug-bundle",
     "doctor",
     "explain",
+    "fix",
     "install",
     "manual",
     "parts",
@@ -177,6 +178,11 @@ def build_app(discovery: Discovery, only: str | None = None) -> typer.Typer:
         root.add_typer(
             agent_typer.build(), name="agent", help="Short setup notes and figures for AI agents."
         )
+
+    if only in (None, "fix"):
+        from athena.core import fix_cli
+
+        root.command("fix", epilog=fix_cli.EXAMPLES)(fix_cli.fix)
 
     @root.command()
     def explain(

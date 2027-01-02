@@ -24,6 +24,7 @@ from rich.text import Text
 
 from athena import __version__, contract
 from athena.contract import Report
+from athena.core import board, grants
 from athena.core import report_view as rv
 from athena.core.agent_options import JsonOption, Options, shared_options
 from athena.domains.recon import network, render
@@ -247,7 +248,7 @@ def scan(
         bool, typer.Option("--graph", help="Print the devices as nodes and edges, as JSON.")
     ] = False,
 ) -> None:
-    """Find the devices in your scope and what they are. Asks for your sudo password every time."""
+    """Find the devices in your scope and what they are. Asks for your sudo password."""
     data, findings, checks = run_scan(value, rate, limit, options.as_json or graph)
     if graph:
         typer.echo(json.dumps(network.graph(data), indent=1, sort_keys=True))
@@ -270,7 +271,18 @@ def run_scan(value: str, rate: int, limit: int, as_json: bool):
     except network.ScopeRefused as exc:
         output.fail(f"Not scanned. {exc}", as_json, contract.EXIT_USAGE)
     sent = network.what_is_sent(item["range"], rate, limit)
-    approve(sent, f"sudo password to scan {item['range']} now: ", as_json)
+    question = f"sudo password to scan {item['range']} now: "
+    if board.known_agent() or not terminal():
+        try:
+            left = grants.spend("scan", item["range"])
+        except grants.GrantError as exc:
+            if not terminal():
+                output.fail(f"{NO_TERMINAL} {exc}", as_json, contract.EXIT_USAGE)
+            approve(sent, question, as_json)
+        else:
+            output.err_console.print(Text(f"{sent}\nA person allowed this. {left} more after it."))
+    else:
+        approve(sent, question, as_json)
     # Imported here, so no other command ever loads the code that sends.
     from athena.tools.recon import lan_scan
 

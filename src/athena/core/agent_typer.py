@@ -8,7 +8,7 @@ from typing import Annotated
 
 import typer
 
-from athena.core import agent_cli, board, crew_cli
+from athena.core import agent_cli, board, crew_cli, grants_cli
 from athena.core.agent_options import Format, FormatOption, JsonOption
 
 
@@ -109,6 +109,9 @@ def build() -> typer.Typer:
         dollars: Annotated[float, typer.Option("--dollars", help="The most per run.")] = 1.0,
         hours: Annotated[int, typer.Option("--hours", help="How long it stays on.")] = 24,
         model: Annotated[str, typer.Option("--model", help="Which Claude model.")] = "haiku",
+        check: Annotated[
+            str, typer.Option("--check", help="What must pass before a task is done.")
+        ] = "",
         allow: Annotated[
             list[str] | None, typer.Option("--allow", help="A command they may run.")
         ] = None,
@@ -118,10 +121,28 @@ def build() -> typer.Typer:
         """Start agents on the board's tasks. Off until you turn it on, with limits."""
         argv = ["crew", f"--workers={workers}", f"--runs={runs}", f"--minutes={minutes}"]
         argv += [f"--dollars={dollars}", f"--hours={hours}", f"--model={model}"]
+        argv += [f"--check={check}"] if check else []
         argv += [f"--allow={words}" for words in allow or []]
         argv += ["--json"] if as_json else []
         argv += ["--format", fmt.value] if fmt else []
         raise typer.Exit(agent_cli.run_agent([*argv, "--", action, *(tasks or [])]))
+
+    @app.command()
+    def allow(
+        action: Annotated[
+            str, typer.Argument(help=f"One of: {', '.join(grants_cli.ACTIONS)}.")
+        ] = "status",
+        target: Annotated[str, typer.Argument(help="With scan, the range.")] = "",
+        uses: Annotated[int, typer.Option("--uses", help="How many times. At most 20.")] = 3,
+        minutes: Annotated[int, typer.Option("--minutes", help="For how long. At most 1440.")] = 60,
+        as_json: JsonOption = False,
+        fmt: FormatOption = None,
+    ) -> None:
+        """Let agents scan your network or apply small fixes, for a while. Asks a person first."""
+        argv = ["allow", f"--uses={uses}", f"--minutes={minutes}"]
+        argv += ["--json"] if as_json else []
+        argv += ["--format", fmt.value] if fmt else []
+        raise typer.Exit(agent_cli.run_agent([*argv, "--", action, *([target] if target else [])]))
 
     @app.command()
     def hook(
