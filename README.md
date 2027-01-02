@@ -40,6 +40,8 @@ athena overview              # who can get in, what's exposed, what to fix
 athena system bottlenecks    # what's holding the machine back right now
 athena system journal        # this boot's warnings, grouped
 athena system storage        # disk health, space, RAID and swap
+athena system services       # why services fail, and what needs a restart
+athena system changes        # what changed lately, and just before a failure
 athena packages              # updates, leftovers and broken packages (dnf and apt)
 athena ask "is this wifi safe"
 athena cmd explain 'tar -xzf x.tgz'

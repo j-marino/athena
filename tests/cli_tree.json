@@ -877,6 +877,17 @@
   "--stable",
   "--window"
  ],
+ "system changes": [
+  "--detail",
+  "--finding",
+  "--format",
+  "--from-snapshot",
+  "--json",
+  "--max-bytes",
+  "--save-snapshot",
+  "--since",
+  "--stable"
+ ],
  "system journal": [
   "--detail",
   "--finding",
