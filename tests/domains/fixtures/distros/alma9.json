@@ -1,7 +1,7 @@
 {
  "schema": "athena.packages-snapshot/0",
  "kind": "packages",
- "collected_at": "2027-01-02T01:04:30+00:00",
+ "collected_at": "2027-01-02T01:14:25+00:00",
  "host": {
   "os_id": "almalinux",
   "os_version": "9.9",
@@ -15,7 +15,7 @@
   "wsl": false,
   "image_based": false
  },
- "cache_updated": "2027-01-02T01:04:26+00:00",
+ "cache_updated": "2027-01-02T01:14:21+00:00",
  "sources": {
   "security": {
    "argv": [

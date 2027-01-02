@@ -1,7 +1,7 @@
 {
  "schema": "athena.packages-snapshot/0",
  "kind": "packages",
- "collected_at": "2027-01-02T01:04:04+00:00",
+ "collected_at": "2027-01-02T01:13:59+00:00",
  "host": {
   "os_id": "alpine",
   "os_version": "3.25.1",
@@ -15,7 +15,7 @@
   "wsl": false,
   "image_based": false
  },
- "cache_updated": "2027-01-02T01:03:59+00:00",
+ "cache_updated": "2027-01-02T01:13:53+00:00",
  "sources": {
   "upgrades": {
    "argv": [

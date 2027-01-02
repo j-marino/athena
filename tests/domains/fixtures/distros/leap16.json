@@ -1,7 +1,7 @@
 {
  "schema": "athena.packages-snapshot/0",
  "kind": "packages",
- "collected_at": "2027-01-02T01:03:50+00:00",
+ "collected_at": "2027-01-02T01:13:44+00:00",
  "host": {
   "os_id": "opensuse-leap",
   "os_version": "16.0",

@@ -1,7 +1,7 @@
 {
  "schema": "athena.packages-snapshot/0",
  "kind": "packages",
- "collected_at": "2027-01-02T01:03:15+00:00",
+ "collected_at": "2027-01-02T01:13:04+00:00",
  "host": {
   "os_id": "arch",
   "os_version": "20261227.0.654923",

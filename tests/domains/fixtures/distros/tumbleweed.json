@@ -1,7 +1,7 @@
 {
  "schema": "athena.packages-snapshot/0",
  "kind": "packages",
- "collected_at": "2027-01-02T01:03:29+00:00",
+ "collected_at": "2027-01-02T01:13:21+00:00",
  "host": {
   "os_id": "opensuse-tumbleweed",
   "os_version": "20261229",
