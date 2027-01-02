@@ -576,6 +576,18 @@
     "what can i delete to free space"
    ],
    "says": "athena system storage shows each disk's space. On one that's over 85% full it measures the usual big places, such as logs, package caches and containers, and gives the command to clear each. athena fix can run most of them for you."
+  },
+  {
+   "id": "services.why",
+   "question": "Why did a service fail?",
+   "ask": [
+    "why won't my service start",
+    "why does my service keep restarting",
+    "why did this unit fail",
+    "which services crashed and why",
+    "do i need to restart any programs after an update"
+   ],
+   "says": "athena system services gives each failed or looping service its cause, from systemd and the service's own log lines, and a command to try. It also lists timers that never ran, and your programs still using files an update replaced."
   }
  ]
 }

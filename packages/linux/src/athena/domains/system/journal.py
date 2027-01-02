@@ -60,7 +60,7 @@ def template(message: str) -> str:
     return _NUMBER.sub("<NUM>", message)
 
 
-def _log_reader() -> bool:
+def is_log_reader() -> bool:
     """Whether this account sees the whole system's journal, not only its own."""
     if os.geteuid() == 0:
         return True
@@ -82,7 +82,7 @@ def collect() -> dict:
         "kind": "journal",
         "collected_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "host": system_host.describe(),
-        "log_reader": _log_reader(),
+        "log_reader": is_log_reader(),
         "sources": {
             "journal": {
                 "argv": list(result.argv),
@@ -114,14 +114,14 @@ def check_snapshot(data: object) -> dict:
     return data
 
 
-def _text(value: object) -> str:
+def field_text(value: object) -> str:
     """A journal field. journalctl gives odd bytes as a list of numbers, and huge ones as null."""
     if isinstance(value, str):
         return value
     if isinstance(value, list) and all(isinstance(b, int) and 0 <= b < 256 for b in value):
         return bytes(value).decode("utf-8", "replace")
     if isinstance(value, list):
-        return " ".join(_text(item) for item in value[:4])
+        return " ".join(field_text(item) for item in value[:4])
     return ""
 
 
@@ -148,11 +148,11 @@ def cluster(rows: list[dict]) -> list[dict]:
     """Rows grouped by program and message shape, worst and most frequent first."""
     found: dict[tuple[str, str], dict] = {}
     for row in rows:
-        name = _text(row.get("SYSLOG_IDENTIFIER")) or _text(row.get("_COMM")) or "unknown"
+        name = field_text(row.get("SYSLOG_IDENTIFIER")) or field_text(row.get("_COMM")) or "unknown"
         name = _one_line(name, 64) or "unknown"
-        message = _text(row.get("MESSAGE")) or "(no message, or too long to show)"
+        message = field_text(row.get("MESSAGE")) or "(no message, or too long to show)"
         message = _one_line(redact_secrets(message[:4000]), 600)
-        raw = _text(row.get("PRIORITY"))
+        raw = field_text(row.get("PRIORITY"))
         priority = int(raw) if raw in set("01234567") else 4
         shape = template(message)
         item = found.get((name, shape))
@@ -162,7 +162,7 @@ def cluster(rows: list[dict]) -> list[dict]:
                 "identifier": name,
                 "template": shape[:MAX_SAMPLE],
                 "sample": message[:MAX_SAMPLE],
-                "latest": _text(row.get("__REALTIME_TIMESTAMP")),
+                "latest": field_text(row.get("__REALTIME_TIMESTAMP")),
                 "priority": priority,
                 "count": 1,
             }

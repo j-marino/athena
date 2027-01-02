@@ -5,6 +5,8 @@ the same everywhere. What's left here is what only the linux part knows: what ea
 looks at, why one might not run, and a read-only way to check some of them yourself.
 """
 
+from dataclasses import replace
+
 from athena.core.report_view import Words
 
 # What each check looks at, in words a beginner knows. A check missing from here is still shown,
@@ -51,6 +53,17 @@ CHECK_NAMES = {
     "sys.journal.warnings": "what the system logged as warnings and errors this boot",
     "sys.journal.older": "the older warnings of this boot",
     "sys.journal.rarer": "the rarest kinds of warning",
+    "sys.services.system_units": "which system services failed, loop or need reloading",
+    "sys.services.user_units": "which of your own services failed, loop or need reloading",
+    "sys.services.system_timers": "whether enabled system timers ran and succeeded",
+    "sys.services.user_timers": "whether your enabled timers ran and succeeded",
+    "sys.services.system_logs": "the system logs explaining why a system service failed",
+    "sys.services.unit_logs": "the logs of every failing service beyond the first 12",
+    "sys.services.own_processes": "whether your running programs still use old, deleted files",
+    "sys.services.other_processes": (
+        "whether system and other users' programs still use old, deleted files"
+    ),
+    "sys.services.exposure": "how much systemd sandboxing network-facing services have",
     "bottleneck.pressure_cpu": "how often programs wait for the processor",
     "bottleneck.pressure_memory": "how often programs wait for memory",
     "bottleneck.pressure_io": "how often programs wait for the disk",
@@ -81,6 +94,9 @@ REASONS = {
     "output_truncated": "there was too much to read",
     "entry_limit": "only the newest 4000 lines are read",
     "too_many_kinds": "only 100 kinds are listed",
+    "too_many_units": "only the first 12 failing units per scope have their logs read",
+    "no_user_manager": "your account has no user service manager running",
+    "other_users": "they belong to other accounts, and reading them needs root",
     "missing_program": "the program for it isn't installed",
     "not_built_yet": "Athena can't check this yet",
     "cannot_read_logs": "your account can't read the system logs",
@@ -119,3 +135,6 @@ WORDS = Words(
     check_yourself=CHECK_YOURSELF,
     check_commands=CHECK_COMMANDS,
 )
+
+# The same words, with commands quoted for pasting into a shell (see tools/system/render.py).
+QUOTED_WORDS = replace(WORDS, shell_quote=True)
