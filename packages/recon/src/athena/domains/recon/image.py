@@ -23,6 +23,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from athena.core import distro
 from athena.core.findings import Finding as FileFinding
 
 SECTOR = 512
@@ -777,7 +778,8 @@ def scan(path: str, cancel=None) -> Iterator[FileFinding]:
                 f"Saw: the filesystem at sector {volume.offset} isn't FAT "
                 f"({volume.problem}).\nMeans: Athena's own reader only knows FAT, so the "
                 "Files recipe's listing is used for it instead.\n"
-                "Do: install Sleuth Kit if it isn't (sudo dnf install sleuthkit).",
+                "Do: install Sleuth Kit if it isn't. To install it, "
+                f"{distro.install_hint('sleuthkit')}.",
                 rule=META_UNREAD,
             )
         else:

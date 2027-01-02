@@ -149,7 +149,7 @@ def test_without_dnf_it_says_it_is_not_supported():
     snap = snapshot(**dict.fromkeys(packages.EVERYTHING, missing))
     report = packages.report(snap)
     assert report.findings == () and report.exit_code == 5 and report.status == "error"
-    assert "only understands dnf" in report.errors[0]
+    assert "isn't installed or can't run" in report.errors[0]
 
 
 def test_dnf_is_only_asked_from_its_cache_and_leaves_your_logs_alone(monkeypatch):
@@ -249,7 +249,7 @@ def test_the_overview_includes_security_updates():
     }
     snap = {
         "collected_at": NOW,
-        "host": {},
+        "host": {"os_id": "fedora", "os_version": "45"},
         "sources": base,
         "files": {},
         "packages": {

@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from athena.core import recipes
+from athena.core import distro, recipes
 from athena.safety import probe
 
 
@@ -44,3 +44,7 @@ def isolated_athena_folders(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(probe, "_SUDO", ())
     monkeypatch.setattr(recipes, "BUILTIN_DIR", root / "builtin-recipes")
     monkeypatch.setattr(recipes, "part_recipe_dirs", list)
+    # Hints name this machine's package manager, so tests read a fixed Fedora instead of yours.
+    release = root / "os-release"
+    release.write_text('ID=fedora\nVERSION_ID=45\nPRETTY_NAME="Fedora Linux 45"\n')
+    monkeypatch.setattr(distro, "OS_RELEASE", (release,))

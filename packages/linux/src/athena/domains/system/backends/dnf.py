@@ -2,6 +2,7 @@
 
 import re
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 from athena.contract import Action, Check, Evidence, Finding
@@ -13,6 +14,7 @@ from athena.domains.system.backends import (
     iso,
     listed,
     not_read,
+    printed,
     usable,
 )
 from athena.safety import probe
@@ -40,16 +42,22 @@ def at_once() -> int:
     return max(1, min(MAX_AT_ONCE, free // (2 * EACH)))
 
 
-def collect_sources(names: tuple[str, ...] = EVERYTHING) -> dict:
+def collect_sources(names: tuple[str, ...] = EVERYTHING, v4: bool = False) -> dict:
     """Ask dnf, only from its cache, several at once if there's memory for it.
 
     Each is a separate dnf, about 200 MB for a moment, so `check`, the slow one, runs last.
     """
     quick = [name for name in names if name != "check"]
     with ThreadPoolExecutor(max_workers=at_once()) as pool:
-        results = dict(zip(quick, pool.map(probe.run_dnf, quick), strict=True))
+        results = dict(zip(quick, pool.map(partial(probe.run_dnf, v4=v4), quick), strict=True))
+    refused = [name for name, result in results.items() if result.failure == "permission_denied"]
+    if refused and not v4:
+        with probe.dnf_cache_view() as view:
+            # One first, so the others find the index it wrote instead of each making their own.
+            for name in refused:
+                results[name] = probe.run_dnf(name, cache=view)
     if "check" in names:
-        results["check"] = probe.run_dnf("check")
+        results["check"] = probe.run_dnf("check", v4=v4)
     return {name: as_source(result) for name, result in results.items()}
 
 
@@ -96,7 +104,7 @@ def _short(nevra: str) -> str:
     return match["name"] if match else nevra
 
 
-def security(snapshot: dict) -> tuple[list[Finding], list[Check]]:
+def security(snapshot: dict, advisories=parse_advisories) -> tuple[list[Finding], list[Check]]:
     """Security fixes and ordinary updates, for the overview too."""
     sources = snapshot["sources"]
     findings, checks = [], []
@@ -104,35 +112,36 @@ def security(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     note = "" if age is None else f" This is from repository data {age} days old."
     basis = "From dnf's already downloaded repository data." + note
     source = sources.get("security")
+    # What dnf printed is real even if it then failed partway. Only "none" needs a full answer.
+    found = advisories(printed(source))
+    count = sum(len(ids) for ids in found.values())
+    if count:
+        severity = next((_SEVERE[s] for s in ("Critical", "Important") if found.get(s)), "low")
+        levels = ", ".join(f"{len(ids)} {name.lower()}" for name, ids in sorted(found.items()))
+        findings.append(
+            finding(
+                "updates.security",
+                "packages:security",
+                severity,
+                "certain",
+                basis,
+                f"{count} security update{'s' if count != 1 else ''} waiting: {levels}",
+                "These fix known security problems in programs you have installed.",
+                Action(
+                    "upgrade",
+                    "To install them",
+                    _UPGRADE_SECURITY,
+                    "system_change",
+                    needs_root=True,
+                    needs_network=True,
+                    undo=_UNDO,
+                ),
+                evidence=(Evidence("security", "metric", "advisories", count),),
+            )
+        )
     if usable(source):
         checks.append(Check("updates.security", "ran"))
-        found = parse_advisories(source["stdout"])
-        count = sum(len(ids) for ids in found.values())
-        if count:
-            severity = next((_SEVERE[s] for s in ("Critical", "Important") if found.get(s)), "low")
-            levels = ", ".join(f"{len(ids)} {name.lower()}" for name, ids in sorted(found.items()))
-            findings.append(
-                finding(
-                    "updates.security",
-                    "packages:security",
-                    severity,
-                    "certain",
-                    basis,
-                    f"{count} security update{'s' if count != 1 else ''} waiting: {levels}",
-                    "These fix known security problems in programs you have installed.",
-                    Action(
-                        "upgrade",
-                        "To install them",
-                        _UPGRADE_SECURITY,
-                        "system_change",
-                        needs_root=True,
-                        needs_network=True,
-                        undo=_UNDO,
-                    ),
-                    evidence=(Evidence("security", "metric", "advisories", count),),
-                )
-            )
-        else:
+        if not count:
             findings.append(
                 finding(
                     "updates.no_security",
@@ -147,44 +156,44 @@ def security(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     else:
         checks.append(not_read("updates.security", source))
     source = sources.get("upgrades")
+    upgrades, replaced = parse_upgrades(printed(source))
+    if upgrades:
+        findings.append(
+            finding(
+                "updates.available",
+                "packages:upgrades",
+                "info",
+                "certain",
+                basis,
+                f"{len(upgrades)} updates are available",
+                f"For example: {listed(upgrades)}.",
+                Action(
+                    "upgrade",
+                    "To install them",
+                    ("sudo", "dnf", "upgrade"),
+                    "system_change",
+                    needs_root=True,
+                    needs_network=True,
+                    undo=_UNDO,
+                ),
+            )
+        )
+    if replaced:
+        findings.append(
+            finding(
+                "updates.replaced",
+                "packages:obsoleted",
+                "low",
+                "certain",
+                basis,
+                f"An update would replace {len(replaced)} installed packages",
+                f"{listed(sorted(set(replaced)))}. Another package says it takes over from "
+                "these, often from a repository you added. dnf shows what it would do and asks "
+                "first, so read that list before you agree.",
+            )
+        )
     if usable(source, (100,)):
         checks.append(Check("updates.upgrades", "ran"))
-        upgrades, replaced = parse_upgrades(source["stdout"])
-        if upgrades:
-            findings.append(
-                finding(
-                    "updates.available",
-                    "packages:upgrades",
-                    "info",
-                    "certain",
-                    basis,
-                    f"{len(upgrades)} updates are available",
-                    f"For example: {listed(upgrades)}.",
-                    Action(
-                        "upgrade",
-                        "To install them",
-                        ("sudo", "dnf", "upgrade"),
-                        "system_change",
-                        needs_root=True,
-                        needs_network=True,
-                        undo=_UNDO,
-                    ),
-                )
-            )
-        if replaced:
-            findings.append(
-                finding(
-                    "updates.replaced",
-                    "packages:obsoleted",
-                    "low",
-                    "certain",
-                    basis,
-                    f"An update would replace {len(replaced)} installed packages",
-                    f"{listed(sorted(set(replaced)))}. Another package says it takes over from "
-                    "these, often from a repository you added. dnf shows what it would do and asks "
-                    "first, so read that list before you agree.",
-                )
-            )
     else:
         checks.append(not_read("updates.upgrades", source))
     if age is not None and age > STALE_DAYS:

@@ -27,7 +27,7 @@ from rich.text import Text
 
 from athena.contract import Finding
 from athena.core.sanitize import sanitize, strip_ansi
-from athena.domains.recon import bluetooth, network
+from athena.domains.recon import asn, bluetooth, network
 
 SCHEMA = "athena.recon-map/1"
 
@@ -217,9 +217,7 @@ def merge(
         if not conn.get("owner_names") and any(
             n.get("place") == "internet" for n in conn.get("nodes", [])
         ):
-            notes.append(
-                "Owner names need the DB-IP owner database: sudo dnf install dbip-lite-asn."
-            )
+            notes.append(f"Owner names need the DB-IP owner database: {asn.install_hint()}.")
 
     # ---- Bluetooth.
     present = state.get("present", True)

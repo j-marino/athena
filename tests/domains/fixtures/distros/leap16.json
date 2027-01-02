@@ -1,0 +1,84 @@
+{
+ "schema": "athena.packages-snapshot/0",
+ "kind": "packages",
+ "collected_at": "2027-01-02T01:13:44+00:00",
+ "host": {
+  "os_id": "opensuse-leap",
+  "os_version": "16.0",
+  "os_like": "suse opensuse",
+  "arch": "x86_64",
+  "init": "unknown",
+  "managers": [
+   "zypper"
+  ],
+  "container": true,
+  "wsl": false,
+  "image_based": false
+ },
+ "cache_updated": "",
+ "sources": {
+  "security": {
+   "argv": [
+    "zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "list-patches",
+    "--category",
+    "security"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "Loading repository data...\nReading installed packages...\nNo updates found.\n\nConsidering 0 out of 2 applicable patches:\n0 patches needed (0 security patches)\n\n",
+   "truncated": false
+  },
+  "upgrades": {
+   "argv": [
+    "zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "list-updates"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "Loading repository data...\nReading installed packages...\nS  | Repository      | Name                       | Current Version    | Available Version       | Arch\n---+-----------------+----------------------------+--------------------+-------------------------+-------\nv  | repo-oss (16.0) | patterns-base-fips         | 20241218-lp160.5.1 | 20241218+leap-lp160.1.1 | x86_64\nv  | repo-oss (16.0) | patterns-base-minimal_base | 20241218-lp160.5.1 | 20241218+leap-lp160.1.1 | x86_64\n",
+   "truncated": false
+  },
+  "unneeded": {
+   "argv": [
+    "zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "packages",
+    "--unneeded"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "Loading repository data...\nReading installed packages...\nNo packages found.\n",
+   "truncated": false
+  },
+  "extras": {
+   "argv": [
+    "zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "packages",
+    "--orphaned"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "Loading repository data...\nReading installed packages...\nS  | Repository | Name                          | Version        | Arch\n---+------------+-------------------------------+----------------+-------\ni+ | @System    | Leap-release-appliance-docker | 16.0-lp160.2.1 | noarch\n",
+   "truncated": false
+  },
+  "held": {
+   "argv": [
+    "zypper",
+    "--non-interactive",
+    "locks"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "\nThere are no package locks defined.\n\n",
+   "truncated": false
+  }
+ }
+}

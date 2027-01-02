@@ -1,0 +1,96 @@
+{
+ "schema": "athena.packages-snapshot/0",
+ "kind": "packages",
+ "collected_at": "2027-01-02T01:14:25+00:00",
+ "host": {
+  "os_id": "almalinux",
+  "os_version": "9.9",
+  "os_like": "rhel centos fedora",
+  "arch": "x86_64",
+  "init": "unknown",
+  "managers": [
+   "dnf"
+  ],
+  "container": true,
+  "wsl": false,
+  "image_based": false
+ },
+ "cache_updated": "2027-01-02T01:14:21+00:00",
+ "sources": {
+  "security": {
+   "argv": [
+    "dnf",
+    "-C",
+    "-q",
+    "--setopt=cachedir=/var/cache/dnf",
+    "--setopt=logdir=(temporary)",
+    "updateinfo",
+    "list",
+    "--security"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "ALSA-2026:100686 Important/Sec. curl-minimal-7.76.1-44.el9_9.1.x86_64\nALSA-2026:113916 Important/Sec. dbus-1:1.12.20-10.el9_9.1.x86_64\nALSA-2026:113916 Important/Sec. dbus-common-1:1.12.20-10.el9_9.1.noarch\nALSA-2026:113916 Important/Sec. dbus-libs-1:1.12.20-10.el9_9.1.x86_64\nALSA-2026:115016 Important/Sec. expat-2.5.0-9.el9_9.11.x86_64\nALSA-2026:100679 Important/Sec. expat-2.5.0-9.el9_9.8.x86_64\nALSA-2026:109517 Moderate/Sec.  glib2-2.68.4-29.el9_9.2.x86_64\nALSA-2026:110819 Important/Sec. glibc-2.34-290.el9_9.2.x86_64\nALSA-2026:115930 Important/Sec. glibc-2.34-290.el9_9.3.x86_64\nALSA-2026:110819 Important/Sec. glibc-common-2.34-290.el9_9.2.x86_64\nALSA-2026:115930 Important/Sec. glibc-common-2.34-290.el9_9.3.x86_64\nALSA-2026:110819 Important/Sec. glibc-minimal-langpack-2.34-290.el9_9.2.x86_64\nALSA-2026:115930 Important/Sec. glibc-minimal-langpack-2.34-290.el9_9.3.x86_64\nALSA-2026:113965 Low/Sec.       gnupg2-2.3.3-6.el9_9.x86_64\nALSA-2026:99715  Important/Sec. krb5-libs-1.21.1-10.el9_9.2.x86_64\nALSA-2026:100686 Important/Sec. libcurl-minimal-7.76.1-44.el9_9.1.x86_64\nALSA-2026:106120 Moderate/Sec.  libmodulemd-2.13.0-3.el9_9.x86_64\nALSA-2026:117416 Moderate/Sec.  libxml2-2.9.13-18.el9_9.2.x86_64\nALSA-2026:109348 Important/Sec. libzstd-1.5.5-1.el9_9.1.x86_64\nALSA-2026:111466 Important/Sec. openssl-1:3.5.10-1.el9_9.x86_64\nALSA-2026:111466 Important/Sec. openssl-libs-1:3.5.10-1.el9_9.x86_64\nALSA-2026:109345 Important/Sec. python3-3.9.25-17.el9_9.1.x86_64\nALSA-2026:104736 Moderate/Sec.  python3-3.9.25-17.el9_9.x86_64\nALSA-2026:109345 Important/Sec. python3-libs-3.9.25-17.el9_9.1.x86_64\nALSA-2026:104736 Moderate/Sec.  python3-libs-3.9.25-17.el9_9.x86_64\nALSA-2026:111400 Moderate/Sec.  python3-rpm-4.16.1.3-45.el9_9.x86_64\nALSA-2026:111400 Moderate/Sec.  rpm-4.16.1.3-45.el9_9.x86_64\nALSA-2026:111400 Moderate/Sec.  rpm-build-libs-4.16.1.3-45.el9_9.x86_64\nALSA-2026:111400 Moderate/Sec.  rpm-libs-4.16.1.3-45.el9_9.x86_64\nALSA-2026:111400 Moderate/Sec.  rpm-sign-libs-4.16.1.3-45.el9_9.x86_64\nALSA-2026:121299 Important/Sec. shadow-utils-2:4.9-17.el9_9.1.x86_64\nALSA-2026:104830 Important/Sec. sqlite-libs-3.34.1-12.el9_9.x86_64\nALSA-2026:120656 Important/Sec. sqlite-libs-3.34.1-13.el9_9.x86_64\nALSA-2026:100487 Important/Sec. vim-minimal-2:8.2.2637-44.el9_9.x86_64\n",
+   "truncated": false
+  },
+  "upgrades": {
+   "argv": [
+    "dnf",
+    "-C",
+    "-q",
+    "--setopt=cachedir=/var/cache/dnf",
+    "--setopt=logdir=(temporary)",
+    "check-upgrade"
+   ],
+   "exit_code": 100,
+   "failure": "failed",
+   "stdout": "\ncurl-minimal.x86_64                      7.76.1-44.el9_9.1                baseos\ndbus.x86_64                              1:1.12.20-10.el9_9.1             baseos\ndbus-common.noarch                       1:1.12.20-10.el9_9.1             baseos\ndbus-libs.x86_64                         1:1.12.20-10.el9_9.1             baseos\nexpat.x86_64                             2.5.0-9.el9_9.11                 baseos\nglib2.x86_64                             2.68.4-29.el9_9.2                baseos\nglibc.x86_64                             2.34-290.el9_9.3                 baseos\nglibc-common.x86_64                      2.34-290.el9_9.3                 baseos\nglibc-minimal-langpack.x86_64            2.34-290.el9_9.3                 baseos\ngnupg2.x86_64                            2.3.3-6.el9_9                    baseos\ngnutls.x86_64                            3.8.10-10.el9_9                  baseos\nkrb5-libs.x86_64                         1.21.1-10.el9_9.2                baseos\nlibcurl-minimal.x86_64                   7.76.1-44.el9_9.1                baseos\nlibmodulemd.x86_64                       2.13.0-3.el9_9                   baseos\nlibxml2.x86_64                           2.9.13-18.el9_9.2                baseos\nlibzstd.x86_64                           1.5.5-1.el9_9.1                  baseos\nopenssl.x86_64                           1:3.5.10-1.el9_9                 baseos\nopenssl-fips-provider.x86_64             1:3.5.10-1.el9_9                 baseos\nopenssl-libs.x86_64                      1:3.5.10-1.el9_9                 baseos\npython3.x86_64                           3.9.25-17.el9_9.1                baseos\npython3-libs.x86_64                      3.9.25-17.el9_9.1                baseos\npython3-rpm.x86_64                       4.16.1.3-45.el9_9                baseos\nrpm.x86_64                               4.16.1.3-45.el9_9                baseos\nrpm-build-libs.x86_64                    4.16.1.3-45.el9_9                baseos\nrpm-libs.x86_64                          4.16.1.3-45.el9_9                baseos\nrpm-sign-libs.x86_64                     4.16.1.3-45.el9_9                baseos\nshadow-utils.x86_64                      2:4.9-17.el9_9.1                 baseos\nsqlite-libs.x86_64                       3.34.1-13.el9_9                  baseos\nsystemd.x86_64                           252-79.el9_9.4.alma.1            baseos\nsystemd-libs.x86_64                      252-79.el9_9.4.alma.1            baseos\nsystemd-pam.x86_64                       252-79.el9_9.4.alma.1            baseos\nsystemd-rpm-macros.noarch                252-79.el9_9.4.alma.1            baseos\nvim-minimal.x86_64                       2:8.2.2637-44.el9_9              baseos\n",
+   "truncated": false
+  },
+  "unneeded": {
+   "argv": [
+    "dnf",
+    "-C",
+    "-q",
+    "--setopt=cachedir=/var/cache/dnf",
+    "--setopt=logdir=(temporary)",
+    "repoquery",
+    "--unneeded"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "\n",
+   "truncated": false
+  },
+  "extras": {
+   "argv": [
+    "dnf",
+    "-C",
+    "-q",
+    "--setopt=cachedir=/var/cache/dnf",
+    "--setopt=logdir=(temporary)",
+    "repoquery",
+    "--extras"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "\n",
+   "truncated": false
+  },
+  "duplicates": {
+   "argv": [
+    "dnf",
+    "-C",
+    "-q",
+    "--setopt=cachedir=/var/cache/dnf",
+    "--setopt=logdir=(temporary)",
+    "repoquery",
+    "--duplicates"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "\n",
+   "truncated": false
+  }
+ }
+}
