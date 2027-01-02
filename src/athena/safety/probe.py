@@ -314,6 +314,11 @@ def _sudo() -> str | None:
     return None
 
 
+def system_program(name: str) -> str | None:
+    """A program's path in the system's own folders, or None. Your own PATH isn't used."""
+    return _sudo() if name == "sudo" else shutil.which(name, path=_SYSTEM_PATH)
+
+
 def person_refused(question: str) -> str:
     """Ask for the sudo password, to know a person agreed. Empty if they did, or why not.
 

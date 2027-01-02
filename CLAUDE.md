@@ -29,7 +29,7 @@ Commit only when the tests exit with `0`. Don't judge by the word "passed".
 
 `tests/test_architecture.py` and Ruff enforce imports, no AI libraries, which files may start programs, no background processes, plain-text widgets and style. If one fails, fix the code, not the list. The rest is yours:
 
-- Never run challenge or untrusted files. Their tools run only through `core/sandbox.py`, and system checks only through the lists in `safety/probe.py`. Suggested commands are for a person to copy or confirm.
+- Never run challenge or untrusted files. Their tools run only through `core/sandbox.py`, and system checks only through the lists in `safety/probe.py`. Suggested commands are for a person to copy or confirm. Fixes run only from the list in `safety/apply.py`, once a person agreed or allowed it.
 - Contact only what a person enrolled: web scope, LAN scope, fleet.
 - Never call something fine if it wasn't checked. Say `skipped`, `failed` or `unsupported`.
 - Never store Wi-Fi history or other people's device or network names, except the opt-in Bluetooth memory.

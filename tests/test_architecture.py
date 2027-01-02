@@ -388,6 +388,7 @@ MAY_START_PROGRAMS = {
     "core/sandbox.py",
     "core/ssh_sign.py",
     "core/update.py",
+    "safety/apply.py",  # Fixes on its list, once a person agreed or allowed it.
     "safety/probe.py",  # Only commands on its list.
     "tools/background/cli.py",
     "tools/fleet/cli.py",
