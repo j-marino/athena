@@ -7,7 +7,8 @@ speak its real formats. The other holds this machine, running the same code as
 
     uv run python scripts/iot_lab.py                 run every check, in about a minute
     uv run python scripts/iot_lab.py --show          also print what a person would see
-    uv run python scripts/iot_lab.py --pcap FILE     also record the lab's traffic
+    uv run python scripts/iot_lab.py --pcap FILE     also record the deep scan's traffic
+    uv run python scripts/iot_lab.py --map FILE      also draw the deep scan as a web page
 
 Names, serials and addresses here are made up. 192.0.2.0/24 is set aside for examples.
 """
@@ -413,10 +414,10 @@ def check(found: dict, mode: int, problems: list[str]) -> None:
 NO_MAPS = "recon.network.upnp_maps"
 
 
-def machine_side(name: str, show: bool, pcap: str) -> int:
+def machine_side(name: str, show: bool, pcap: str, picture: str) -> int:
     from rich.console import Console
 
-    from athena.domains.recon import network
+    from athena.domains.recon import map_svg, netmap, network
     from athena.tools.recon import cli_network, lan_hear, lan_scan
 
     child = subprocess.Popen(
@@ -469,6 +470,9 @@ def machine_side(name: str, show: bool, pcap: str) -> int:
             view = cli_network.view(data, findings, checks)
             for part in cli_network.rv.renderables(view, True, False, tip=""):
                 console.print(part)
+        if picture:
+            graph = netmap.merge([network.graph(data)], findings={"network": findings}, names=True)
+            Path(picture).write_text(map_svg.html(graph), encoding="utf-8")
         for problem in problems:
             print(f"PROBLEM  {problem}")
         return 1 if problems else 0
@@ -482,19 +486,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--show", action="store_true")
     parser.add_argument("--pcap", default="")
+    parser.add_argument("--map", default="")
     parser.add_argument("--inside", default="", help=argparse.SUPPRESS)
     parser.add_argument("--devices", action="store_true", help=argparse.SUPPRESS)
     options = parser.parse_args()
     if options.devices:
         devices_side()
     if options.inside:
-        return machine_side(options.inside, options.show, options.pcap)
+        return machine_side(options.inside, options.show, options.pcap, options.map)
     # Each mode gets its own closed network, so they can run side by side.
     runs = []
     for mode in MODES:
         words = ["unshare", "-Urn", sys.executable, __file__, "--inside", mode]
         words += ["--show"] if options.show else []
         words += ["--pcap", options.pcap] if options.pcap and mode == "deep" else []
+        words += ["--map", options.map] if options.map and mode == "deep" else []
         runs.append(subprocess.Popen(words, stdout=subprocess.PIPE, text=True))
     for run_ in runs:
         print(run_.communicate()[0], end="")

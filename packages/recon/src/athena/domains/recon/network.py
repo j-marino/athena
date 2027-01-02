@@ -451,6 +451,14 @@ TAILSCALE_PORT = 41641  # UDP, its default (tailscale.com/kb/1082/firewall-ports
 CARRIER = ipaddress.ip_network("100.64.0.0/10")  # RFC 6598 shared address space.
 
 
+# How each system names itself when it asks for an address (DHCP option 60).
+_DHCP = (
+    (r"android-dhcp", "phone", "Android"),
+    (r"msft ", "computer", "Windows"),
+    (r"dhcpcd-.*linux", "computer", "Linux"),
+)
+
+
 def classify(device: dict) -> dict:
     """A device's kind, how sure that is, and why. A guess from what it said, so never certain."""
     if device.get("gateway"):
@@ -499,6 +507,11 @@ def classify(device: dict) -> dict:
         add("phone", 1, "it uses a private (random) hardware address, as phones do", "address")
     if {"Dropbox", "Steam"} & set(device.get("programs", [])):
         add("computer", 3, "it runs a desktop program", "programs")
+    for pattern, kind, words in _DHCP:
+        if re.match(pattern, device.get("dhcp", ""), re.IGNORECASE):
+            add(kind, 4, f"it asked for its address the way {words} does", "dhcp")
+    if any(re.match(r"android[-_]", n, re.IGNORECASE) for n in device.get("names", [])):
+        add("phone", 3, "its name starts with android", "model")
     if device.get("netbios"):
         add("computer", 1, "it has a Windows network name", "netbios")
     if not score:
@@ -601,6 +614,9 @@ def _device(address: str, raw: dict, gateway: bool) -> dict:
         "why_open": said["why_open"],
         "firmware": said["firmware"],
         "banners": said["banners"],
+        "dhcp": text((raw.get("dhcp") or {}).get("vendor", ""), 60)
+        if isinstance(raw.get("dhcp"), dict)
+        else "",
         "programs": [text(p, 20) for p in _strings(raw.get("programs"))][:5],
         "asks_for": [text(a, 40) for a in _strings(raw.get("asks_for"))][:8],
         "services": sorted(set(services)),
@@ -1646,6 +1662,7 @@ def graph(data: dict) -> dict:
                 "id": node_id,
                 "role": role,
                 "kind": device["kind"],
+                "what": device["what"],
                 "confidence": device["confidence"],
                 "label": shown_name(device),
                 "own_label": device["label"],

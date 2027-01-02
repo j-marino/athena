@@ -678,10 +678,13 @@
  ],
  "recon map": [
   "--ascii",
+  "--deep",
   "--detail",
+  "--force",
   "--format",
   "--json",
   "--names",
+  "--save",
   "--scan",
   "--yes",
   "-y"
@@ -750,6 +753,17 @@
  ],
  "recon network scope remove": [
   "value"
+ ],
+ "recon packets": [
+  "--brief",
+  "--detail",
+  "--details",
+  "--finding",
+  "--format",
+  "--json",
+  "--max-bytes",
+  "--stable",
+  "file"
  ],
  "recon public": [
   "--brief",

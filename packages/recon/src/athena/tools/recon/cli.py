@@ -14,6 +14,7 @@ from athena.tools.recon import (
     cli_here,
     cli_map,
     cli_network,
+    cli_packets,
     cli_public,
     cli_radio,
     cli_usb,
@@ -33,6 +34,8 @@ athena recon radio devices            devices from past searches, if you remembe
 athena recon public           what the internet sees of this connection
 athena recon here             what this machine can tell about its network, sending nothing
 athena recon network scan     the devices on your own network, in a range you added
+athena recon network listen   hear what devices announce, without asking them
+athena recon packets FILE     explain a packet capture: devices, contacts, faults
 athena recon map              your network, Bluetooth and the internet, drawn as a tree
 athena recon --details       every explanation and command
 athena recon --brief          only what needs attention, or couldn't be checked
@@ -66,3 +69,4 @@ cli_public.register(app)
 cli_here.register(app)
 cli_network.register(app)
 cli_map.register(app)
+cli_packets.register(app)
