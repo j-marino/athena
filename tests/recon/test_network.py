@@ -8,6 +8,7 @@ if a real socket is made.
 import ipaddress
 import json
 import os
+import re
 import socket
 import struct
 import threading
@@ -87,13 +88,72 @@ def printer_mdns(name: str = HOSTILE) -> bytes:
     )
 
 
-IGD_XML = b"""<?xml version="1.0"?>
+WAN = "urn:schemas-upnp-org:service:WANIPConnection:1"
+
+
+def igd_xml(control: str = "/ctl/IPConn") -> bytes:
+    return f"""<?xml version="1.0"?>
 <root xmlns="urn:schemas-upnp-org:device-1-0"><device>
 <deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType>
 <friendlyName>[bold]Home Hub\x1b[2J</friendlyName><manufacturer>Example</manufacturer>
 <modelName>Hub 6</modelName>
-<serviceList><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>
-</service></serviceList></device></root>"""
+<serviceList><service><serviceType>{WAN}</serviceType>
+<controlURL>{control}</controlURL></service></serviceList></device></root>""".encode()
+
+
+IGD_XML = igd_xml()
+# Port maps the fake router keeps: one on for a camera, one off, one to an address off the scope.
+MAP_CAMERA = {
+    "NewRemoteHost": "",
+    "NewExternalPort": "8443",
+    "NewProtocol": "TCP",
+    "NewInternalPort": "443",
+    "NewInternalClient": CAMERA,
+    "NewEnabled": "1",
+    "NewPortMappingDescription": "[bold]Cam\x1b web",
+}
+MAP_PHONE_OFF = dict(
+    MAP_CAMERA, NewExternalPort="62000", NewProtocol="UDP", NewInternalPort="62078",
+    NewInternalClient=PHONE, NewEnabled="0", NewPortMappingDescription="Off",
+)  # fmt: skip
+MAP_ELSEWHERE = dict(
+    MAP_CAMERA, NewExternalPort="9000", NewInternalPort="9000",
+    NewInternalClient="203.0.113.9", NewPortMappingDescription="Elsewhere",
+)  # fmt: skip
+
+
+def soap_response(action: str, values: dict) -> bytes:
+    inside = "".join(f"<{k}>{v}</{k}>" for k, v in values.items())
+    return (
+        '<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
+        f'<s:Body><u:{action}Response xmlns:u="{WAN}">{inside}</u:{action}Response>'
+        "</s:Body></s:Envelope>"
+    ).encode()
+
+
+def soap_fault(code: int) -> bytes:
+    return (
+        '<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
+        "<s:Body><s:Fault><faultcode>s:Client</faultcode><detail><UPnPError>"
+        f"<errorCode>{code}</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>"
+    ).encode()
+
+
+def wsd_reply(types: str, scopes: str, xaddrs: str = "http://203.0.113.9/dev") -> bytes:
+    """A WS-Discovery ProbeMatches, with an address that points off the scope."""
+    return (
+        '<?xml version="1.0"?><soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
+        'xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery"><soap:Body>'
+        f"<d:ProbeMatches><d:ProbeMatch><d:Types>{types}</d:Types>"
+        f"<d:Scopes>{scopes}</d:Scopes><d:XAddrs>{xaddrs}</d:XAddrs></d:ProbeMatch>"
+        "</d:ProbeMatches></soap:Body></soap:Envelope>"
+    ).encode()
+
+
+CAMERA_WSD = wsd_reply(
+    "dn:NetworkVideoTransmitter",
+    "onvif://www.onvif.org/name/Front%20door onvif://www.onvif.org/hardware/ABC",
+)
 
 
 class Clock:
@@ -112,8 +172,18 @@ class Clock:
 class FakeLan:
     """Devices that answer like real ones. Records every packet, so tests can check them."""
 
-    def __init__(self, clock: Clock, ssdp_location: str = f"http://{ROUTER}:5000/desc.xml"):
+    def __init__(
+        self,
+        clock: Clock,
+        ssdp_location: str = f"http://{ROUTER}:5000/desc.xml",
+        control: str = "/ctl/IPConn",
+    ):
         self.clock = clock
+        self.control = control
+        self.outside = "81.2.69.142"  # A public address: its kind is read, never printed.
+        self.mappings = [MAP_CAMERA, MAP_PHONE_OFF, MAP_ELSEWHERE]
+        self.maps_fault = 0  # When set, every port-map question gets this fault.
+        self.wsd = [(CAMERA, CAMERA_WSD)]
         self.sent: list[tuple[float, str, object]] = []
         self.lock = threading.Lock()
         self.devices = {
@@ -151,7 +221,10 @@ class FakeLan:
             PLUG: "24:0a:c4:00:00:04",
             PHONE: "da:a1:19:00:00:05",
         }
-        found.update({a: {"mac": m, "state": "REACHABLE"} for a, m in macs.items()})
+        # A device a test removed from `devices` has left the table, as a phone that went to sleep.
+        found.update(
+            {a: {"mac": m, "state": "REACHABLE"} for a, m in macs.items() if a in self.devices}
+        )
         return found
 
     @staticmethod
@@ -163,11 +236,25 @@ class FakeLan:
         }
         return {mac: names.get(mac[:2], "") for mac in macs}
 
+    def soap(self, request: httpx.Request) -> httpx.Response:
+        action = request.headers["SOAPAction"].split("#")[-1].strip('"')
+        if self.maps_fault:
+            return httpx.Response(500, content=soap_fault(self.maps_fault))
+        if action == "GetExternalIPAddress":
+            reply = {"NewExternalIPAddress": self.outside}
+            return httpx.Response(200, content=soap_response(action, reply))
+        index = int(re.search(rb"<NewPortMappingIndex>(\d+)<", request.content)[1])
+        if index >= len(self.mappings):
+            return httpx.Response(500, content=soap_fault(713))
+        return httpx.Response(200, content=soap_response(action, self.mappings[index]))
+
     def transport(self) -> httpx.MockTransport:
         def handle(request: httpx.Request) -> httpx.Response:
             self.requests.append(request)
+            if request.method == "POST":
+                return self.soap(request)
             if request.url.path == "/desc.xml":
-                return httpx.Response(200, content=IGD_XML)
+                return httpx.Response(200, content=igd_xml(self.control))
             if request.url.host == CAMERA:
                 return httpx.Response(
                     200,
@@ -212,6 +299,9 @@ class FakeSocket:
         if where == lan_scan.MDNS:
             self._log("mdns", host)
             self.queue += [(data, (source, 5353)) for source, data in self.lan.mdns]
+        elif where == lan_scan.WSD:
+            self._log("wsd", host)
+            self.queue += [(data, (source, 3702)) for source, data in self.lan.wsd]
         elif where == lan_scan.SSDP:
             self._log("ssdp", host)
             self.queue += [(data, (source, 1900)) for source, data in self.lan.ssdp]
@@ -483,7 +573,7 @@ def test_everything_unicast_goes_inside_the_range(scanned):
     scope = ipaddress.ip_network(RANGE)
     for _time, what, where in lan.sent:
         host = where[0] if isinstance(where, tuple) else where
-        if what in ("mdns", "ssdp"):
+        if what in ("mdns", "ssdp", "wsd"):
             assert host in ("224.0.0.251", "239.255.255.250")
         else:
             assert ipaddress.ip_address(host) in scope, (what, where)
@@ -705,7 +795,8 @@ def test_the_memory_file_is_private_and_holds_no_network_name(scans, monkeypatch
     saved = json.loads(file.read_text())
     assert list(saved["ranges"]) == [RANGE]
     device = saved["ranges"][RANGE]["devices"]["d0:1b:f4:00:00:01"]
-    assert set(device) == {"maker", "names", "kind", "label", "first_seen", "last_seen", "scans"}
+    keys = {"maker", "names", "kind", "label", "first_seen", "last_seen", "scans", "ports"}
+    assert set(device) == keys
     raw = file.read_text().casefold()
     for word in ("ssid", "bssid", "wifi", "wlan0", ROUTER, CAMERA, "location", "192.168.1.1"):
         assert word.casefold() not in raw.replace(RANGE.casefold(), ""), word
@@ -787,3 +878,339 @@ def test_a_hand_edited_memory_file_is_checked(scans):
     os.chmod(file, 0o644)
     lan_store.save_memory(memory)
     assert oct(file.stat().st_mode & 0o777) == "0o600"
+
+
+# ---- UPnP port maps: read only, inside the scope
+
+
+def _findings(data, rule):
+    return [f for f in network.judge(data)[0] if f.rule == rule]
+
+
+def test_each_open_door_says_where_it_leads_and_how_to_close_it(scanned):
+    data, lan = scanned
+    doors = _findings(data, "recon.network.port_open")
+    assert len(doors) == 2  # The map that's switched off isn't open.
+    camera = next(f for f in doors if "8443" in f.title)
+    assert camera.severity == "medium"  # The router's outside address is public.
+    assert "Front door" in camera.title and "TCP" in camera.title
+    assert "Cam web" in camera.detail and "\x1b" not in camera.detail
+    assert "delete the rule" in camera.detail and "Do:" in camera.detail
+    elsewhere = next(f for f in doors if "9000" in f.title)
+    assert "outside your scope" in elsewhere.title or "outside your scope" in elsewhere.detail
+    assert "203.0.113.9" not in json.dumps([f.title + f.detail for f in doors])
+    assert data["steps"]["upnp_maps"] == {"status": "ran"}
+    # The outside address is read as a kind only: never printed, never kept.
+    everything = json.dumps([f.title + f.detail for f in network.judge(data)[0]])
+    assert "81.2.69.142" not in everything
+    assert "81.2.69.142" not in json.dumps(data["hosts"][ROUTER].get("port_maps"))
+    assert data["hosts"][ROUTER]["port_maps"]["outside"] == "public"
+
+
+def test_the_scan_sends_only_the_two_read_actions(scanned):
+    _data, lan = scanned
+    posts = [r for r in lan.requests if r.method == "POST"]
+    assert posts  # The port maps were asked.
+    assert {r.headers["SOAPAction"] for r in posts} == {
+        f'"{WAN}#GetExternalIPAddress"',
+        f'"{WAN}#GetGenericPortMappingEntry"',
+    }
+    for request in posts:
+        assert b"AddPortMapping" not in request.content
+        assert b"DeletePortMapping" not in request.content
+
+
+def test_only_two_read_actions_can_be_built():
+    assert lan_wire.PORT_MAP_ACTIONS == ("GetExternalIPAddress", "GetGenericPortMappingEntry")
+    for action in (
+        "AddPortMapping",
+        "DeletePortMapping",
+        "SetConnectionType",
+        "GetExternalIPAddress;x",
+    ):
+        with pytest.raises(ValueError):
+            lan_wire.soap_request(action, WAN)
+    with pytest.raises(ValueError):
+        lan_wire.soap_request("GetExternalIPAddress", "urn:schemas-upnp-org:service:Other:1")
+    for index in (None, True, -1, 1000):
+        with pytest.raises(ValueError):
+            lan_wire.soap_request("GetGenericPortMappingEntry", WAN, index)
+    headers, body = lan_wire.soap_request("GetGenericPortMappingEntry", WAN, 19)
+    assert headers["SOAPAction"] == f'"{WAN}#GetGenericPortMappingEntry"'
+    assert b"<NewPortMappingIndex>19</NewPortMappingIndex>" in body
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        f"http://{PHONE}:5000/ctl",  # Another device in the range, not the one that answered.
+        "http://8.8.8.8/ctl",  # Outside the range.
+        f"http://user@{ROUTER}/ctl",  # With a login in the address.
+        "file:///etc/passwd",
+    ],
+)
+def test_a_control_address_elsewhere_is_refused_and_never_asked(control):
+    clock = Clock()
+    data, lan = run_scan(FakeLan(clock, control=control), clock=clock)
+    assert not [r for r in lan.requests if r.method == "POST"]
+    assert data["refused"]
+    assert data["steps"]["upnp_maps"]["status"] == "failed"
+
+
+@pytest.mark.parametrize(
+    ("handler", "error"),
+    [
+        (
+            lambda request: httpx.Response(302, headers={"location": "http://203.0.113.9/"}),
+            "redirect",
+        ),
+        (lambda request: httpx.Response(200, content=b"x" * (lan_wire.MAX_XML + 5)), "too_big"),
+        (
+            lambda request: (_ for _ in ()).throw(httpx.ReadTimeout("slow", request=request)),
+            "no_answer",
+        ),
+    ],
+)
+def test_a_hostile_port_map_answer_is_not_followed_or_kept(handler, error):
+    clock = Clock()
+    lan = FakeLan(clock)
+    seen = []
+
+    def record(request):
+        seen.append(request)
+        return handler(request)
+
+    net = lan_scan.Net(lan.socket, httpx.MockTransport(record))
+    pacer = lan_scan.Pacer(50, 120, clock=clock, sleep=clock.sleep)
+    headers, body = lan_wire.soap_request("GetExternalIPAddress", WAN)
+    with net.client(RANGE) as http:
+        answer = net.soap(http, f"http://{ROUTER}:5000/ctl", RANGE, pacer, headers, body)
+        with pytest.raises(lan_scan.Refused):  # Off the scope: refused before any request.
+            net.soap(http, "http://203.0.113.9/ctl", RANGE, pacer, headers, body)
+    assert answer.get("error") == error and "body" not in answer
+    assert [str(r.url.host) for r in seen] == [ROUTER]
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        (b"<s:Envelope><s:Body>", "unreadable"),
+        (b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>', "refused"),
+        (b"x" * (lan_wire.MAX_XML + 1), "too_big"),
+    ],
+)
+def test_a_hostile_port_map_reply_gives_an_error_not_values(body, error):
+    assert lan_wire.soap_reply(body) == {"error": error}
+
+
+def test_a_fault_and_a_map_are_read_plainly():
+    assert lan_wire.soap_reply(soap_fault(713)) == {"error": "fault", "code": 713}
+    reply = lan_wire.soap_reply(soap_response("GetGenericPortMappingEntry", MAP_CAMERA))
+    mapping = lan_wire.port_mapping(reply["values"])
+    assert mapping["external"] == 8443 and mapping["protocol"] == "TCP"
+    assert mapping["client"] == CAMERA and mapping["enabled"] is True
+    junk = lan_wire.port_mapping(
+        {"NewExternalPort": "99999", "NewProtocol": "SCTP", "NewInternalClient": "8.8.8.8/x",
+         "NewPortMappingDescription": "\x1b[2Jx"}
+    )  # fmt: skip
+    assert junk["external"] == 0 and junk["protocol"] == "" and junk["client"] == ""
+    assert junk["description"] == "x"
+
+
+def test_a_router_that_refuses_the_question_is_reported_not_passed():
+    clock = Clock()
+    lan = FakeLan(clock)
+    lan.maps_fault = 501  # Every question gets an error, not an answer.
+    data, _lan = run_scan(lan, clock=clock)
+    step = data["steps"]["upnp_maps"]
+    assert step["status"] == "failed" and "couldn't be read" in step["reason"]
+
+
+def test_more_port_maps_than_the_limit_are_said_so():
+    clock = Clock()
+    lan = FakeLan(clock)
+    lan.mappings = [dict(MAP_CAMERA, NewExternalPort=str(1000 + n)) for n in range(25)]
+    data, _lan = run_scan(lan, clock=clock)
+    step = data["steps"]["upnp_maps"]
+    assert step["status"] == "failed" and "more than 20" in step["reason"]
+    assert len(data["hosts"][ROUTER]["port_maps"]["mappings"]) == lan_wire.MAX_MAPPINGS
+
+
+@pytest.mark.parametrize(
+    ("address", "kind"),
+    [
+        ("81.2.69.142", "public"),
+        ("192.168.0.9", "private"),
+        ("100.64.3.3", "carrier"),
+        ("0.0.0.0", "none"),
+        ("", "unknown"),
+        ("not an address", "unknown"),
+    ],
+)
+def test_an_outside_address_is_only_ever_a_kind(address, kind):
+    assert network.outside_kind(address) == kind
+
+
+# ---- WS-Discovery: one more source of names and kinds
+
+
+BOMB = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>'
+
+
+def test_ws_discovery_names_a_camera_and_is_asked_once(scanned):
+    data, lan = scanned
+    camera = next(d for d in network.devices(data) if d["address"] == CAMERA)
+    assert "Front door" in camera["names"]  # From the ONVIF name in its scope, percent-decoded.
+    assert camera["kind"] == "camera" and camera["confidence"] == "likely"
+    assert data["steps"]["wsd"] == {"status": "ran"}
+    assert [what for _t, what, _w in lan.sent].count("wsd") == 1
+    assert not any(r.url.host == "203.0.113.9" for r in lan.requests)  # Its address isn't followed.
+
+
+def test_ws_discovery_alone_is_never_likely():
+    alone = network.classify({"wsd_types": ["dn:NetworkVideoTransmitter"]})
+    assert (alone["kind"], alone["confidence"]) == ("camera", "possible")
+    agreed = network.classify({"wsd_types": ["wprt:PrintDeviceType"], "ports": [9100]})
+    assert (agreed["kind"], agreed["confidence"]) == ("printer", "likely")
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        b"<soap:Envelope><soap:Body>",  # Malformed.
+        BOMB,  # An entity that would expand.
+        wsd_reply("dn:NetworkVideoTransmitter", "x" * 9000),  # Too big: cut short at the cap.
+    ],
+)
+def test_hostile_ws_discovery_replies_give_nothing(reply):
+    assert lan_wire.wsd_matches(reply) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "reply"),
+    [("8.8.8.8", CAMERA_WSD), (CAMERA, b"<soap:Envelope"), (CAMERA, BOMB)],
+)
+def test_a_hostile_ws_discovery_reply_in_a_scan_changes_nothing(source, reply):
+    clock = Clock()
+    lan = FakeLan(clock)
+    lan.wsd = [(source, reply)]
+    data, lan = run_scan(lan, clock=clock)
+    assert "8.8.8.8" not in data["hosts"]
+    assert "Front door" not in json.dumps(data["hosts"].get(CAMERA, {}))
+    assert not any(r.url.host == "203.0.113.9" for r in lan.requests)
+
+
+def test_the_multicast_groups_are_only_the_ones_asked():
+    with pytest.raises(lan_scan.Refused):
+        lan_scan.Net().multicast(
+            ("239.255.255.250", 1901), [b"x"], SELF, lan_scan.Pacer(50, 5), "x", 1.0
+        )
+    assert lan_scan.WSD == ("239.255.255.250", 3702)
+
+
+def test_the_question_names_ws_discovery_and_the_port_maps():
+    text = network.what_is_sent(RANGE)
+    assert "WS-Discovery" in text and "3702" in text
+    assert "port-forwarding" in text and "nothing is added or removed" in text
+
+
+# ---- What changed since the last scan
+
+
+M1, M2, M3, M4, M5 = (f"aa:bb:cc:00:00:0{n}" for n in range(1, 6))
+
+
+def test_compare_says_what_changed_and_never_makes_up_a_change():
+    known = {
+        M1: {"kind": "phone", "ports": [80]},
+        M2: {"kind": "printer", "ports": [631]},
+        M3: {"kind": "unknown"},  # No ports saved for it: nothing to compare with.
+        M4: {"kind": "computer", "ports": [22]},
+    }
+    found = [
+        {"mac": M1, "kind": "phone", "ports": [80, 443]},
+        {"mac": M2, "kind": "computer", "ports": [631]},
+        {"mac": M3, "kind": "camera", "ports": [554]},
+        {"mac": M5, "kind": "tv", "ports": []},
+    ]
+    changes = network.compare(known, found)
+    assert changes["new"] == [M5]
+    assert changes["not_seen"] == [M4]  # Not seen this time, which isn't gone.
+    assert changes["ports"] == {M1: {"opened": [443], "closed": []}}
+    assert changes["kinds"] == {M2: {"from": "printer", "to": "computer"}}
+
+
+def test_an_older_memory_file_is_read_as_it_was():
+    lan_store.add(RANGE, local=LOCAL)
+    file = lan_store.memory_file()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    old = {
+        "schema": network.MEMORY_SCHEMA,
+        "ranges": {
+            RANGE: {
+                "scans": 2,
+                "last_scan": "2026-12-01T10:00:00",
+                "devices": {
+                    "d0:1b:f4:00:00:01": {
+                        "maker": "Sagemcom",
+                        "names": ["Router"],
+                        "kind": "router",
+                        "label": "",
+                        "first_seen": "2026-11-01",
+                        "last_seen": "2026-12-01",
+                        "scans": 2,
+                    }
+                },  # fmt: skip
+            }
+        },
+    }
+    file.write_text(json.dumps(old))
+    memory = lan_store.load_memory()
+    assert "ports" not in memory["ranges"][RANGE]["devices"]["d0:1b:f4:00:00:01"]
+    assert "changes" not in memory["ranges"][RANGE]
+    said = runner.invoke(build_app(discover()), ["recon", "network", "changes"]).output
+    assert "no changes saved yet" in said
+
+
+def test_the_second_scan_saves_changes_and_changes_reads_them(person):
+    lan_store.add(RANGE, local=LOCAL)
+    clock = Clock()
+    lan = FakeLan(clock)
+    first, _ = run_scan(lan, clock=clock)
+    lan_store.judge_and_remember(first, RANGE)
+    entry = lan_store.load_memory()["ranges"][RANGE]
+    assert "changes" not in entry  # A first scan has nothing to compare with.
+    assert entry["devices"][PLUG_MAC]["ports"] == [1883]
+
+    # The printer closes 631 and opens 80. The plug's phone-like sleep: it's not seen this time.
+    lan.devices[PRINTER]["ports"] = {9100, 80}
+    del lan.devices[PLUG]
+    second, _ = run_scan(lan, clock=clock)
+    findings, _checks = lan_store.judge_and_remember(second, RANGE)
+    saved = lan_store.load_memory()["ranges"][RANGE]["changes"]
+    assert saved["not_seen"] == [PLUG_MAC]
+    assert saved["ports"][PRINTER_MAC] == {"opened": [80], "closed": [631]}
+    assert "recon.network.changed" in {f.rule for f in findings}
+
+    result = runner.invoke(build_app(discover()), ["recon", "network", "changes"])
+    said = " ".join(result.output.split())
+    assert "Not seen this time" in said and PLUG_MAC in said
+    assert "Ports now open on" in said and "Ports not open this time on" in said
+    assert "gone" not in result.output.lower()
+    as_json = runner.invoke(build_app(discover()), ["recon", "network", "changes", "--json"])
+    assert as_json.exit_code == 0 and ROUTER not in as_json.output
+    assert "81.2.69.142" not in as_json.output
+
+    # Naming a device keeps the saved changes.
+    runner.invoke(build_app(discover()), ["recon", "network", "name", PRINTER_MAC, "Office"])
+    assert lan_store.load_memory()["ranges"][RANGE]["changes"]["not_seen"] == [PLUG_MAC]
+
+
+PLUG_MAC = "24:0a:c4:00:00:04"
+PRINTER_MAC = "3c:2a:f4:00:00:03"
+
+
+def test_an_onvif_name_is_decoded_as_utf8_and_cleaned():
+    reply = wsd_reply("dn:NetworkVideoTransmitter", "onvif://www.onvif.org/name/Caf%C3%A9%1B%5B2J")
+    (match,) = lan_wire.wsd_matches(reply)
+    assert match["names"] == ["Café"]  # The whole escape sequence is removed, not shown.

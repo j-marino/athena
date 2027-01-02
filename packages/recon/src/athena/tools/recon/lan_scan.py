@@ -15,11 +15,12 @@ The guards:
 
 - Every packet waits for `Pacer`, which allows at most `rate` a second and stops the whole scan at
   its time limit or on Ctrl+C. Nothing is sent outside it.
-- Unicast packets only go to addresses in the range. Multicast goes to mDNS's and SSDP's
-  link-local groups only, from this machine's own address on that network.
-- Web requests (UPnP descriptions and page titles) only go to addresses in the range. Every
-  request and every redirect is checked before it's sent, by an httpx hook as well, like
-  `tools/web/scope.py`. Bodies are capped, and no cookies or environment proxies are used.
+- Unicast packets only go to addresses in the range. Multicast goes to mDNS's, SSDP's and
+  WS-Discovery's link-local groups only, from this machine's own address on that network.
+- Web requests (UPnP descriptions, page titles and a router's port maps) only go to addresses in
+  the range. Every request and every redirect is checked before it's sent, by an httpx hook as
+  well, like `tools/web/scope.py`. Bodies are capped, and no cookies or environment proxies are
+  used. A port map is read with two actions only (`lan_wire.PORT_MAP_ACTIONS`), never changed.
 - No connection is ever sent data, apart from those web requests: a port check connects and
   closes. No password is ever tried.
 """
@@ -47,6 +48,9 @@ HTTP_TIMEOUT = httpx.Timeout(3.0, connect=2.0)
 MAX_REDIRECTS = 3
 MDNS = ("224.0.0.251", 5353)
 SSDP = ("239.255.255.250", 1900)
+# WS-Discovery: the same IPv4 group as SSDP, on its own port (OASIS WS-Discovery: 3702).
+WSD = ("239.255.255.250", 3702)
+MAX_GATEWAYS = 2  # UPnP internet gateways whose port maps are read. Most homes have one.
 
 
 class Stopped(Exception):
@@ -233,7 +237,7 @@ class Net:
         wait: float,
     ) -> list[tuple[str, bytes]]:
         """Send to a link-local multicast group from our own address, then collect answers."""
-        if group not in (MDNS, SSDP):
+        if group not in (MDNS, SSDP, WSD):
             raise Refused(f"{group[0]} isn't one of the groups Athena asks.")
         sock = self.make_socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
         answers: list[tuple[str, bytes]] = []
@@ -346,6 +350,31 @@ class Net:
                 continue
             return {"status": status, "server": server, "body": body[:MAX_BODY]}
         return {"status": None}
+
+    def soap(
+        self, http: httpx.Client, url: str, scope: str, pacer: Pacer, headers: dict, body: bytes
+    ) -> dict:
+        """POST one read-only UPnP action to a control address in the scope. No redirects.
+
+        The body comes from `lan_wire.soap_request`, which only builds the two read actions.
+        """
+        check_url(url, ipaddress.ip_network(scope))
+        pacer.wait("soap")
+        try:
+            with http.stream("POST", url, content=body, headers=headers) as response:
+                raw = b""
+                for chunk in response.iter_bytes():
+                    raw += chunk
+                    if len(raw) > lan_wire.MAX_XML:
+                        break
+                status = response.status_code
+        except httpx.HTTPError:
+            return {"status": None, "error": "no_answer"}
+        if len(raw) > lan_wire.MAX_XML:
+            return {"status": status, "error": "too_big"}
+        if 300 <= status < 400:
+            return {"status": status, "error": "redirect"}
+        return {"status": status, "body": raw}
 
 
 def check_url(url: httpx.URL | str, net) -> None:
@@ -472,8 +501,10 @@ def _run(data, net: Net, pacer: Pacer, network_, own, neighbours, progress) -> N
         _mdns(data, net, pacer, local, network_)
         progress("Looking for UPnP devices (SSDP)...")
         locations = _ssdp(data, net, pacer, local, network_)
+        progress("Asking Windows PCs, printers and cameras (WS-Discovery)...")
+        _wsd(data, net, pacer, local, network_)
     else:
-        for step in ("mdns", "ssdp", "upnp"):
+        for step in ("mdns", "ssdp", "upnp", "wsd"):
             steps[step] = {"status": "skipped", "reason": "Only asked on IPv4 ranges."}
         locations = {}
 
@@ -585,7 +616,9 @@ def _web(data, net: Net, pacer: Pacer, locations: dict[str, list[str]]) -> None:
                 info = lan_wire.device_xml(body)
                 if "error" not in info:
                     upnp = _host(data, source).setdefault("upnp", {})
+                    controls = info.pop("wan_control", [])
                     _merge_upnp(upnp, info)
+                    _keep_controls(data, upnp, controls, location, source, scope)
                     described += 1
         if "upnp" not in data["steps"]:
             data["steps"]["upnp"] = (
@@ -597,6 +630,7 @@ def _web(data, net: Net, pacer: Pacer, locations: dict[str, list[str]]) -> None:
                     "could be read.",
                 }
             )
+        _port_maps(data, net, pacer, scope, http)
         for address in sorted(data["hosts"], key=ipaddress.ip_address):
             host = data["hosts"][address]
             for port in host["ports"]:
@@ -627,6 +661,139 @@ def _merge_upnp(upnp: dict, info: dict) -> None:
             upnp["igd"] = bool(upnp.get("igd") or value)
         elif value:
             upnp.setdefault(key, value)
+
+
+def _keep_controls(
+    data: dict, upnp: dict, controls: list[dict], location: str, source: str, scope: str
+) -> None:
+    """Keep a description's port-forwarding addresses only if they're in the scope and are the
+    address that answered. Any other is refused, and never requested."""
+    kept = upnp.setdefault("wan_control", [])
+    for item in controls:
+        try:
+            url = httpx.URL(location).join(item["control"])
+            check_url(url, ipaddress.ip_network(scope))
+        except (Refused, httpx.InvalidURL, ValueError) as exc:
+            reason = exc if isinstance(exc, Refused) else "it isn't a usable address"
+            data["refused"].append(f"{lan_wire.clean(item['control'], 100)} ({reason})")
+            continue
+        if str(url.host) != source:
+            data["refused"].append(
+                f"{lan_wire.clean(item['control'], 100)} (it isn't on the address that answered)"
+            )
+            continue
+        if len(kept) < 2:
+            kept.append({"service": item["service"], "control": str(url)})
+
+
+def _port_maps(data: dict, net: Net, pacer: Pacer, scope: str, http: httpx.Client) -> None:
+    """Read each UPnP internet gateway's outside address kind and port maps. Read only.
+
+    Only the two actions in `lan_wire.PORT_MAP_ACTIONS` are ever sent. The outside address is
+    reduced to its kind before anything is kept, so the address itself is never stored.
+    """
+    gateways = [
+        (address, host)
+        for address, host in sorted(
+            data["hosts"].items(), key=lambda pair: ipaddress.ip_address(pair[0])
+        )
+        if isinstance(host.get("upnp"), dict) and host["upnp"].get("igd") is True
+    ][:MAX_GATEWAYS]
+    if not gateways:
+        data["steps"]["upnp_maps"] = {
+            "status": "skipped",
+            "reason": "No UPnP internet gateway in this range answered.",
+        }
+        return
+    problems = []
+    for _address, host in gateways:
+        controls = host["upnp"].get("wan_control") or []
+        if not controls:
+            problems.append("an internet gateway's description named no port-forwarding service")
+            continue
+        control = controls[0]
+        try:
+            outside = _outside(net, http, scope, pacer, control)
+            mappings, unreadable, truncated, problem = _read_maps(net, http, scope, pacer, control)
+        except Refused as exc:
+            problems.append(f"a port-map address was refused ({exc})")
+            continue
+        host["port_maps"] = {
+            "outside": outside,
+            "mappings": mappings,
+            "unreadable": unreadable,
+            "truncated": truncated,
+            "problem": problem,
+        }
+        if problem:
+            problems.append(problem)
+        if truncated:
+            problems.append(
+                f"more than {lan_wire.MAX_MAPPINGS} port maps; only the first "
+                f"{lan_wire.MAX_MAPPINGS} were read"
+            )
+    data["steps"]["upnp_maps"] = (
+        {"status": "failed", "reason": "; ".join(problems)} if problems else {"status": "ran"}
+    )
+
+
+def _ask(
+    net: Net, http: httpx.Client, scope: str, pacer: Pacer, control: dict, action: str, index=None
+) -> dict:
+    headers, body = lan_wire.soap_request(action, control["service"], index)
+    answer = net.soap(http, control["control"], scope, pacer, headers, body)
+    if "body" not in answer:
+        return {"error": answer.get("error") or "no_answer", "status": answer.get("status")}
+    reply = lan_wire.soap_reply(answer["body"])
+    reply["status"] = answer.get("status")
+    return reply
+
+
+def _outside(net: Net, http: httpx.Client, scope: str, pacer: Pacer, control: dict) -> str:
+    reply = _ask(net, http, scope, pacer, control, "GetExternalIPAddress")
+    value = reply.get("values", {}).get("NewExternalIPAddress", "")
+    return network.outside_kind(value) if value else "unknown"
+
+
+def _read_maps(
+    net: Net, http: httpx.Client, scope: str, pacer: Pacer, control: dict
+) -> tuple[list[dict], int, bool, str]:
+    """Port maps by index, until the router says there are no more, or the limit is reached."""
+    mappings, unreadable = [], 0
+    for index in range(lan_wire.MAX_MAPPINGS + 1):
+        reply = _ask(net, http, scope, pacer, control, "GetGenericPortMappingEntry", index)
+        if reply.get("error") == "fault" and reply.get("code") in lan_wire.NO_MORE_MAPS:
+            return mappings, unreadable, False, ""
+        if reply.get("error") or reply.get("status") != 200:
+            why = reply.get("error") or f"status {reply.get('status')}"
+            return mappings, unreadable, False, f"A port map couldn't be read ({why})"
+        if index == lan_wire.MAX_MAPPINGS:
+            return mappings, unreadable, True, ""
+        mapping = lan_wire.port_mapping(reply.get("values", {}))
+        if mapping["external"] and mapping["protocol"]:
+            mappings.append(mapping)
+        else:
+            unreadable += 1
+    return mappings, unreadable, False, ""  # pragma: no cover - the loop returns above
+
+
+def _wsd(data, net: Net, pacer: Pacer, local: str, network_) -> None:
+    """One WS-Discovery probe. Names and kinds come from devices in the scope only."""
+    answers = net.multicast(WSD, [lan_wire.wsd_probe()], local, pacer, "wsd", 2.0)
+    for source, packet in answers:
+        if not _inside(source, network_) or source in data["self"]:
+            continue
+        matches = lan_wire.wsd_matches(packet)
+        if not matches:
+            continue
+        # The addresses inside a match are never followed: only its types and scopes are kept.
+        wsd = _host(data, source).setdefault("wsd", {"types": [], "names": []})
+        for match in matches:
+            for key in ("types", "names"):
+                for value in match[key]:
+                    if value not in wsd[key] and len(wsd[key]) < 20:
+                        wsd[key].append(value)
+    data["steps"]["wsd"] = {"status": "ran"}
 
 
 def _finish(data: dict, neighbours, makers, network_) -> None:

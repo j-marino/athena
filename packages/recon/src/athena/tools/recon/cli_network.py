@@ -365,6 +365,74 @@ def devices(as_json: JsonOption = False) -> None:
 
 
 @app.command()
+def changes(as_json: JsonOption = False) -> None:
+    """What changed since the last finished scan, from what's saved. Sends nothing."""
+    memory = lan_store.load_memory()
+    if as_json:
+        data = {
+            scope: {"scans": entry["scans"], "changes": entry.get("changes")}
+            for scope, entry in memory["ranges"].items()
+        }
+        typer.echo(json.dumps(contract.data_envelope("recon", "network changes", data)))
+        return
+    if not memory["ranges"]:
+        output.console.print(Text("Nothing is remembered. Run athena recon network scan first."))
+        return
+    for scope, entry in memory["ranges"].items():
+        saved = entry.get("changes")
+        if saved is None:
+            output.console.print(
+                Text(f"{scope}: no changes saved yet. The next scan compares with this one.")
+            )
+            continue
+        output.console.print(
+            Text(
+                f"{scope}: compared with the scan before ({saved['since'] or 'unknown time'}), "
+                f"at {saved['at']}",
+                "bold",
+            )
+        )
+        lines = _change_lines(saved, entry["devices"])
+        output.console.print(
+            Text("\n".join(lines) if lines else "  Nothing changed that Athena saw.")
+        )
+    output.console.print(
+        Text(
+            "Phones sleep and change addresses, so not being seen this time doesn't prove a device "
+            "has left.",
+            style="dim",
+        )
+    )
+
+
+def _change_lines(saved: dict, devices: dict) -> list[str]:
+    def who(mac: str) -> str:
+        device = devices.get(mac, {})
+        given = device.get("label") or (device.get("names") or [""])[0]
+        return f"{given} ({mac})" if given else mac
+
+    lines = []
+    if saved["new"]:
+        lines.append("  New since then: " + ", ".join(who(m) for m in saved["new"]))
+    if saved["not_seen"]:
+        lines.append("  Not seen this time: " + ", ".join(who(m) for m in saved["not_seen"]))
+    for mac, change in saved["ports"].items():
+        if change["opened"]:
+            lines.append(
+                f"  Ports now open on {who(mac)}: " + ", ".join(map(str, change["opened"]))
+            )
+        if change["closed"]:
+            lines.append(
+                f"  Ports not open this time on {who(mac)}: "
+                + ", ".join(map(str, change["closed"]))
+            )
+    for mac, change in saved["kinds"].items():
+        was, now = network.KINDS[change["from"]][0], network.KINDS[change["to"]][0]
+        lines.append(f"  Kind changed on {who(mac)}: {was} to {now} (both guesses)")
+    return lines
+
+
+@app.command()
 def name(
     mac: Annotated[str, typer.Argument(metavar="MAC", help="Its hardware address.")],
     label: Annotated[str, typer.Argument(metavar="NAME", help='Like "Living room TV".')],
