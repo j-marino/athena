@@ -14,8 +14,10 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
 from athena.contract import argv
 
@@ -353,16 +355,55 @@ DNF_QUERIES: dict[str, tuple[str, ...]] = {
     "check": ("check",),
 }
 _DNF_TIMEOUTS = {"check": 180}
+# dnf4 (RHEL 8 and 9, older Fedora) uses /var/cache/dnf, and words security another way.
+DNF4_QUERIES: dict[str, tuple[str, ...]] = {
+    **DNF_QUERIES,
+    "security": ("updateinfo", "list", "--security"),
+}
+# Questions for pacman, zypper and apk. Each only reads what's already on disk: no refresh, no
+# lock, no root. apk is told not to use the network, which it would otherwise do by itself.
+PACKAGE_QUERIES: dict[tuple[str, str], tuple[str, ...]] = {
+    ("pacman", "upgrades"): ("pacman", "-Qu"),
+    ("pacman", "unneeded"): ("pacman", "-Qdtq"),
+    ("pacman", "extras"): ("pacman", "-Qmq"),
+    ("pacman", "check"): ("pacman", "-Dk"),
+    ("zypper", "upgrades"): ("zypper", "--non-interactive", "--no-refresh", "list-updates"),
+    ("zypper", "security"): (
+        "zypper",
+        "--non-interactive",
+        "--no-refresh",
+        "list-patches",
+        "--category",
+        "security",
+    ),
+    ("zypper", "unneeded"): (
+        "zypper",
+        "--non-interactive",
+        "--no-refresh",
+        "packages",
+        "--unneeded",
+    ),
+    ("zypper", "extras"): ("zypper", "--non-interactive", "--no-refresh", "packages", "--orphaned"),
+    ("zypper", "held"): ("zypper", "--non-interactive", "locks"),
+    ("zypper", "check"): ("zypper", "--non-interactive", "--no-refresh", "verify", "--dry-run"),
+    ("apk", "upgrades"): ("apk", "--no-network", "version", "-l", "<"),
+}
+_PACKAGE_TIMEOUT = 120
 
 
-def run_dnf(query: str) -> ProbeResult:
+DNF4_CACHE = "/var/cache/dnf"
+DNF5_CACHE = "/var/cache/libdnf5"
+
+
+def run_dnf(query: str, v4: bool = False, cache: str = "") -> ProbeResult:
     """Ask dnf something from a fixed list.
 
     It would otherwise write to, and rotate, your ~/.local/state/dnf5.log each time. Its log goes to
     a private folder that's thrown away, so asking it leaves nothing changed. As a normal user it
     also has no cache of its own, so it's pointed at the system's, which it only reads.
     """
-    return _dnf(DNF_QUERIES[query], _DNF_TIMEOUTS.get(query, DEFAULT_TIMEOUT))
+    queries = DNF4_QUERIES if v4 else DNF_QUERIES
+    return _dnf(queries[query], _DNF_TIMEOUTS.get(query, DEFAULT_TIMEOUT), v4, cache)
 
 
 def dnf_history(numbers: Sequence[int] = ()) -> ProbeResult:
@@ -373,20 +414,60 @@ def dnf_history(numbers: Sequence[int] = ()) -> ProbeResult:
     return _dnf(("history", *wanted, "--json"), DEFAULT_TIMEOUT)
 
 
-def _dnf(question: tuple[str, ...], timeout: int) -> ProbeResult:
+@contextmanager
+def dnf_cache_view(system: Path = Path(DNF5_CACHE)) -> Iterator[str]:
+    """A throwaway cache folder whose files are links to the system's, for dnf 5.
+
+    Just after new data is downloaded, dnf wants to write an index beside it, which only root may.
+    Here it writes its own. The system's files are only read, and nothing is downloaded.
+    """
+    # On disk rather than in /tmp, which is often memory. An index is around 15 MB.
+    with tempfile.TemporaryDirectory(prefix="athena-dnf-", dir="/var/tmp") as view:
+        for source in _inside(system):
+            if not source.is_dir():
+                continue
+            copy = Path(view, source.name)
+            copy.mkdir()
+            for item in _inside(source):
+                if item.name == "solv":
+                    (copy / "solv").mkdir()
+                    for index in _inside(item):
+                        (copy / "solv" / index.name).symlink_to(index)
+                else:
+                    (copy / item.name).symlink_to(item)
+        yield view
+
+
+def _inside(folder: Path) -> list[Path]:
+    try:
+        return sorted(folder.iterdir())
+    except OSError:
+        return []
+
+
+def _dnf(question: tuple[str, ...], timeout: int, v4: bool = False, cache: str = "") -> ProbeResult:
+    shown = cache = cache or (DNF4_CACHE if v4 else DNF5_CACHE)
+    if cache not in (DNF4_CACHE, DNF5_CACHE):
+        shown = "(temporary)"
     with tempfile.TemporaryDirectory(prefix="athena-dnf-") as logs:
         argv = (
             "dnf",
             "-C",
             "-q",
-            "--setopt=cachedir=/var/cache/libdnf5",
+            f"--setopt=cachedir={cache}",
             f"--setopt=logdir={logs}",
             *question,
         )
         result = _execute(argv, timeout)
     # The folder's name changes every time, and means nothing to anyone reading a report.
-    clean = (*argv[:4], "--setopt=logdir=(temporary)", *argv[5:])
+    clean = (*argv[:3], f"--setopt=cachedir={shown}", "--setopt=logdir=(temporary)", *argv[5:])
     return ProbeResult(clean, result.stdout, result.exit_code, result.failure, result.truncated)
+
+
+def run_package(manager: str, query: str) -> ProbeResult:
+    """Ask pacman, zypper or apk one question from PACKAGE_QUERIES. A KeyError is a bug."""
+    argv = PACKAGE_QUERIES[(manager, query)]
+    return _execute(argv, _PACKAGE_TIMEOUT)
 
 
 def notify(title: str, body: str) -> None:

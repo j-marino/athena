@@ -1,0 +1,69 @@
+{
+ "schema": "athena.packages-snapshot/0",
+ "kind": "packages",
+ "collected_at": "2027-01-02T01:13:04+00:00",
+ "host": {
+  "os_id": "arch",
+  "os_version": "20261227.0.654923",
+  "os_like": "",
+  "arch": "x86_64",
+  "init": "unknown",
+  "managers": [
+   "pacman"
+  ],
+  "container": true,
+  "wsl": false,
+  "image_based": false
+ },
+ "cache_updated": "2027-01-01T22:24:38+00:00",
+ "sources": {
+  "upgrades": {
+   "argv": [
+    "pacman",
+    "-Qu"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "glibc 2.44+r95+ga19add984c22-1 -> 2.44+r118+gac9a357efef1-1\nlibngtcp2 1.27.0-1 -> 1.27.1-1\nlibssh2 1.11.1-8 -> 1.11.1-9\nsystemd 263-1 -> 263-2\nsystemd-libs 263-1 -> 263-2\nsystemd-sysvcompat 263-1 -> 263-2\n",
+   "truncated": false
+  },
+  "unneeded": {
+   "argv": [
+    "pacman",
+    "-Qdtq"
+   ],
+   "exit_code": 1,
+   "failure": "failed",
+   "stdout": "\n",
+   "truncated": false
+  },
+  "extras": {
+   "argv": [
+    "pacman",
+    "-Qmq"
+   ],
+   "exit_code": 1,
+   "failure": "failed",
+   "stdout": "\n",
+   "truncated": false
+  },
+  "lists": {
+   "argv": [],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "\n"
+  },
+  "held": {
+   "argv": [],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "\n"
+  },
+  "lock": {
+   "argv": [],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "\n"
+  }
+ }
+}

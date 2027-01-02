@@ -524,7 +524,7 @@ def _owners_check(owners: dict) -> Check:
     if owners.get("status") == "missing":
         reason = (
             "No owner database is installed, so Athena couldn't name who runs the other end. "
-            f"Install one with: {' '.join(asn.INSTALL)}"
+            f"Install one: {asn.install_hint()}"
         )
         return Check(section.check_id(NAME, "owners"), "skipped", reason)
     return Check(
@@ -677,7 +677,7 @@ def _summary(items: list[dict], owners: dict) -> Finding:
     to = f", to {_plural(len(organisations), 'organisation')}" if organisations else ""
     age = owners.get("age_days")
     stale = (
-        f"\nThe owner data is {age} days old. Update it with: sudo dnf upgrade dbip-lite-asn"
+        f"\nThe owner data is {age} days old. Update it: {asn.upgrade_hint()}"
         if isinstance(age, int) and age > 120
         else ""
     )
@@ -1009,12 +1009,23 @@ def _no_owner_data(owners: dict) -> Finding:
         )
         + "\nMeans: connections are grouped by program, but not by who runs the machines at the "
         "other end.\n"
-        "Do: install DB-IP's free owner data from Fedora. Athena reads it from disk, so looking "
+        "Do: install DB-IP's free owner data. To install it, "
+        f"{asn.install_hint()}. Athena reads it from disk, so looking "
         "up a name never contacts anything.",
+        *_owner_install(),
+    )
+
+
+def _owner_install() -> tuple[Action, ...]:
+    """The install step, only when its command is known here."""
+    argv = asn.install_argv()
+    if not argv:
+        return ()
+    return (
         Action(
             "install",
             "Install the owner data",
-            asn.INSTALL,
+            argv,
             "system_change",
             needs_root=True,
             needs_network=True,

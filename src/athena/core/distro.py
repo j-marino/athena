@@ -14,12 +14,26 @@ from pathlib import Path
 OS_RELEASE = (Path("/etc/os-release"), Path("/usr/lib/os-release"))
 
 # The package manager for each family, and how a family is recognised in ID and ID_LIKE.
-MANAGERS = {"fedora": "dnf", "debian": "apt", "arch": "pacman", "suse": "zypper"}
+# Gentoo, Void and NixOS have managers Athena doesn't read yet, so hints there say "find it".
+MANAGERS = {
+    "fedora": "dnf",
+    "debian": "apt",
+    "arch": "pacman",
+    "suse": "zypper",
+    "alpine": "apk",
+    "gentoo": "emerge",
+    "void": "xbps",
+    "nixos": "nix",
+}
 _FAMILY_IDS = {
     "fedora": {"fedora", "rhel", "centos", "rocky", "almalinux"},
     "debian": {"debian", "ubuntu"},
     "arch": {"arch"},
     "suse": {"suse", "opensuse", "opensuse-tumbleweed", "opensuse-leap", "sles"},
+    "alpine": {"alpine"},
+    "gentoo": {"gentoo"},
+    "void": {"void"},
+    "nixos": {"nixos"},
 }
 # Where package names were checked by hand: Fedora 45, Debian 13 with Ubuntu 24.04, Arch, and
 # openSUSE Tumbleweed. Debian's and Arch's derivatives use their parents' packages, so they count.
@@ -28,6 +42,10 @@ _NAMES_FROM = {
     "debian": {"debian", "ubuntu"},
     "arch": {"arch"},
     "suse": {"opensuse-tumbleweed", "opensuse-slowroll"},
+    "alpine": set(),
+    "gentoo": set(),
+    "void": set(),
+    "nixos": set(),
 }
 _TRUST_LIKE = {"debian", "arch"}
 
@@ -79,23 +97,67 @@ def current() -> Distro:
     return UNKNOWN
 
 
+# The exact command each manager uses for each change to one package. Upgrading is `apt install
+# --only-upgrade`, so apt never adds a package that wasn't there. pacman upgrades the whole system,
+# since partial upgrades are unsafe there.
+_VERBS = {
+    "dnf": {
+        "install": ("sudo", "dnf", "install"),
+        "remove": ("sudo", "dnf", "remove"),
+        "upgrade": ("sudo", "dnf", "upgrade"),
+    },
+    "apt": {
+        "install": ("sudo", "apt", "install"),
+        "remove": ("sudo", "apt", "remove"),
+        "upgrade": ("sudo", "apt", "install", "--only-upgrade"),
+    },
+    "pacman": {
+        "install": ("sudo", "pacman", "-S"),
+        "remove": ("sudo", "pacman", "-R"),
+        "upgrade": ("sudo", "pacman", "-Syu"),
+    },
+    "zypper": {
+        "install": ("sudo", "zypper", "install"),
+        "remove": ("sudo", "zypper", "remove"),
+        "upgrade": ("sudo", "zypper", "update"),
+    },
+    "apk": {
+        "install": ("sudo", "apk", "add"),
+        "remove": ("sudo", "apk", "del"),
+        "upgrade": ("sudo", "apk", "upgrade"),
+    },
+}
+
+
+def command(verb: str, package: str, distro: Distro | None = None) -> tuple[str, ...]:
+    """The argv for an `install`, `remove` or `upgrade` of one package here, or () if unknown.
+
+    The package name must be one Athena has checked, since it goes into the command as it is.
+    """
+    base = _VERBS.get((distro or current()).manager or "", {}).get(verb, ())
+    return (*base, package) if base else ()
+
+
+def command_text(verb: str, package: str, distro: Distro | None = None) -> str:
+    return " ".join(command(verb, package, distro))
+
+
 def install_command(package: str, distro: Distro) -> str:
-    manager = distro.manager
-    if manager == "dnf":
-        return f"sudo dnf install {package}"
-    if manager == "apt":
-        return f"sudo apt install {package}"
-    if manager == "pacman":
-        return f"sudo pacman -S {package}"
-    if manager == "zypper":
-        return f"sudo zypper install {package}"
-    return ""
+    return command_text("install", package, distro)
 
 
-def install_hint(package: str, distro: Distro | None = None) -> str:
-    """How to install a package on this system, in words if its package manager is unknown."""
-    command = install_command(package, distro or current())
-    return command or f"install {package} with your package manager"
+def install_hint(
+    package: str, distro: Distro | None = None, families: tuple[str, ...] | None = None
+) -> str:
+    """How to install a package here, in words if its manager is unknown or its name isn't.
+
+    `families` names the only families the package name is known for. Elsewhere it's named in
+    words only, so a wrong name is never suggested.
+    """
+    machine = distro or current()
+    if families is not None and machine.family not in families:
+        return f"install {package} with your package manager"
+    return install_command(package, machine) or f"install {package} with your package manager"
 
 
 def find_package(program: str, distro: Distro) -> tuple[str, str]:

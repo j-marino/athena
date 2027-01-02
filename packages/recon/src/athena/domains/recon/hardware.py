@@ -25,6 +25,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from athena.contract import Action, Check, Finding, argv
+from athena.core import distro
 from athena.core.parsing import json_or
 from athena.domains.recon import mounts, section, usb_ids, usb_rules, usb_sysfs
 from athena.safety import probe
@@ -461,16 +462,18 @@ def _guard(probes: dict) -> tuple[list[Finding], list[Check]]:
             ),
         ]
     actions = []
-    if not installed:
+    # Step 1 is offered only where Athena knows the install command; otherwise its text says so.
+    install = distro.command("install", "usbguard")
+    if not installed and install:
         actions.append(
             Action(
                 "install",
                 "1. Install USBGuard",
-                ("sudo", "dnf", "install", "usbguard"),
+                install,
                 "system_change",
                 needs_root=True,
                 needs_network=True,
-                undo=("sudo", "dnf", "remove", "usbguard"),
+                undo=distro.command("remove", "usbguard"),
             )
         )
     actions += [
@@ -525,7 +528,12 @@ def _guard(probes: dict) -> tuple[list[Finding], list[Check]]:
             "USBGuard lets you allow the devices you own and block the rest, including a "
             '"stick" that also has a keyboard part.\n'
             "Do: Only if you want it, use the commands below, in order. Athena never runs them. "
-            "They install USBGuard, write a policy that allows what's plugged in now, open it "
+            + (
+                ""
+                if installed or install
+                else f"First install USBGuard: {distro.install_hint('usbguard')}. "
+            )
+            + "They install USBGuard, write a policy that allows what's plugged in now, open it "
             "for you to read, check two settings, install the policy, and turn USBGuard on. The "
             "settings should say ImplicitPolicyTarget=block, so new devices wait for you, and "
             "PresentDevicePolicy=apply-policy. Before you install the policy, open rules.conf in "
@@ -832,7 +840,7 @@ def judge(data: dict) -> tuple[list[Finding], list[Check]]:
                 "usb_names",
                 "skipped",
                 "There's no usb.ids list on this computer, so devices aren't named. It comes "
-                "with the hwdata package: sudo dnf install hwdata",
+                f"with the hwdata package. To install it, {distro.install_hint('hwdata')}",
             )
         )
     else:

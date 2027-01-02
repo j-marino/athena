@@ -1,0 +1,84 @@
+{
+ "schema": "athena.packages-snapshot/0",
+ "kind": "packages",
+ "collected_at": "2027-01-02T01:13:21+00:00",
+ "host": {
+  "os_id": "opensuse-tumbleweed",
+  "os_version": "20261229",
+  "os_like": "opensuse suse",
+  "arch": "x86_64",
+  "init": "unknown",
+  "managers": [
+   "zypper"
+  ],
+  "container": true,
+  "wsl": false,
+  "image_based": false
+ },
+ "cache_updated": "",
+ "sources": {
+  "security": {
+   "argv": [
+    "zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "list-patches",
+    "--category",
+    "security"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "Loading repository data...\nReading installed packages...\nNo updates found.\n\n",
+   "truncated": false
+  },
+  "upgrades": {
+   "argv": [
+    "zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "list-updates"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "Loading repository data...\nReading installed packages...\nNo updates found.\n",
+   "truncated": false
+  },
+  "unneeded": {
+   "argv": [
+    "zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "packages",
+    "--unneeded"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "Loading repository data...\nReading installed packages...\nNo packages found.\n",
+   "truncated": false
+  },
+  "extras": {
+   "argv": [
+    "zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "packages",
+    "--orphaned"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "Loading repository data...\nReading installed packages...\nNo packages found.\n",
+   "truncated": false
+  },
+  "held": {
+   "argv": [
+    "zypper",
+    "--non-interactive",
+    "locks"
+   ],
+   "exit_code": 0,
+   "failure": "",
+   "stdout": "\nThere are no package locks defined.\n\n",
+   "truncated": false
+  }
+ }
+}
