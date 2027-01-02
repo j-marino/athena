@@ -14,13 +14,15 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich.text import Text
 
 from athena import __version__, contract
 from athena.contract import Report
 from athena.core import report_view as rv
 from athena.core.agent_options import Options, shared_options
-from athena.domains.recon import asn, network, packets, render
-from athena.tools.recon import output
+from athena.core.sanitize import sanitize
+from athena.domains.recon import asn, network, packets, render, talk_svg
+from athena.tools.recon import cli_map, output
 
 WORDS = replace(render.WORDS, subject="This capture", names=packets.CHECK_NAMES)
 TIP = "Add --details for every device's addresses and contacts."
@@ -34,6 +36,15 @@ def register(app: typer.Typer) -> None:
         file: Annotated[
             Path | None, typer.Argument(metavar="[FILE]", help="A .pcap or .pcapng file.")
         ] = None,
+        save: Annotated[
+            str | None,
+            typer.Option(
+                "--save",
+                metavar="PICTURE",
+                help="Also draw who talked to whom, as an .html page or an .svg picture.",
+            ),
+        ] = None,
+        force: cli_map.ForceOption = False,
     ) -> None:
         """Explain a packet capture: devices, who talks to whom, passwords in the open, faults.
 
@@ -42,7 +53,14 @@ def register(app: typer.Typer) -> None:
         """
         if file is None:
             output.fail(how_to_record(), options.as_json, contract.EXIT_USAGE)
+        target = cli_map.save_target(save, force, options.as_json) if save is not None else None
         data = read(file, options.as_json)
+        if target is not None:
+            draw = talk_svg.html if target.suffix.lower() == ".html" else talk_svg.svg
+            cli_map.save_private(target, draw(data), force)
+            output.err_console.print(
+                Text(f"Saved the picture to {sanitize(str(target))}. Think before you share it.")
+            )
         findings, checks = packets.judge(data)
         bad = any(check.status != "ran" for check in checks)
         report = Report(

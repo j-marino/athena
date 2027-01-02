@@ -113,7 +113,7 @@ def _scans(
     return scan, findings, radio_data
 
 
-def _target(save: str, force: bool, as_json: bool) -> Path:
+def save_target(save: str, force: bool, as_json: bool) -> Path:
     """Check the file before anything is scanned: its ending, its folder, and that it's free."""
     path = Path(save)
     shown = sanitize(save)
@@ -136,7 +136,7 @@ def _target(save: str, force: bool, as_json: bool) -> Path:
     return path
 
 
-def _write(path: Path, text: str, force: bool) -> None:
+def save_private(path: Path, text: str, force: bool) -> None:
     """Create the file private (0600), and never follow a link. Without --force, never replace."""
     shown = sanitize(str(path))
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
@@ -176,7 +176,7 @@ def map_command(
     """
     if deep and not scan:
         output.fail("--deep needs --scan.", as_json, contract.EXIT_USAGE)
-    target = _target(save, force, as_json) if save is not None else None
+    target = save_target(save, force, as_json) if save is not None else None
     network_scan, findings, radio_data = (None, [], None)
     if scan:
         network_scan, findings, radio_data = _scans(names, yes, as_json, deep)
@@ -188,7 +188,7 @@ def map_command(
     )
     if target is not None:
         text = map_svg.html(graph) if target.suffix.lower() == ".html" else map_svg.svg(graph)
-        _write(target, text, force)
+        save_private(target, text, force)
         output.console.print(
             f"Saved the map to {sanitize(save or '')}. It holds details of your home network, "
             "so think before you share it.",
