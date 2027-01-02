@@ -1,10 +1,11 @@
 """Here: what this machine can tell about the network it's on, from what it already knows.
 
-It sends nothing. `collect` runs only fixed, read-only commands through `safety.probe`: the routes
-in every table, the links, this machine's own addresses, the neighbour table (what the kernel
-already holds, with nothing pinged), listening sockets, DNS settings, firewalld's state, and the
-Wi-Fi list from its cache (`--rescan no`). Nothing is resolved, scanned or pinged, and no device is
-contacted.
+It sends nothing. The one exception is `--outside`, which walks the connection to the internet
+and is judged in `outside.py`; it's off unless asked. `collect` runs only fixed, read-only commands
+through `safety.probe`: the routes in every table, the links, this machine's own addresses, the
+neighbour table (what the kernel already holds, with nothing pinged), listening sockets, DNS
+settings, firewalld's state, and the Wi-Fi list from its cache (`--rescan no`). Nothing is
+resolved, scanned or pinged, and no device is contacted.
 
 **What's kept.** Only what a finding needs. No address of a device and no network name:
 - routes: the kind of route and its prefix length, the kind of address and device, and whether it
@@ -28,7 +29,7 @@ from pathlib import Path
 from athena.contract import SEVERITY_ORDER, Action, Check, Finding
 from athena.core import parsing
 from athena.core.sanitize import sanitize
-from athena.domains.recon import connections, network, radio, section
+from athena.domains.recon import connections, network, outside, radio, section
 from athena.safety import probe
 
 NAME = "here"
@@ -67,8 +68,12 @@ _WORDS = {**connections.PLACES, "vpn": "the VPN"}
 # ---- Reading. Only the fixed commands above, through safety.probe.
 
 
-def collect(run=None, sys_root=None) -> dict:
-    """Read the routes, links, addresses, neighbours, listeners, DNS, firewall and Wi-Fi cache."""
+def collect(run=None, sys_root=None, outside_walk=None) -> dict:
+    """Read the routes, links, addresses, neighbours, listeners, DNS, firewall and Wi-Fi cache.
+
+    `outside_walk` is only given with `--outside`. It's called with what was read here, and sends
+    the walk's requests (see `tools/recon/outside_net.py`). Nothing is sent without it.
+    """
     run = run or probe.run
     names = tuple(COMMANDS)
     with ThreadPoolExecutor(max_workers=6) as pool:
@@ -78,7 +83,10 @@ def collect(run=None, sys_root=None) -> dict:
         # firewalld says "not running" on stdout with a non-zero exit, so its text is kept anyway.
         keep = result.ok or name == "firewall_state"
         outputs[name] = {"stdout": result.stdout if keep else "", "failure": result.failure}
-    return assemble(outputs, sys_root or SYS_ROOT)
+    data = assemble(outputs, sys_root or SYS_ROOT)
+    if outside_walk is not None:
+        data["outside"] = outside_walk(data)
+    return data
 
 
 def assemble(outputs: dict[str, dict], sys_root: Path = SYS_ROOT) -> dict:
@@ -500,6 +508,11 @@ def judge(data: dict) -> tuple[list[Finding], list[Check]]:
     findings += _listener_findings(_part(data, "listeners"), _part(data, "firewall"), checks)
     findings += _gateway_findings(_part(data, "gateway"), checks)
     findings += _wifi_findings(_part(data, "wifi"), checks)
+    # Only with `--outside`: judged from this machine's routes above, and the walk's answers.
+    if isinstance(data.get("outside"), dict):
+        found, ran = outside.judge(data, data["outside"])
+        findings += found
+        checks += ran
     return findings, checks
 
 
