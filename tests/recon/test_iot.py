@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from athena.cli import build_app
 from athena.core import grants
 from athena.core.registry import discover
-from athena.domains.recon import iot, network
+from athena.domains.recon import iot, netmap, network
 from athena.safety import probe
 from athena.tools.recon import cli_network, iot_wire, lan_hear, lan_scan, lan_store, lan_wire
 
@@ -192,7 +192,8 @@ def test_a_plain_scan_isnt_partial_because_it_was_plain():
     assert identify.status == "skipped" and "--deep" in identify.reason
     data = {"range": RANGE, "interface": "", "seconds": 1, "sent": {}}
     ran = [c for c in checks if c.id.endswith(".identify")]
-    assert cli_network._report(data, [], ran).status == "ok"
+    report = cli_network._report(data, [], ran)
+    assert report.status == "ok" and report.errors == ()
 
 
 # ---- Listening
@@ -302,3 +303,18 @@ def test_tables_are_sound():
     for table in (iot.MATTER, iot.HOMEKIT):
         assert all(what and kind in network.KINDS for what, kind in table.values())
     assert not set(iot.DEEP_PORTS) & set(network.PORTS)
+
+
+def test_a_device_on_the_map_carries_its_kind_and_what_to_fix():
+    hosts = {
+        "192.168.1.20": {"ports": [], "mac": "02:00:00:00:00:20",
+                         "mdns": said_by("_hap._tcp", ci="6", sf="1")},
+        "192.168.1.21": {"ports": [5555], "mac": "02:00:00:00:00:21"},
+    }  # fmt: skip
+    data = {"range": RANGE, "hosts": hosts, "steps": {}}
+    findings, _checks = network.judge(data)
+    drawn = netmap.merge([network.graph(data)], findings={"network": findings}, names=True)
+    marks = {n.get("address"): [m["text"] for m in n["marks"]] for n in drawn["nodes"]}
+    assert marks["192.168.1.20"] == ["waiting to be set up"]
+    assert marks["192.168.1.21"] == ["risky port open"]
+    assert any(n.get("kind_text") == "smart lock" for n in drawn["nodes"])

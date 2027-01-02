@@ -33,6 +33,12 @@ ScanOption = Annotated[
         help="Scan your network and search for Bluetooth devices first. Each asks first.",
     ),
 ]
+DeepOption = Annotated[
+    bool,
+    typer.Option(
+        "--deep", help="With --scan, also ask smart devices what they are, and try riskier ports."
+    ),
+]
 NamesOption = Annotated[
     bool,
     typer.Option(
@@ -75,7 +81,9 @@ def _say(text: str, style: str = "") -> None:
     output.err_console.print(Text(text, style=style))
 
 
-def _scans(names: bool, yes: bool, as_json: bool) -> tuple[dict | None, list, dict | None]:
+def _scans(
+    names: bool, yes: bool, as_json: bool, deep: bool = False
+) -> tuple[dict | None, list, dict | None]:
     """The network scan and the Bluetooth search, each asked for as it is on its own.
 
     A refusal or a "no" for one still draws the map from what's known, and says so.
@@ -86,7 +94,9 @@ def _scans(names: bool, yes: bool, as_json: bool) -> tuple[dict | None, list, di
     scan, findings, found = None, [], None
     if lan_store.ranges():
         try:
-            scan, findings, _checks = cli_network.run_scan("", network.RATE, network.LIMIT, as_json)
+            scan, findings, _checks = cli_network.run_scan(
+                "", network.RATE, network.LIMIT, as_json, deep
+            )
         except typer.Exit as exc:
             if exc.exit_code == 130:
                 raise
@@ -151,6 +161,7 @@ def _write(path: Path, text: str, force: bool) -> None:
 
 def map_command(
     scan: ScanOption = False,
+    deep: DeepOption = False,
     names: NamesOption = False,
     yes: YesOption = False,
     as_json: JsonOption = False,
@@ -163,10 +174,12 @@ def map_command(
     It reads what's already known and sends nothing, unless you add --scan. With --save FILE it
     writes the map to a file instead: .html for a browser, .svg for a picture.
     """
+    if deep and not scan:
+        output.fail("--deep needs --scan.", as_json, contract.EXIT_USAGE)
     target = _target(save, force, as_json) if save is not None else None
     network_scan, findings, radio_data = (None, [], None)
     if scan:
-        network_scan, findings, radio_data = _scans(names, yes, as_json)
+        network_scan, findings, radio_data = _scans(names, yes, as_json, deep)
     graph = map_data.read(
         names=names,
         network_scan=network_scan,

@@ -383,6 +383,7 @@ def _report(data: dict, findings, checks, command: str = "network scan") -> Repo
         (),
         tuple(checks),
         tuple(findings),
+        (),
         __version__,
         datetime.now(UTC).isoformat(timespec="seconds"),
         contract.EXIT_OK,

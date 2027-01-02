@@ -58,6 +58,11 @@ NETWORK_MARKS = {
     "recon.network.plain_web": "plain HTTP",
     "recon.network.mqtt": "MQTT open",
     "recon.network.unknown_maker": "maker not listed",
+    "recon.network.port_open": "port open from outside",
+    "recon.network.waiting": "waiting to be set up",
+    "recon.network.no_password": "no password",
+    "recon.network.risky_port": "risky port open",
+    "recon.network.known_exploited": "on the exploited list",
 }
 INTERNET_MARKS = {
     "recon.vpn.ipv6_outside": "IPv6 goes around the VPN",
@@ -323,7 +328,8 @@ def _network_findings(found: list[Finding]) -> dict[str, list[Finding]]:
     for finding in found:
         if finding.rule not in NETWORK_MARKS or finding.severity == "info":
             continue
-        for part in str(finding.subject).split(","):
+        # A subject is one or more addresses, or a port and its addresses.
+        for part in re.split(r"[,\s]+", str(finding.subject)):
             keyed.setdefault(part.strip().casefold(), []).append(finding)
     return keyed
 
@@ -359,7 +365,8 @@ def _fill_network(node: dict, raw: dict, by_key, seen, names: bool, graph: dict)
     address = clean(raw.get("address"), 45)
     # A scan's label falls back to the address; memory's to the kind. Neither is a name.
     has_name = bool(given) and given not in (own, address, network.KINDS[kind][0])
-    kind_word = network.KINDS[kind][0]
+    # What it says it is, like "smart lock", is better than its kind.
+    kind_word = clean(raw.get("what"), 40) or network.KINDS[kind][0]
     if node["type"] != "router":
         node["label"] = f'"{own}"' if own else (given if names and has_name else kind_word)
     elif own:

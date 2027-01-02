@@ -190,6 +190,8 @@ def facts(raw: dict, clean: Callable[[object, int], str]) -> dict:
         found["waiting"] = "Matter"
     elif hap and _number(hap.get("sf")) >= 0 and _number(hap.get("sf")) & 1:
         found["waiting"] = "HomeKit"
+    if said.get("_home-assistant._tcp") and not found["what"]:
+        found["what"], found["kind"] = "smart home hub", "smart_home"
     esp = said.get("_esphomelib._tcp", {})
     if esp:
         found["kind"] = found["kind"] or "smart_home"

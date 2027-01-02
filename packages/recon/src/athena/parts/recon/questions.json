@@ -193,6 +193,39 @@
     "which smart devices need updating"
    ],
    "says": "athena recon network scan --deep asks smart devices their model and firmware, and says which can be controlled without a password, which are waiting to be set up, and which product lines attackers are known to use. It never tries a password or switches anything."
+  },
+  {
+   "id": "recon.packets.explain",
+   "question": "Can Athena explain a packet capture?",
+   "ask": [
+    "explain a pcap file",
+    "explain this packet capture",
+    "analyse a network capture",
+    "open a wireshark capture"
+   ],
+   "says": "athena recon packets FILE reads a .pcap or .pcapng file and says who talks to whom, which passwords crossed unencrypted, and what's slow or lost. It never shows the passwords. With no file, it prints the command that records one."
+  },
+  {
+   "id": "recon.packets.spoof",
+   "question": "Is someone intercepting my network traffic?",
+   "ask": [
+    "is someone intercepting my traffic",
+    "arp spoofing",
+    "man in the middle on my network",
+    "rogue dhcp server"
+   ],
+   "says": "athena recon here compares what this machine knows right now. For more, record a minute of traffic and run athena recon packets on it: it points out two machines claiming one address, a second machine handing out network settings, and a second IPv6 router."
+  },
+  {
+   "id": "recon.map.picture",
+   "question": "Can I save a picture of my network?",
+   "ask": [
+    "draw my network",
+    "save a picture of my network",
+    "network diagram",
+    "export the network map"
+   ],
+   "says": "athena recon map --save home.html writes the map as one page you can open in a browser, and --save home.svg as a picture. It shows private details of your home network, so think before you share it."
   }
  ]
 }
