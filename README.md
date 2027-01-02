@@ -23,7 +23,7 @@ Or pick the parts you want, like `'.[linux,recon]'`:
 | Part | What it does | Start with |
 |---|---|---|
 | `linux` | Health, security, packages, logs and boot time | `athena overview` |
-| `recon` | USB devices, connections, nearby radios and your own network. On a strange network, `athena recon here` checks for VPN leaks and other risks without sending anything | `athena recon` |
+| `recon` | USB devices, connections, nearby radios and your own network. On a strange network, `athena recon here` checks for VPN leaks and other risks without sending anything, and `--outside` finds where a broken connection stops | `athena recon` |
 | `fleet` | Your own machines on Tailscale | `athena fleet status` |
 | `library` | Notes your AI agents keep, which you check | `athena lib status` |
 | `ctf` | Flags, hidden data, decoding, web challenges and wordlists | `athena ctf analyze PATH` |
@@ -39,6 +39,7 @@ athena                       # the terminal interface. q quits
 athena overview              # who can get in, what's exposed, what to fix
 athena system bottlenecks    # what's holding the machine back right now
 athena system journal        # this boot's warnings, grouped
+athena system storage        # disk health, space, RAID and swap
 athena packages              # updates, leftovers and broken packages (dnf and apt)
 athena ask "is this wifi safe"
 athena cmd explain 'tar -xzf x.tgz'
@@ -64,7 +65,7 @@ athena lib handoff                            # what the last session left for t
 athena agent stats                             # how much was sent, and what that saved
 ```
 
-In the terminal interface, **Agent tasks** shows who is doing what and copies a prompt for each agent. Athena can also start Claude agents on those tasks, once you allow it with `athena agent crew on`: you set how many, how long and how much they may spend, and each works on its own branch. With `--check`, work only counts once a command you name passes. To share one board with teammates, run `athena team start` on a machine they can reach over SSH, then `athena team invite sam --github samhub`. They paste the line it prints into `athena team join`. Their key can use the board and nothing else. **Agent memory** maps your agents' notes, and **Tokens saved** charts how much system output those short answers stood in for, as a range of tokens.
+In the terminal interface, **Agent tasks** shows who is doing what and copies a prompt for each agent. Athena can also start Claude agents on those tasks, once you allow it with `athena agent crew on`: you set how many, how long and how much they may spend, and each works on its own branch. With `--check`, work only counts once a command you name passes. To share one board with teammates, run `athena team start` on a machine they can reach over SSH, then `athena team invite sam --github samhub`. They paste the line it prints into `athena team join`. Their key can use the board and nothing else. With no such machine, `athena team start --github` keeps the board in the project's own repository. **Agent memory** maps your agents' notes, and **Tokens saved** charts how much system output those short answers stood in for, as a range of tokens.
 
 | Agent memory | Tokens saved |
 |---|---|

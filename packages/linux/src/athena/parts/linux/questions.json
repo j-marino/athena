@@ -551,6 +551,31 @@
     "is it safe to pipe curl to sh"
    ],
    "says": "athena cmd check 'COMMAND' warns about risky patterns, and athena cmd explain 'COMMAND' says what each part does. Neither runs it."
+  },
+  {
+   "id": "disk.health",
+   "question": "Is my disk failing?",
+   "ask": [
+    "is my ssd dying",
+    "is my hard drive healthy",
+    "check my disk health",
+    "smart status of my drive",
+    "how worn is my ssd",
+    "is my raid ok"
+   ],
+   "says": "athena system storage reads each drive's own health report, wear and temperature, and this boot's disk errors. It says when a drive couldn't be checked."
+  },
+  {
+   "id": "disk.space",
+   "question": "What's filling up my disk?",
+   "ask": [
+    "what is taking up space",
+    "how do i free up space",
+    "no space left on device",
+    "where did my disk space go",
+    "what can i delete to free space"
+   ],
+   "says": "athena system storage shows each disk's space. On one that's over 85% full it measures the usual big places, such as logs, package caches and containers, and gives the command to clear each. athena fix can run most of them for you."
   }
  ]
 }

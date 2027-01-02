@@ -309,8 +309,9 @@ def test_what_a_check_or_a_run_leaves_behind_is_not_the_work(repo, monkeypatch):
     ran = _run()
     assert [row["changes"] for row in ran["runs"]] == ["committed"] * 2
     assert len(ran["together"]["holds"]) == 2 and ran["together"]["check"] == "passed"
-    for row, name in zip(ran["runs"], ("b.py", "c.py"), strict=True):
-        assert _git(repo, "diff", "--name-only", f"HEAD...{row['branch']}") == name
+    # Two agents at once finish in either order.
+    changed = [_git(repo, "diff", "--name-only", f"HEAD...{row['branch']}") for row in ran["runs"]]
+    assert sorted(changed) == ["b.py", "c.py"]
 
 
 def test_branches_that_clash_are_named_and_left_out(repo):

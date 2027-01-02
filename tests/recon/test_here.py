@@ -64,6 +64,7 @@ WLAN_ADDR = {
     "addr_info": [{"family": "inet", "local": "192.168.1.50", "prefixlen": 24}],
 }
 DOCKER_LINK = {"ifname": "docker0", "flags": ["UP"], "linkinfo": {"info_kind": "bridge"}}
+DHCP_CLIENT = "udp UNCONN 0 0 0.0.0.0%eth0:68 0.0.0.0:* uid:998 ino:1 sk:1 <->\n"
 LOOPBACK_LISTENER = (
     "tcp LISTEN 0 128 127.0.0.1:631 0.0.0.0:* uid:0 ino:1 sk:1 cgroup:/system.slice/cups.service\n"
 )
@@ -702,3 +703,8 @@ def test_every_rule_and_check_is_in_the_here_namespace():
     assert findings and all(f.rule.startswith("recon.here.") for f in findings)
     assert all(check.id.startswith("recon.here.") for check in checks)
     assert section.check_id("here", "routes") == "recon.here.routes"
+
+
+def test_waiting_for_an_address_is_not_a_service():
+    findings, _checks = run(listeners=good(DHCP_CLIENT))
+    assert "No service listens" in rules(findings)["recon.here.listeners"].title

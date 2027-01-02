@@ -11,9 +11,10 @@ from athena.contract import data_envelope
 from athena.contract.agent import agent_clean, format_data
 from athena.core import agent_output, board, ssh_sign
 from athena.domains.fleet import team
-from athena.tools.team import hub, remote
+from athena.tools.team import github, hub, remote
 
 HOST_KEY = "/etc/ssh/ssh_host_ed25519_key.pub"
+ONLY_GITHUB_NAME = "--as goes with --github. On a hub, the owner's invite gives each name."
 ONLY_A_PERSON = "Only a person can do this, at a terminal. Ask them to run it."
 ERRORS = (team.TeamError, board.BoardError, OSError)
 TAILSCALE_SSH_PORT = 22
@@ -31,10 +32,10 @@ def _parser() -> argparse.ArgumentParser:
     made = {}
     for name, text in (
         ("status", "Who shares this project's board, and when each was last heard from."),
-        ("start", "Make this machine the hub that keeps this project's board."),
+        ("start", "Make this machine the hub for this project's board, or --github: its repo."),
         ("key", "Make your key, and print the public half to send to the board's owner."),
         ("invite", "On the hub, let someone's key use the board for a while."),
-        ("join", "Use the board an invite is for, in this project."),
+        ("join", "Use the board an invite is for, or with --github, the board in its repo."),
         ("remove", "On the hub, end someone's access and give back what they held."),
         ("leave", "Stop using the team's board in this project."),
     ):
@@ -47,6 +48,13 @@ def _parser() -> argparse.ArgumentParser:
         "--address", help="How people reach this machine, like a tailnet name."
     )
     made["start"].add_argument("--port", type=int, help="The port sshd listens on. Not 22.")
+    made["start"].add_argument(
+        "--github", action="store_true", help="Keep the board in this project's GitHub repo."
+    )
+    for command in ("start", "join"):
+        made[command].add_argument(
+            "--as", dest="name", help="Your name on a GitHub board. Random if you don't give one."
+        )
     made["invite"].add_argument("name", help="A short name for them, like sam.")
     made["invite"].add_argument("key", nargs="?", help="Their public key, in quotes. Or --github.")
     made["invite"].add_argument("--github", help="A GitHub name: its ed25519 keys are used.")
@@ -55,7 +63,10 @@ def _parser() -> argparse.ArgumentParser:
     made["invite"].add_argument("--for", dest="length", default="24h", help="Like 24h or 3d.")
     made["invite"].add_argument("--owner", action="store_true", help="They may change any task.")
     made["invite"].add_argument("--host-key", default=HOST_KEY, help="sshd's public host key.")
-    made["join"].add_argument("invite", nargs="+", help="The invite, in quotes.")
+    made["join"].add_argument("invite", nargs="*", help="The invite, in quotes.")
+    made["join"].add_argument(
+        "--github", action="store_true", help="Use the board in this project's GitHub repo."
+    )
     made["remove"].add_argument("name", help="Who to remove.")
     serve.add_argument("--project", required=True)
     serve.add_argument("--as", dest="name", required=True)
@@ -75,8 +86,18 @@ def _agree(question: str, word: str) -> None:
         raise team.TeamError("Nothing was changed.")
 
 
+def _no_team_yet(project: Path) -> None:
+    if str(project) in board.teams():
+        raise team.TeamError("This project already has a team. Leave it first: athena team leave")
+
+
 def _project_id(project: Path) -> str:
     entry = board.teams().get(str(project), {})
+    if entry.get("hub") == "github":
+        raise team.TeamError(
+            "This project's board is in its GitHub repository, with no hub, so there's no one to "
+            "invite. Each person runs: athena team join --github"
+        )
     if entry.get("hub") != "here":
         raise team.TeamError("This machine isn't this project's hub. Run it there.")
     return str(entry["id"])
@@ -120,7 +141,26 @@ def _person_runs(where: tuple[str, int] | None) -> list[str]:
     ]
 
 
+def _start_github(project: Path, options) -> dict:
+    if options.address is not None or options.port is not None:
+        raise team.TeamError("--github keeps the board on GitHub, so it takes no address or port.")
+    _person()
+    _no_team_yet(project)
+    url = github.origin(project)
+    _agree(github.START_WARNING.format(where=github.where(url)), "yes")
+    github.create(project, url, options.name or "")
+    return {
+        "you": str(board.teams()[str(project)]["name"]),
+        "board": f"made on {github.where(url)}, as branch {github.BRANCH}, and it's empty",
+        "next": "Each person runs, in their own copy of this project: athena team join --github",
+    }
+
+
 def _start(project: Path, options) -> dict:
+    if options.github:
+        return _start_github(project, options)
+    if options.name:
+        raise team.TeamError(ONLY_GITHUB_NAME)
     if (options.address is None) != (options.port is None):
         raise team.TeamError("Give --address and --port together, or neither.")
     where = None if options.address is None else team.address(options.address, options.port)
@@ -222,12 +262,35 @@ def _invite(project: Path, options) -> dict:
     }
 
 
+def _join_github(project: Path, options) -> dict:
+    if options.invite:
+        raise team.TeamError("--github takes no invite: the board is in this project's repository.")
+    _person()
+    _no_team_yet(project)
+    url = github.origin(project)
+    _agree(github.JOIN_WARNING.format(where=github.where(url), name=project.name), "yes")
+    tasks = github.join(project, url, options.name or "")
+    ready = remote.open_board(project, board.teams()[str(project)]).ready(tasks)
+    return {
+        "you": str(board.teams()[str(project)]["name"]),
+        "board": f"ok, {len(tasks)} tasks, kept in {github.where(url)}'s repository",
+        "agent": board.known_agent() or "none seen, and none is needed",
+        "next": "Tell any agent: athena agent task next --format agent",
+        "first_ready": ready[0].id if ready else "none ready yet",
+    }
+
+
 def _join(project: Path, options) -> dict:
+    if options.github:
+        return _join_github(project, options)
+    if options.name:
+        raise team.TeamError(ONLY_GITHUB_NAME)
+    if not options.invite:
+        raise team.TeamError("Give the invite, in quotes, or use --github for a GitHub board.")
     invite = team.read_invite(" ".join(options.invite))
     if not invite.fingerprints and not remote.key_file().is_file():
         raise team.TeamError("Make your key first: athena team key")
-    if str(project) in board.teams():
-        raise team.TeamError("This project already has a team. Leave it first: athena team leave")
+    _no_team_yet(project)
     left = invite.until - datetime.now(UTC)
     if left.total_seconds() <= 0:
         raise team.TeamError("That invite has run out. Ask the owner for a new one.")
@@ -266,15 +329,26 @@ def _leave(project: Path, _options) -> dict:
     entry = board.teams().get(str(project))
     if not entry or entry.get("hub") == "here":
         raise team.TeamError("This project hasn't joined anyone else's board.")
-    waiting = remote.TeamBoard(project, entry).count_waiting()
+    if entry.get("hub") == "github":
+        left, waiting = github.where(entry["remote"]), github.forget(project, entry)
+    else:
+        left, waiting = entry["host"], remote.TeamBoard(project, entry).count_waiting()
     hub.remember(project, None)
-    return {"left": entry["host"], "notes_never_sent": waiting}
+    return {"left": left, "notes_never_sent": waiting}
 
 
 def _status(project: Path, _options) -> dict:
     entry = board.teams().get(str(project))
     if not entry:
         return {"board": "only on this machine", "next": "athena team start, or athena team join"}
+    if entry.get("hub") == "github":
+        here = remote.open_board(project, entry)
+        tasks = here.tasks()
+        return {
+            "board": f"in {github.where(entry['remote'])}'s repository, and it answered",
+            "tasks": len(tasks),
+            "ready": len(here.ready(tasks)),
+        }
     if entry.get("hub") != "here":
         here = remote.TeamBoard(project, entry)
         tasks = here.tasks()

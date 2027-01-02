@@ -672,6 +672,7 @@
   "--from-snapshot",
   "--json",
   "--max-bytes",
+  "--outside",
   "--save-snapshot",
   "--stable"
  ],
@@ -686,6 +687,11 @@
   "-y"
  ],
  "recon network": [
+  "--detail",
+  "--format",
+  "--json"
+ ],
+ "recon network changes": [
   "--detail",
   "--format",
   "--json"
@@ -881,6 +887,16 @@
   "--save-snapshot",
   "--stable"
  ],
+ "system storage": [
+  "--detail",
+  "--finding",
+  "--format",
+  "--from-snapshot",
+  "--json",
+  "--max-bytes",
+  "--save-snapshot",
+  "--stable"
+ ],
  "team": [
   "--format",
   "--json"
@@ -898,7 +914,9 @@
   "public_key"
  ],
  "team join": [
+  "--as",
   "--format",
+  "--github",
   "--json",
   "invite"
  ],
@@ -921,7 +939,9 @@
  ],
  "team start": [
   "--address",
+  "--as",
   "--format",
+  "--github",
   "--json",
   "--port"
  ],

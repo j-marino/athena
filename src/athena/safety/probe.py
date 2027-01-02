@@ -29,6 +29,11 @@ _PERMISSION = re.compile(
     rb"|insufficient privileges",
     re.IGNORECASE,
 )
+_UNAVAILABLE = re.compile(
+    rb"name is not activatable|serviceunknown|namehasnoowner|not provided by any \.service"
+    rb"|failed to connect to (?:system )?bus|could not connect to bus",
+    re.IGNORECASE,
+)
 
 
 def _search_path(current: str) -> str:
@@ -41,6 +46,35 @@ def _search_path(current: str) -> str:
 JOURNAL_WARNINGS_ARGV = argv(
     "journalctl -b -p warning -r -n 4000 -o json "
     "--output-fields=PRIORITY,SYSLOG_IDENTIFIER,_COMM,MESSAGE,__REALTIME_TIMESTAMP --no-pager"
+)
+# Storage checks (`athena system storage`): unprivileged reads of UDisks2, mounts, space and logs.
+UDISKS_OBJECTS_ARGV = argv(
+    "busctl --json=short call org.freedesktop.UDisks2 /org/freedesktop/UDisks2 "
+    "org.freedesktop.DBus.ObjectManager GetManagedObjects"
+)
+FINDMNT_VERIFY_ARGV = ("findmnt", "--verify")
+DF_STORAGE_ARGV = (
+    "df",
+    "-B1",
+    "-l",
+    "--output=fstype,size,used,avail,pcent,itotal,iused,iavail,ipcent,target",
+    "-x",
+    "tmpfs",
+    "-x",
+    "devtmpfs",
+    "-x",
+    "squashfs",
+    "-x",
+    "efivarfs",
+    "-x",
+    "overlay",
+)
+JOURNAL_IO_ERRORS_ARGV = argv(
+    "journalctl -k -b -o cat --no-pager -g "
+    "'I/O error|blk_update_request|blk_print_req_error|Remounting filesystem read-only"
+    "|Forced readonly|BTRFS error|BTRFS: error|EXT4-fs error|XFS.*Shutting down"
+    "|XFS.*I/O error|nvme.*I/O error|nvme.*resetting controller"
+    "|ata[0-9].*(failed command|hard resetting link|DRDY ERR)'"
 )
 # Commands whose answer is bigger than usual. What goes over is cut, and marked as truncated.
 OUTPUT_CAPS: dict[tuple[str, ...], int] = {JOURNAL_WARNINGS_ARGV: 8 * 1024 * 1024}
@@ -125,6 +159,10 @@ ALLOWED: frozenset[tuple[str, ...]] = frozenset(
         ("nft", "list", "ruleset"),
         ("tailscale", "status", "--json"),
         ("tailscale", "debug", "prefs"),
+        UDISKS_OBJECTS_ARGV,
+        FINDMNT_VERIFY_ARGV,
+        DF_STORAGE_ARGV,
+        JOURNAL_IO_ERRORS_ARGV,
     }
 )
 # Recon's commands (docs/recon-plan.md, 9.4), each with how long it may take. Each only reads what
@@ -172,7 +210,14 @@ RECON: dict[tuple[str, ...], int] = {
 }
 ALLOWED = ALLOWED | frozenset(RECON)
 # How long a command may take when its caller doesn't say. Anything not listed gets DEFAULT_TIMEOUT.
-TIMEOUTS: dict[tuple[str, ...], int] = dict(RECON)
+STORAGE_TIMEOUT = 10
+TIMEOUTS: dict[tuple[str, ...], int] = {
+    **RECON,
+    UDISKS_OBJECTS_ARGV: STORAGE_TIMEOUT,
+    FINDMNT_VERIFY_ARGV: STORAGE_TIMEOUT,
+    DF_STORAGE_ARGV: STORAGE_TIMEOUT,
+    JOURNAL_IO_ERRORS_ARGV: STORAGE_TIMEOUT,
+}
 
 
 class NotAllowed(Exception):
@@ -207,6 +252,14 @@ ROOT_ALLOWED: frozenset[tuple[str, ...]] = frozenset(
 )
 _PROGRAM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,60}")
 _ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}\$?")
+_UDISKS_DRIVE = re.compile(r"/org/freedesktop/UDisks2/drives/[A-Za-z0-9_]{1,200}")
+_UDISKS_SMART_IFACES = frozenset(
+    {
+        "org.freedesktop.UDisks2.NVMe.Controller",
+        "org.freedesktop.UDisks2.Drive.Ata",
+    }
+)
+_MOUNTPOINT = re.compile(r"/(?:[A-Za-z0-9._+@:,~= -]+(?:/[A-Za-z0-9._+@:,~= -]+)*)?")
 
 
 def run(argv: tuple[str, ...], timeout: int | None = None) -> ProbeResult:
@@ -266,6 +319,49 @@ def read_manual(name: str) -> str:
         return ""
     result = _execute(("man", "-P", "cat", name), 10)
     return result.stdout if result.ok else ""
+
+
+def valid_mountpoint(path: str) -> bool:
+    """An absolute mountpoint path with no traversal or control characters."""
+    if not isinstance(path, str) or not path or len(path) > 256:
+        return False
+    if not _MOUNTPOINT.fullmatch(path):
+        return False
+    return not any(part in (".", "..") for part in path.split("/"))
+
+
+def udisks_smart_attributes(drive_path: str, interface: str, timeout: int = 5) -> ProbeResult:
+    """Read cached SMART attributes for one UDisks2 drive object over the system bus."""
+    if not _UDISKS_DRIVE.fullmatch(drive_path) or interface not in _UDISKS_SMART_IFACES:
+        raise NotAllowed(f"{interface} {drive_path}")
+    return _execute(
+        (
+            "busctl",
+            "--json=short",
+            "call",
+            "org.freedesktop.UDisks2",
+            drive_path,
+            interface,
+            "SmartGetAttributes",
+            "a{sv}",
+            "0",
+        ),
+        timeout,
+    )
+
+
+def btrfs_usage(mountpoint: str, timeout: int = STORAGE_TIMEOUT) -> ProbeResult:
+    """Read btrfs space usage for one mounted path. Unprivileged; per-device chunks need root."""
+    if not valid_mountpoint(mountpoint):
+        raise NotAllowed(f"btrfs filesystem usage {mountpoint}")
+    return _execute(("btrfs", "filesystem", "usage", "-b", "--", mountpoint), timeout)
+
+
+def btrfs_device_stats(mountpoint: str, timeout: int = STORAGE_TIMEOUT) -> ProbeResult:
+    """Read btrfs device error counters for one mounted path."""
+    if not valid_mountpoint(mountpoint):
+        raise NotAllowed(f"btrfs device stats {mountpoint}")
+    return _execute(("btrfs", "device", "stats", "--", mountpoint), timeout)
 
 
 def run_as_root(argv: tuple[str, ...], timeout: int = DEFAULT_TIMEOUT) -> ProbeResult:
@@ -381,7 +477,12 @@ def _execute(argv: tuple[str, ...], timeout: int) -> ProbeResult:
         return ProbeResult(argv, text, None, "", True)
     failure = ""
     if child.returncode != 0:
-        failure = "permission_denied" if _PERMISSION.search(errors) else "failed"
+        if _PERMISSION.search(errors):
+            failure = "permission_denied"
+        elif _UNAVAILABLE.search(errors):
+            failure = "service_unavailable"
+        else:
+            failure = "failed"
     return ProbeResult(argv, text, child.returncode, failure)
 
 

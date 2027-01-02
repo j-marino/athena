@@ -14,6 +14,7 @@ Examples:
 athena system boot                     what took the time on your last boot
 athena system bottlenecks              what's holding your machine back right now
 athena system journal                  this boot's warnings and errors, grouped
+athena system storage                  disk health, space, mounts, RAID, TRIM and swap
 athena system boot --json              the same, for a script or an AI to read
 athena system boot --format agent      short lines for an AI agent
 athena system boot --save-snapshot f   keep what was read, to compare or share
@@ -57,6 +58,15 @@ def journal(options: Options) -> None:
     from athena.domains.system import journal as checks
 
     _show("journal", checks, checks.collect, options)
+
+
+@app.command()
+@shared_options("stable", "save_snapshot", "from_snapshot")
+def storage(options: Options) -> None:
+    """Disk health, filesystem space, mounts, RAID, btrfs, TRIM and swap without root."""
+    from athena.domains.system import storage as checks
+
+    _show("storage", checks, checks.collect, options)
 
 
 def _show(command: str, checks, collect, options: Options) -> None:

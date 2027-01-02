@@ -14,6 +14,7 @@ from athena.core import parsing
 from athena.core.cpu import isa_level
 from athena.domains.system import backends
 from athena.domains.system import packages as package_checks
+from athena.domains.system import storage as storage_checks
 from athena.domains.system.backends import apt
 from athena.domains.system.overview import activity as attempts
 
@@ -1533,37 +1534,14 @@ def improve(snapshot: dict) -> tuple[list[Finding], list[Check]]:
     else:
         reason = _failure(snapshot, "journal_size") or "unreadable"
         checks.append(Check("improve.journal", "failed", reason))
-    solid = [
-        fields[0]
-        for fields in map(str.split, _stdout(snapshot, "disk_kinds").splitlines())
-        if len(fields) == 3 and fields[1] == "0" and fields[2] == "disk" and "zram" not in fields[0]
-    ]
-    state = snapshot["sources"]["fstrim"]["stdout"].strip()
-    if solid and state in ("enabled", "enabled-runtime", "static", "disabled", "masked"):
-        checks.append(Check("improve.trim", "ran"))
-        if state in ("disabled", "masked"):
-            findings.append(
-                _finding(
-                    "improve.trim_off",
-                    "fstrim",
-                    "low",
-                    "certain",
-                    "Read from lsblk and systemd.",
-                    "Weekly SSD trimming is off",
-                    "Trimming tells an SSD which space is free, which keeps it fast. It's safe, "
-                    "and usually on by default.",
-                    Action(
-                        "enable",
-                        "To turn it on",
-                        ("sudo", "systemctl", "enable", "--now", "fstrim.timer"),
-                        "system_change",
-                        needs_root=True,
-                        undo=("sudo", "systemctl", "disable", "--now", "fstrim.timer"),
-                    ),
-                )
-            )
-    else:
-        checks.append(Check("improve.trim", "unsupported", "no_ssd_or_unknown"))
+    trim_findings, trim_check = storage_checks.check_trim(
+        _stdout(snapshot, "disk_kinds"),
+        snapshot["sources"]["fstrim"]["stdout"],
+        check_id="improve.trim",
+        rule_id="improve.trim_off",
+    )
+    findings += trim_findings
+    checks.append(trim_check)
     kernels = len(_kernels(snapshot))
     if kernels > KEEP_KERNELS:
         findings.append(

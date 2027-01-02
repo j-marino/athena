@@ -67,14 +67,20 @@ RULES: tuple[Rule, ...] = (
     _rule("sudo dnf upgrade", PACKAGE, many=True),
     _rule("sudo dnf upgrade --security"),
     _rule("sudo dnf autoremove"),
+    _rule("sudo dnf clean all"),
     _rule("sudo dnf install", PACKAGE, many=True),
     _rule("sudo apt update"),
     _rule("sudo apt upgrade"),
     _rule("sudo apt full-upgrade"),
     _rule("sudo apt autoremove"),
     _rule("sudo apt install", PACKAGE, many=True),
+    _rule("sudo apt-get clean"),
     _rule("sudo apt --fix-broken install"),
     _rule("sudo dpkg --configure -a"),
+    _rule("podman system prune"),
+    _rule("docker system prune"),
+    _rule("sudo podman system prune"),
+    _rule("sudo docker system prune"),
 )
 # Stopping one of these over SSH could end the connection you're using to fix things.
 _LIFELINES = re.compile(

@@ -28,9 +28,19 @@ def _refuse(problem: str, arguments: list[str]) -> None:
         print(problem, file=sys.stderr)
 
 
+# Libraries that break when their own imports wait. httpcore 1.0 sets names on what it imports, so
+# every web request would fail.
+NEVER_LAZY = ("httpcore",)
+
+
+def _may_wait(importer: str | None, _name: str, _wanted: object) -> bool:
+    return (importer or "").partition(".")[0] not in NEVER_LAZY
+
+
 def main() -> int | None:
     # From Python 3.15, modules load only when they're first used. Older ones load them as before.
     if lazy := getattr(sys, "set_lazy_imports", None):
+        sys.set_lazy_imports_filter(_may_wait)
         lazy("all")
     arguments = sys.argv[1:]
     problem = root_guard.refusal(arguments)

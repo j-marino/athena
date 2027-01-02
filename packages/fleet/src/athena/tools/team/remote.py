@@ -259,6 +259,11 @@ def open_board(project: Path, entry: dict) -> board.Board:
     try:
         if entry.get("hub") == "here":
             return hub.hub_board(str(entry.get("id")), project)
+        if entry.get("hub") == "github":
+            # Imported here: the GitHub board uses this module's errors.
+            from athena.tools.team import github
+
+            return github.GitHubBoard(project, entry)
         return TeamBoard(project, entry)
     except team.TeamError as exc:
         raise BoardError(str(exc)) from exc

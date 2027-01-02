@@ -348,10 +348,7 @@ class Crew:
         planned: someone else's words never start an agent here."""
         if self.only and task.id not in self.only:
             return False
-        if not self.here.shared:
-            return True
-        name = str(getattr(self.here, "entry", {}).get("name", ""))
-        return bool(name) and task.added_by.partition(".")[0] == name
+        return not self.here.shared or self.here.planned_here(task)
 
     def _next(self, tasks: dict[str, Task]) -> Task | None:
         ready = {task.id for task in self.here.ready(tasks) if self._mine(task)}

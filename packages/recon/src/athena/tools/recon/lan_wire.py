@@ -10,6 +10,7 @@ import html
 import ipaddress
 import re
 import struct
+import uuid
 import xml.etree.ElementTree as ElementTree
 
 from athena.core.sanitize import sanitize, strip_ansi
@@ -318,21 +319,28 @@ def ssdp_headers(data: bytes) -> dict:
     return kept
 
 
-def device_xml(body: bytes) -> dict:
-    """A UPnP description's name, maker and model. Refuses DTDs, so no entity is ever expanded."""
+def _root(body: bytes):
+    """The root element of an XML body, or (None, why). DTDs are refused: no entity expands."""
     if len(body) > MAX_XML:
-        return {"error": "too_big"}
+        return None, "too_big"
     lowered = body.lower()
     if b"\0" in body or b"<!doctype" in lowered or b"<!entity" in lowered:
         # A NUL means UTF-16 or UTF-32, which could hide a DTD from the check above.
-        return {"error": "refused"}
+        return None, "refused"
     # Other control characters aren't allowed in XML, and some devices send them anyway.
     body = re.sub(rb"[\x01-\x08\x0b\x0c\x0e-\x1f]", b"", body)
     try:
         parser = SafeElementTree or ElementTree
-        root = parser.fromstring(body)
+        return parser.fromstring(body), ""
     except Exception:
-        return {"error": "unreadable"}
+        return None, "unreadable"
+
+
+def device_xml(body: bytes) -> dict:
+    """A UPnP description's name, maker and model. Refuses DTDs, so no entity is ever expanded."""
+    root, error = _root(body)
+    if root is None:
+        return {"error": error}
     device = next((el for el in root.iter() if _tag(el) == "device"), None)
     if device is None:
         return {"error": "no_device"}
@@ -348,7 +356,26 @@ def device_xml(body: bytes) -> dict:
     found["igd"] = any("InternetGatewayDevice" in t for t in types) or any(
         "WANIPConnection" in s or "WANPPPConnection" in s for s in services
     )
+    found["wan_control"] = _wan_controls(root)
     return found
+
+
+# A port-forwarding service's type, and a control address: printable ASCII with no spaces.
+WAN_SERVICE = re.compile(r"urn:schemas-upnp-org:service:WAN(?:IP|PPP)Connection:[12]")
+_CONTROL = re.compile(r"[\x21-\x7e]{1,300}")
+
+
+def _wan_controls(root) -> list[dict]:
+    """The port-forwarding services in a description, as written. Checked later, before any use."""
+    found = []
+    for service in root.iter():
+        if _tag(service) != "service":
+            continue
+        kind = next((el.text or "" for el in service if _tag(el) == "serviceType"), "").strip()
+        control = next((el.text or "" for el in service if _tag(el) == "controlURL"), "").strip()
+        if WAN_SERVICE.fullmatch(kind) and _CONTROL.fullmatch(control):
+            found.append({"service": kind, "control": control})
+    return found[:4]
 
 
 def _tag(element) -> str:
@@ -399,3 +426,146 @@ def html_title(body: bytes) -> str:
     if not match:
         return ""
     return clean(html.unescape(match[1].decode("utf-8", errors="replace")))
+
+
+# ---- UPnP port maps: two read-only actions, and nothing else can be built
+
+
+# The only two actions this module can build. Each only reads: one gives the router's outside
+# address, the other lists one port map by index. Anything else raises ValueError in `soap_request`.
+PORT_MAP_ACTIONS = ("GetExternalIPAddress", "GetGenericPortMappingEntry")
+# UPnP IGD's errors for an index past the last map: SpecifiedArrayIndexInvalid and
+# NoSuchEntryInArray. Any other fault is a failure, not the end of the list.
+NO_MORE_MAPS = (713, 714)
+MAX_MAPPINGS = 20  # Port maps read per router, one request each. Most homes have a handful.
+
+
+def soap_request(action: str, service: str, index: int | None = None) -> tuple[dict, bytes]:
+    """Headers and body for one read-only port-map action, to a WAN connection service."""
+    if action not in PORT_MAP_ACTIONS:
+        raise ValueError(f"{clean(action, 40)!r} isn't an action Athena sends")
+    if not WAN_SERVICE.fullmatch(service):
+        raise ValueError("not a WAN connection service")
+    args = ""
+    if action == "GetGenericPortMappingEntry":
+        # Only a number goes into the body, so nothing from the device reaches a request.
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < 1000:
+            raise ValueError("a port map index must be a small whole number")
+        args = f"<NewPortMappingIndex>{index}</NewPortMappingIndex>"
+    body = (
+        '<?xml version="1.0"?>'
+        '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+        's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>'
+        f'<u:{action} xmlns:u="{service}">{args}</u:{action}>'
+        "</s:Body></s:Envelope>"
+    ).encode("ascii")
+    headers = {"Content-Type": 'text/xml; charset="utf-8"', "SOAPAction": f'"{service}#{action}"'}
+    return headers, body
+
+
+def soap_reply(body: bytes) -> dict:
+    """A UPnP action's answer: its output values, or a fault's error code. Text is capped."""
+    root, error = _root(body)
+    if root is None:
+        return {"error": error}
+    fault = next((el for el in root.iter() if _tag(el) == "Fault"), None)
+    if fault is not None:
+        code = next((el.text or "" for el in fault.iter() if _tag(el) == "errorCode"), "")
+        return {"error": "fault", "code": int(code) if code.strip().isdigit() else None}
+    response = next((el for el in root.iter() if _tag(el).endswith("Response")), None)
+    if response is None:
+        return {"error": "no_response"}
+    values = {}
+    for el in response:
+        name = _tag(el)
+        if name.startswith("New") and len(values) < 20:
+            values[name] = clean(el.text or "", 120)
+    return {"error": "", "values": values}
+
+
+def port_mapping(values: dict) -> dict:
+    """One port map from a reply: which outside port leads to which inside port and address.
+
+    A value that doesn't parse gives 0 or "" rather than an error, so the caller can count it.
+    """
+    protocol = values.get("NewProtocol", "").strip().upper()
+    enabled = values.get("NewEnabled", "").strip().casefold()
+    return {
+        "external": _port(values.get("NewExternalPort", "")),
+        "internal": _port(values.get("NewInternalPort", "")),
+        "protocol": protocol if protocol in ("TCP", "UDP") else "",
+        "client": _ipv4(values.get("NewInternalClient", "")),
+        "enabled": enabled in ("1", "true"),
+        "description": clean(values.get("NewPortMappingDescription", ""), 40),
+    }
+
+
+def _port(value: str) -> int:
+    number = value.strip()
+    return int(number) if number.isdigit() and 0 < int(number) < 65536 else 0
+
+
+def _ipv4(value: str) -> str:
+    try:
+        return str(ipaddress.IPv4Address(value.strip()))
+    except ValueError:
+        return ""
+
+
+# ---- WS-Discovery: Windows PCs, printers and cameras name themselves here
+
+
+# WS-Discovery 1.0's Probe, asked of everything on the multicast group. Replies come back to the
+# sender, so no reply goes anywhere else. Microsoft documents this message in its WSDAPI reference.
+WSD_DISCOVERY = "http://schemas.xmlsoap.org/ws/2005/04/discovery"
+MAX_MATCHES = 10
+
+
+def wsd_probe() -> bytes:
+    """One WS-Discovery Probe, with a fresh message id, so devices don't drop it as a repeat."""
+    message = uuid.uuid4()
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
+        'xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing" '
+        f'xmlns:wsd="{WSD_DISCOVERY}">'
+        "<soap:Header>"
+        "<wsa:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</wsa:To>"
+        f"<wsa:Action>{WSD_DISCOVERY}/Probe</wsa:Action>"
+        f"<wsa:MessageID>urn:uuid:{message}</wsa:MessageID>"
+        "</soap:Header><soap:Body><wsd:Probe/></soap:Body></soap:Envelope>"
+    ).encode("ascii")
+
+
+def wsd_matches(data: bytes) -> list[dict]:
+    """The device types and names in a ProbeMatches reply. Its addresses are never read here."""
+    root, _error = _root(data[:MAX_PACKET])
+    if root is None:
+        return []
+    found = []
+    for match in root.iter():
+        if _tag(match) == "ProbeMatch" and len(found) < MAX_MATCHES:
+            scopes = _words(match, "Scopes")
+            found.append({"types": _words(match, "Types"), "names": _onvif_names(scopes)})
+    return found
+
+
+ONVIF_NAME = "onvif://www.onvif.org/name/"
+
+
+def _onvif_names(scopes: list[str]) -> list[str]:
+    """The names an ONVIF camera gives itself in its scopes, percent-decoded and cleaned."""
+    names = [_unescape(s[len(ONVIF_NAME) :]) for s in scopes if s.casefold().startswith(ONVIF_NAME)]
+    return [name for name in (clean(n, 60) for n in names) if name]
+
+
+def _unescape(value: str) -> str:
+    """Percent-decoding as UTF-8 bytes, so "%C3%A9" reads as one letter, never as junk."""
+    raw = re.sub(rb"%([0-9A-Fa-f]{2})", lambda m: bytes([int(m[1], 16)]), value.encode())
+    return raw.decode("utf-8", errors="replace")
+
+
+def _words(element, name: str) -> list[str]:
+    text = next((el.text or "" for el in element if _tag(el) == name), "")
+    words = [clean(word, 120) for word in text.split()[:20]]
+    return [word for word in words if word]
