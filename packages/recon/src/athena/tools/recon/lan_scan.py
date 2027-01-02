@@ -23,6 +23,10 @@ The guards:
   used. A port map is read with two actions only (`lan_wire.PORT_MAP_ACTIONS`), never changed.
 - No connection is ever sent data, apart from those web requests: a port check connects and
   closes. No password is ever tried.
+- A deep scan (`--deep`, agreed to separately) also asks smart devices what they are. Those
+  questions are one list in `iot_wire.py`, they only read, and a device gets one only if it already
+  hinted it's that kind. On SSH, telnet and FTP it reads what the server says first, and says
+  nothing back.
 """
 
 import ipaddress
@@ -37,8 +41,8 @@ from http.cookiejar import CookieJar, DefaultCookiePolicy
 import httpx
 
 from athena.core.distro import install_hint
-from athena.domains.recon import network
-from athena.tools.recon import lan_wire
+from athena.domains.recon import iot, network
+from athena.tools.recon import iot_wire, lan_wire
 
 MAX_ANSWERS = 2000
 MAX_BODY = 64 * 1024
@@ -225,6 +229,23 @@ class Net:
             raise Stopped(pacer.reason)
         return results
 
+    def first_words(self, targets: list[tuple[str, int]], pacer: Pacer) -> dict:
+        """What each server says by itself on connecting. Nothing is sent to it."""
+        said: dict[tuple[str, int], bytes] = {}
+        for target in targets:
+            pacer.wait("tcp")
+            family = socket.AF_INET6 if ":" in target[0] else socket.AF_INET
+            sock = self.make_socket(family, socket.SOCK_STREAM, socket.IPPROTO_TCP)
+            try:
+                sock.settimeout(CONNECT_SECONDS)
+                sock.connect(target)
+                said[target] = sock.recv(512)
+            except OSError:
+                pass
+            finally:
+                sock.close()
+        return said
+
     # -- Asking devices to describe themselves
 
     def multicast(
@@ -401,6 +422,7 @@ def scan(
     makers: Callable[[set], dict] = network.makers,
     pacer: Pacer | None = None,
     progress: Callable[[str], None] = lambda message: None,
+    deep: bool = False,
 ) -> dict:
     """Discover devices in one scope entry. Returns plain data for `network.judge`.
 
@@ -425,6 +447,8 @@ def scan(
         "gateway": gateway if gateway and ipaddress.ip_address(gateway) in network_ else "",
         "rate": rate,
         "limit": limit,
+        "deep": deep,
+        "today": time.strftime("%Y-%m-%d"),
         "hosts": {},
         "steps": {},
         "refused": [],
@@ -432,12 +456,15 @@ def scan(
     }
     try:
         _run(data, net, pacer, network_, own, neighbours, progress)
+        if deep:
+            progress("Asking smart devices what they are...")
+            _identify(data, net, pacer, own[0], makers)
     except Stopped:
         data["stopped"] = pacer.reason or "time_limit"
     except KeyboardInterrupt:
         pacer.stop.set()
         data["stopped"] = "interrupted"
-    _finish(data, neighbours, makers, network_)
+    name_makers(data, neighbours, makers)
     data["sent"] = dict(pacer.sent)
     data["seconds"] = pacer.elapsed()
     return data
@@ -509,8 +536,9 @@ def _run(data, net: Net, pacer: Pacer, network_, own, neighbours, progress) -> N
         locations = {}
 
     found_hosts = sorted(data["hosts"], key=ipaddress.ip_address)
-    progress(f"Checking {len(network.PORTS)} ports on {len(found_hosts)} devices...")
-    targets = [(a, p) for a in found_hosts for p in network.PORTS]
+    ports = (*network.PORTS, *iot.DEEP_PORTS) if data["deep"] else network.PORTS
+    progress(f"Checking {len(ports)} ports on {len(found_hosts)} devices...")
+    targets = [(a, p) for a in found_hosts for p in ports]
     for (address, port), state in net.connect(targets, pacer).items():
         if state == "open":
             host = _host(data, address)
@@ -556,22 +584,31 @@ def _mdns(data, net: Net, pacer: Pacer, local: str, network_) -> None:
         if not _inside(source, network_) or source in data["self"]:
             continue
         info = lan_wire.mdns_info(lan_wire.dns_records(packet))
-        offered = [{"type": t, "instance": "", "port": None} for t in info["types"]]
-        info["services"] = info["services"] + offered
-        into = merged.setdefault(source, {"names": [], "hosts": [], "services": [], "txt": {}})
-        for field, cap in (("names", 6), ("hosts", 4)):
-            for name in info[field]:
-                if name not in into[field] and len(into[field]) < cap:
-                    into[field].append(name)
-        for service in info["services"]:
-            if service["type"] not in {s["type"] for s in into["services"]}:
-                into["services"].append(service)
-        into["services"] = into["services"][:30]
-        for key, value in info["txt"].items():
-            into["txt"].setdefault(key, value)
+        merge_mdns(merged.setdefault(source, empty_mdns()), info)
     for source, info in merged.items():
         _host(data, source)["mdns"] = info
     data["steps"]["mdns"] = {"status": "ran"}
+
+
+def empty_mdns() -> dict:
+    return {"names": [], "hosts": [], "services": [], "txt": {}, "iot": {}}
+
+
+def merge_mdns(into: dict, info: dict) -> None:
+    """One more mDNS answer from the same device. The first name for anything wins."""
+    offered = [{"type": t, "instance": "", "port": None} for t in info["types"]]
+    for field, cap in (("names", 6), ("hosts", 4)):
+        for name in info[field]:
+            if name not in into[field] and len(into[field]) < cap:
+                into[field].append(name)
+    for service in [*info["services"], *offered]:
+        if service["type"] not in {s["type"] for s in into["services"]}:
+            into["services"].append(service)
+    into["services"] = into["services"][:30]
+    for key, value in info["txt"].items():
+        into["txt"].setdefault(key, value)
+    for kind, values in info["iot"].items():
+        into["iot"].setdefault(kind, {}).update(values)
 
 
 def _ssdp(data, net: Net, pacer: Pacer, local: str, network_) -> dict[str, list[str]]:
@@ -650,6 +687,50 @@ def _web(data, net: Net, pacer: Pacer, locations: dict[str, list[str]]) -> None:
                     "title": lan_wire.html_title(answer.get("body") or b""),
                 }
     data["steps"]["web"] = {"status": "ran"}
+
+
+def _identify(data, net: Net, pacer: Pacer, local: str, makers) -> None:
+    """A deep scan's last step: each device's model and firmware, if its own hints say who to ask.
+
+    The questions are read-only and come from `iot_wire`. Nothing is switched or logged in to.
+    """
+    hosts, steps = data["hosts"], data["steps"]
+    steps["identify"] = {"status": "failed", "reason": "It stopped before this was finished."}
+    macs = {h["mac"] for h in hosts.values() if h.get("mac")}
+    named = makers(macs) if macs else {}
+    for host in hosts.values():
+        host["maker"] = named.get(host.get("mac"), "")
+    order = sorted(hosts, key=ipaddress.ip_address)
+    talkers = [(a, p) for a in order for p in iot_wire.BANNER_PORTS if p in hosts[a]["ports"]]
+    for (address, port), words in net.first_words(talkers, pacer).items():
+        if line := iot_wire.banner(words):
+            hosts[address].setdefault("banners", {})[str(port)] = line
+    scope = data["range"]
+    version = ipaddress.ip_network(scope).version
+    with net.client(scope) as http:
+        for address in order:
+            name = f"[{address}]" if version == 6 else address
+            for port, path, read in iot_wire.questions(hosts[address]):
+                try:
+                    answer = net.fetch(http, f"http://{name}:{port}{path}", scope, pacer)
+                except Refused as exc:
+                    data["refused"].append(f"{name}:{port} ({exc})")
+                    continue
+                if answer.get("status") == 200 and (said := read(answer.get("body") or b"")):
+                    hosts[address]["identity"] = said
+                    break
+    if version == 4:
+        for wants, port, packet, read in (
+            (iot_wire.wants_kasa, iot_wire.KASA_PORT, iot_wire.kasa_question(), iot_wire.kasa),
+            (iot_wire.wants_wiz, iot_wire.WIZ_PORT, iot_wire.WIZ_QUESTION, iot_wire.wiz),
+        ):
+            asked = [a for a in order if wants(hosts[a]) and "identity" not in hosts[a]]
+            if not asked:
+                continue
+            for source, answer in net.unicast(asked, port, packet, local, pacer, "ask", 1.5):
+                if source in asked and (said := read(answer)):
+                    hosts[source]["identity"] = said
+    steps["identify"] = {"status": "ran"}
 
 
 def _merge_upnp(upnp: dict, info: dict) -> None:
@@ -796,8 +877,8 @@ def _wsd(data, net: Net, pacer: Pacer, local: str, network_) -> None:
     data["steps"]["wsd"] = {"status": "ran"}
 
 
-def _finish(data: dict, neighbours, makers, network_) -> None:
-    """After sending: the neighbour table again, since it now holds every device that answered."""
+def name_makers(data: dict, neighbours, makers) -> None:
+    """Hardware addresses from the neighbour table, and their makers. Nothing is sent."""
     for address, entry in neighbours(data["range"]).items():
         if address in data["hosts"] and network.present(entry):
             data["hosts"][address]["mac"] = entry["mac"]

@@ -157,6 +157,9 @@ NETWORK_IN_RECON = {
     # person added with `athena recon network scope add`, after they say yes that time. The
     # packets it builds and the answers it reads live in lan_wire.py, which has no sockets.
     "lan_scan.py",
+    # `athena recon network listen`: it only receives what devices announce to everyone. It sends
+    # to nobody, and keeps only devices in a range the person added.
+    "lan_hear.py",
     # The walk for `athena recon here --outside`: a few requests to fixed internet hosts, with
     # sockets, TLS and HTTP, only when a person passes the option or an agent spends its grant.
     # The hosts are one list in domains/recon/outside.py, and every request is checked against it.

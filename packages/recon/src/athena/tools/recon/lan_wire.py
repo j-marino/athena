@@ -49,12 +49,29 @@ MDNS_TYPES = (
     "_esphomelib._tcp",
     "_matter._tcp",
     "_amzn-wplay._tcp",
+    "_matterc._udp",
+    "_shelly._tcp",
+    "_wled._tcp",
+    "_ewelink._tcp",
+    "_miio._udp",
+    "_home-assistant._tcp",
+    "_androidtvremote2._tcp",
+    "_axis-video._tcp",
 )
 SERVICES_LIST = "_services._dns-sd._udp.local"
 # TXT keys that say what a device is. Everything else in a TXT record is dropped.
 TXT_KEYS = frozenset(
     {"md", "model", "fn", "ty", "product", "usb_mfg", "usb_mdl", "mf", "am", "manufacturer", "rpmd"}
 )
+# What smart devices say about themselves, by service, since "sf" or "ver" means different things in
+# each. Names, addresses, pairing ids and network names in them are never kept.
+IOT_KEYS = {
+    "_hap._tcp": frozenset({"ci", "sf"}),
+    "_matterc._udp": frozenset({"dt", "cm", "vp"}),
+    "_esphomelib._tcp": frozenset({"version", "board", "project_name", "api_encryption"}),
+    "_shelly._tcp": frozenset({"gen", "app", "ver"}),
+    "_home-assistant._tcp": frozenset({"version"}),
+}
 _A, _PTR, _TXT, _AAAA, _SRV = 1, 12, 16, 28, 33
 _DEVICE_FIELDS = {
     "deviceType": "device_type",
@@ -221,6 +238,23 @@ def _record(data: bytes, name: str, kind: int, start: int, length: int) -> dict 
     return None
 
 
+def dns_asked(data: bytes) -> list[str]:
+    """The service types a DNS query asks for, like _ipp._tcp: what that device looks for."""
+    try:
+        if len(data) < 12 or data[2] & 0x80:
+            return []
+        position, found = 12, []
+        for _ in range(min(struct.unpack("!H", data[4:6])[0], 50)):
+            name, position = _read_name(data, position)
+            position += 4
+            kind = _service_type(name)
+            if kind and kind not in found:
+                found.append(kind)
+        return found
+    except (BadPacket, struct.error):
+        return []
+
+
 def mdns_info(records: list[dict]) -> dict:
     """What one device's mDNS answer says about it: names, services and a few TXT keys."""
     names: list[str] = []
@@ -228,6 +262,7 @@ def mdns_info(records: list[dict]) -> dict:
     services: dict[str, dict] = {}
     txt: dict[str, str] = {}
     types: list[str] = []
+    iot: dict[str, dict] = {}
     for record in records:
         name = record["name"].casefold().rstrip(".")
         if record["type"] == "PTR" and name == SERVICES_LIST:
@@ -249,6 +284,12 @@ def mdns_info(records: list[dict]) -> dict:
         elif record["type"] in ("A", "AAAA"):
             _add(hosts, _host(name))
         elif record["type"] == "TXT":
+            wanted = IOT_KEYS.get(_service_type(name), frozenset())
+            for item in record["data"] if wanted else ():
+                key, _, value = item.partition("=")
+                if key.casefold() in wanted and value:
+                    into = iot.setdefault(_service_type(name), {})
+                    into.setdefault(key.casefold(), clean(value, 60))
             for item in record["data"]:
                 key, _, value = item.partition("=")
                 if key.casefold() in TXT_KEYS and value and len(txt) < 12:
@@ -262,6 +303,7 @@ def mdns_info(records: list[dict]) -> dict:
         "services": sorted(services.values(), key=lambda s: s["type"])[:30],
         "types": types[:40],
         "txt": txt,
+        "iot": iot,
     }
 
 
@@ -538,13 +580,13 @@ def wsd_probe() -> bytes:
 
 
 def wsd_matches(data: bytes) -> list[dict]:
-    """The device types and names in a ProbeMatches reply. Its addresses are never read here."""
+    """Device types and names in a ProbeMatches reply or a Hello. Its addresses are never read."""
     root, _error = _root(data[:MAX_PACKET])
     if root is None:
         return []
     found = []
     for match in root.iter():
-        if _tag(match) == "ProbeMatch" and len(found) < MAX_MATCHES:
+        if _tag(match) in ("ProbeMatch", "Hello") and len(found) < MAX_MATCHES:
             scopes = _words(match, "Scopes")
             found.append({"types": _words(match, "Types"), "names": _onvif_names(scopes)})
     return found

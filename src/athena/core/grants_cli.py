@@ -14,7 +14,7 @@ ONLY_A_PERSON = "Only a person can allow this, at a terminal. Ask them to run it
 
 def add_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("action", nargs="?", choices=ACTIONS, default="status")
-    parser.add_argument("target", nargs="?", default="", help="With scan, the range.")
+    parser.add_argument("target", nargs="?", default="", help="With scan or deep-scan, the range.")
     parser.add_argument("--uses", type=int, default=3, help="How many times. At most 20.")
     parser.add_argument("--minutes", type=int, default=60, help="For how long. At most 1440.")
 
